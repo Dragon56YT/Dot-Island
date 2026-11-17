@@ -24,6 +24,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val ISLAND_ENABLED = booleanPreferencesKey("island_enabled")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val OVERLAY_RENDER_MODE = stringPreferencesKey("overlay_render_mode")
 
         val COMPACT_WIDTH_DP = floatPreferencesKey("compact_width_dp")
         val COMPACT_HEIGHT_DP = floatPreferencesKey("compact_height_dp")
@@ -67,6 +68,7 @@ class PreferencesRepository(private val context: Context) {
             val updated = transform(mapPrefs(prefs))
             prefs[Keys.ISLAND_ENABLED] = updated.islandEnabled
             prefs[Keys.ONBOARDING_COMPLETED] = updated.onboardingCompleted
+            prefs[Keys.OVERLAY_RENDER_MODE] = updated.overlayRenderMode.name
             prefs[Keys.COMPACT_WIDTH_DP] = updated.compactWidthDp
             prefs[Keys.COMPACT_HEIGHT_DP] = updated.compactHeightDp
             prefs[Keys.VERTICAL_OFFSET_DP] = updated.verticalOffsetDp
@@ -125,6 +127,9 @@ class PreferencesRepository(private val context: Context) {
     private fun mapPrefs(prefs: Preferences): IslandPreferences = IslandPreferences(
         islandEnabled = prefs[Keys.ISLAND_ENABLED] ?: false,
         onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+        overlayRenderMode = prefs[Keys.OVERLAY_RENDER_MODE]?.let { name ->
+            OverlayRenderMode.entries.firstOrNull { it.name == name }
+        } ?: OverlayRenderMode.AUTO_HYBRID,
         compactWidthDp = prefs[Keys.COMPACT_WIDTH_DP] ?: 136f,
         compactHeightDp = prefs[Keys.COMPACT_HEIGHT_DP] ?: 36f,
         verticalOffsetDp = prefs[Keys.VERTICAL_OFFSET_DP] ?: 0f,

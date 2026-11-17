@@ -12,4 +12,7 @@
     <string name="nav_system">Sistema</string>
     <string name="cd_island_pill">Cápsula interactiva Dot Island</string>
     <string name="cd_onboarding_hero">Ilustración de hardware Nothing Phone con Dot Island</string>
+    <string name="accessibility_service_label">Dot Island (Sobre barra de estado)</string>
+    <string name="accessibility_service_summary">Muestra y permite tocar Dot Island por encima de la barra de estado y cámara frontal.</string>
+    <string name="accessibility_service_description">Dot Island utiliza este servicio únicamente para dibujar la cápsula flotante por encima de la barra de estado (TYPE_ACCESSIBILITY_OVERLAY) y recibir toques sobre la cámara frontal. No lee el contenido de tu pantalla, contraseñas ni pulsaciones fuera de la isla.</string>
 </resources>

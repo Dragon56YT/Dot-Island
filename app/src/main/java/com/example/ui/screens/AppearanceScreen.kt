@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.IslandPreferences
 import com.example.domain.model.IslandStage
@@ -194,7 +195,7 @@ fun AppearanceScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         IslandAccentPreset.entries.forEach { preset ->
                             val selected = prefs.accentColorId == preset.id
@@ -202,9 +203,10 @@ fun AppearanceScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
+                                    .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { onAccentChange(preset.id) }
-                                    .padding(6.dp),
+                                    .padding(vertical = 6.dp, horizontal = 2.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -231,6 +233,8 @@ fun AppearanceScreen(
                                     text = preset.label.split(" ").last(),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (selected) NothingWhite else NothingGrayLight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -268,10 +272,16 @@ private fun PresetPill(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
     ) {
         Box(
-            modifier = Modifier.padding(vertical = 10.dp),
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = NothingWhite)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = NothingWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -8,9 +8,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.prefs.IslandPreferences
+import com.example.data.prefs.OverlayRenderMode
 import com.example.domain.model.IslandStage
 import com.example.overlay.DotIslandOverlayService
 import com.example.overlay.OverlayPositionCalculator
+import com.example.overlay.OverlayWindowHost
+import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,6 +40,16 @@ class OverlayServiceAndPositionTest {
         app.eventManager.clearDemoEvents()
         app.eventManager.collapseToCompact()
         app.eventManager.setScreenInteractive(false)
+        runBlocking {
+            app.preferencesRepository.update { IslandPreferences(islandEnabled = true) }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        runBlocking {
+            app.preferencesRepository.update { IslandPreferences() }
+        }
     }
 
     @Test
@@ -102,6 +117,38 @@ class OverlayServiceAndPositionTest {
     }
 
     @Test
+    fun `accessibility overlay host attaches single window and detaches cleanly without duplicates`() {
+        val service = Robolectric.buildService(DotIslandOverlayService::class.java).get()
+        val host = OverlayWindowHost(
+            serviceContext = service,
+            app = app,
+            windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        )
+        val wm = service.getSystemService(Context.WINDOW_SERVICE)
+
+        host.attach()
+        host.attach() // Idempotent attach must never duplicate windows
+        assertTrue(host.isAttached)
+        assertEquals(1, getWindowViewCount(wm))
+
+        host.reattach()
+        assertEquals(1, getWindowViewCount(wm))
+
+        host.destroy()
+        assertFalse(host.isAttached)
+        assertEquals(0, getWindowViewCount(wm))
+    }
+
+    @Test
+    fun `application arbitrates cleanly between accessibility and standard overlay modes`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        assertFalse(app.shouldUseAccessibilityHost(enabled = true, mode = OverlayRenderMode.AUTO_HYBRID))
+        assertTrue(app.shouldRunStandardOverlayService())
+
+        assertFalse(app.shouldUseAccessibilityHost(enabled = false, mode = OverlayRenderMode.ACCESSIBILITY_TOP))
+    }
+
+    @Test
     fun `position calculator aligns with portrait punch hole cutout across densities`() {
         // Nothing Phone (3a) style xxhdpi (density = 3.0) with centered top punch hole
         val result = OverlayPositionCalculator.calculate(
@@ -125,6 +172,25 @@ class OverlayServiceAndPositionTest {
         assertEquals(0, result.xPx)
         assertTrue(result.maxAvailableWidthDp in 340f..360f)
         assertTrue(result.maxAvailableHeightDp >= 300f)
+
+        // When anchorBelowStatusBar=true, even on a punch-hole screen it anchors cleanly below statusBarTopInset
+        val belowBarResult = OverlayPositionCalculator.calculate(
+            displayWidthPx = 1080,
+            displayHeightPx = 2400,
+            density = 3.0f,
+            verticalOffsetDp = -12f,
+            horizontalOffsetDp = 0f,
+            compactHeightDp = 36f,
+            cutoutTopRectCenterY = 66,
+            cutoutTopRectCenterX = 540,
+            cutoutTopRectHeight = 90,
+            safeInsetTop = 111,
+            statusBarTopInset = 111,
+            navigationBarBottomInset = 72,
+            isLandscape = false,
+            anchorBelowStatusBar = true,
+        )
+        assertTrue(belowBarResult.yPx > 111)
     }
 
     @Test

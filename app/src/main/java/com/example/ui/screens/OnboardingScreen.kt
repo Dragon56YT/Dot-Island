@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -178,8 +179,16 @@ fun OnboardingScreen(
                             )
 
                             OnboardingPermissionTile(
-                                title = "Superposición sobre otras apps",
-                                description = "Necesario para mostrar la isla flotante alrededor de la cámara.",
+                                title = "Sobre barra de estado (Recomendado)",
+                                description = "Permite tocar la cápsula sobre la cámara frontal sin que la barra de estado intercepte los gestos. No lee la pantalla.",
+                                granted = permissions.accessibilityGranted,
+                                icon = Icons.Rounded.AccessibilityNew,
+                                onClick = { context.startActivity(PermissionsChecker.accessibilitySettingsIntent()) },
+                            )
+
+                            OnboardingPermissionTile(
+                                title = "Superposición estándar (alternativa)",
+                                description = "Alternativa clásica si prefieres situar la isla debajo de la barra de estado.",
                                 granted = permissions.overlayGranted,
                                 icon = Icons.Rounded.Layers,
                                 onClick = { context.startActivity(PermissionsChecker.overlaySettingsIntent(context)) },
@@ -230,7 +239,7 @@ fun OnboardingScreen(
                     }
                 } else {
                     Button(
-                        onClick = { onComplete(permissions.overlayGranted) },
+                        onClick = { onComplete(permissions.anyOverlayReady) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
@@ -242,7 +251,7 @@ fun OnboardingScreen(
                         ),
                     ) {
                         Text(
-                            text = if (permissions.overlayGranted) "Activar e iniciar" else "Continuar al panel",
+                            text = if (permissions.anyOverlayReady) "Activar e iniciar" else "Continuar al panel",
                             fontWeight = FontWeight.Bold,
                         )
                     }

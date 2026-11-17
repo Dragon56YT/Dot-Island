@@ -77,12 +77,26 @@
         <service
             android:name=".overlay.DotIslandTileService"
             android:exported="true"
-            android:icon="@drawable/ic_dot_island_fg_1794900465789"
+            android:icon="@drawable/ic_dot_island_status"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
+        </service>
+
+        <!-- Dedicated Accessibility Overlay Service for drawing & touch above Status Bar -->
+        <service
+            android:name=".overlay.DotIslandAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/dot_island_accessibility_config" />
         </service>
 
     </application>

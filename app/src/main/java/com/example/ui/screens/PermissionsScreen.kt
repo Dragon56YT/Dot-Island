@@ -22,14 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,10 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.data.prefs.IslandPreferences
+import com.example.data.prefs.OverlayRenderMode
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.theme.DotoFontFamily
@@ -135,8 +138,19 @@ fun PermissionsScreen(
 
             item {
                 PermissionAuditCard(
-                    title = "Superposición sobre otras apps",
-                    description = "Permite a WindowManager dibujar la cápsula flotante en la zona superior central de Nothing Phone (3a).",
+                    title = "Sobre barra de estado (Accesibilidad)",
+                    description = "Recomendado para Nothing Phone (3a) y Android 14–17: dibuja encima de los iconos del sistema y recibe toques directamente sobre la cámara. Si aparece bloqueado por 'Ajuste restringido', abre Info de la app → ⋮ → Permitir ajustes restringidos.",
+                    granted = permissions.accessibilityGranted,
+                    icon = Icons.Rounded.AccessibilityNew,
+                    actionLabel = "Abrir Accesibilidad",
+                    onAction = { context.startActivity(PermissionsChecker.accessibilitySettingsIntent()) },
+                )
+            }
+
+            item {
+                PermissionAuditCard(
+                    title = "Superposición estándar (respaldo)",
+                    description = "Alternativa clásica mediante WindowManager para colocar la cápsula debajo de la barra de estado.",
                     granted = permissions.overlayGranted,
                     icon = Icons.Rounded.Layers,
                     actionLabel = "Abrir ajustes de superposición",
@@ -205,18 +219,27 @@ fun PermissionsScreen(
                         Icon(Icons.Rounded.Shield, contentDescription = null, tint = accent)
                         Text("Arquitectura local y transparencia", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                     }
+                    val activeEngineStatus = when {
+                        !prefs.islandEnabled || !permissions.anyOverlayReady -> "DETENIDO"
+                        permissions.accessibilityGranted &&
+                            (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted) ->
+                            "ACTIVO (Accesibilidad • Sobre barra de estado)"
+                        prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR ->
+                            "ACTIVO (Foreground SpecialUse • Bajo barra de estado)"
+                        else -> "ACTIVO (Foreground SpecialUse • Estándar)"
+                    }
                     Text(
-                        text = "• Estado del servicio flotante: ${if (prefs.islandEnabled && permissions.overlayGranted) "ACTIVO (Foreground SpecialUse)" else "DETENIDO"}",
+                        text = "• Estado del motor flotante: $activeEngineStatus",
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingWhite,
                     )
                     Text(
-                        text = "• Procesamiento 100% local: sin servidores, sin telemetría externa y sin AccessibilityService.",
+                        text = "• Procesamiento 100% local: sin servidores, sin telemetría externa y con canRetrieveWindowContent=false (el servicio de Accesibilidad solo eleva la capa visual de la cápsula y nunca lee tu pantalla).",
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
                     Text(
-                        text = "• Alcance del sistema: Android no expone datos privados internos de apps de terceros ni controles telefónicos ocultos; Dot Island utiliza exclusivamente NotificationListenerService, MediaSessionManager, WindowManager y BroadcastReceiver oficiales.",
+                        text = "• Alcance del sistema: Dot Island utiliza exclusivamente NotificationListenerService, MediaSessionManager, WindowManager/AccessibilityOverlay y BroadcastReceiver oficiales.",
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -290,12 +313,18 @@ fun PermissionsScreen(
 private fun CreditRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = NothingGrayLight,
+        )
         Text(
             text = value,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = JetBrainsMonoFontFamily,
                 color = NothingWhite,

@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.AnimationProfile
 import com.example.data.prefs.IslandPreferences
@@ -65,6 +66,10 @@ fun AnimationsScreen(
     val accent = LocalIslandAccent.current
     var demoStage by remember { mutableStateOf(com.example.domain.model.IslandStage.COMPACT) }
 
+    val springSpec = remember(prefs.animationProfile, prefs.animationSpeed, prefs.animationIntensity) {
+        DotIslandMotion.dpSpring(prefs)
+    }
+
     val demoWidth by animateDpAsState(
         targetValue = when (demoStage) {
             com.example.domain.model.IslandStage.COMPACT -> 136.dp
@@ -72,7 +77,7 @@ fun AnimationsScreen(
             com.example.domain.model.IslandStage.INTERACTIVE_EXPANDED -> 328.dp
             com.example.domain.model.IslandStage.FULL_PANEL -> 340.dp
         },
-        animationSpec = DotIslandMotion.dpSpring(prefs),
+        animationSpec = springSpec,
         label = "motion_lab_width",
     )
     val demoHeight by animateDpAsState(
@@ -82,7 +87,7 @@ fun AnimationsScreen(
             com.example.domain.model.IslandStage.INTERACTIVE_EXPANDED -> 112.dp
             com.example.domain.model.IslandStage.FULL_PANEL -> 148.dp
         },
-        animationSpec = DotIslandMotion.dpSpring(prefs),
+        animationSpec = springSpec,
         label = "motion_lab_height",
     )
     val demoRadius by animateDpAsState(
@@ -91,7 +96,7 @@ fun AnimationsScreen(
             com.example.domain.model.IslandStage.AUTO_EXPANDED -> 24.dp
             else -> 28.dp
         },
-        animationSpec = DotIslandMotion.dpSpring(prefs),
+        animationSpec = springSpec,
         label = "motion_lab_radius",
     )
 
@@ -177,6 +182,11 @@ fun AnimationsScreen(
                                     Text(
                                         text = "${demoStage.name.replace("_", " ")} • ${prefs.animationProfile.label.uppercase()}",
                                         style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 8.dp),
                                     )
                                 }
                                 DotMatrixEqualizer(

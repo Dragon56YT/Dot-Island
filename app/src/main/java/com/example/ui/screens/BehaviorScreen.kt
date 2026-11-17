@@ -34,6 +34,7 @@ import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
 import com.example.data.prefs.MultiEventMode
+import com.example.data.prefs.OverlayRenderMode
 import com.example.domain.model.IslandEventCategory
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingOptionChips
@@ -59,6 +60,7 @@ fun BehaviorScreen(
     onTapActionChange: (IslandTapAction) -> Unit,
     onLongPressActionChange: (IslandLongPressAction) -> Unit,
     onMultiEventModeChange: (MultiEventMode) -> Unit,
+    onOverlayRenderModeChange: (OverlayRenderMode) -> Unit,
     onHideLandscapeChange: (Boolean) -> Unit,
     onHideWhenIdleChange: (Boolean) -> Unit,
     onPrivacyMaskChange: (Boolean) -> Unit,
@@ -226,6 +228,25 @@ fun BehaviorScreen(
                     )
                     Text(
                         text = prefs.multiEventMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NothingGrayLight,
+                    )
+                }
+            }
+
+            item { NothingSectionHeader(title = "Capa sobre barra de estado", trailing = "ANDROID 14–17") }
+
+            item {
+                NothingCard {
+                    Text("Modo de superposición", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                    NothingOptionChips(
+                        options = OverlayRenderMode.entries,
+                        selected = prefs.overlayRenderMode,
+                        labelOf = { it.label },
+                        onSelect = onOverlayRenderModeChange,
+                    )
+                    Text(
+                        text = prefs.overlayRenderMode.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )

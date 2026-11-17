@@ -25,10 +25,12 @@ import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
 import com.example.data.prefs.MultiEventMode
+import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
+import com.example.overlay.DotIslandAccessibilityService
 import com.example.overlay.IslandActionDispatcher
 import com.example.ui.island.DotIslandCapsule
 import com.example.ui.theme.DotIslandTheme
@@ -229,6 +231,22 @@ class IslandHardeningAndGesturesTest {
         assertTrue(granted.bluetoothConnectGranted)
         assertTrue(granted.recordAudioGranted)
         assertTrue(granted.corePermissionsReady)
+
+        // Accessibility service alone satisfies anyOverlayReady and corePermissionsReady
+        ShadowSettings.setCanDrawOverlays(false)
+        Settings.Secure.putInt(app.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        Settings.Secure.putString(
+            app.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            "${app.packageName}/${DotIslandAccessibilityService::class.java.name}",
+        )
+        val a11yOnly = PermissionsChecker.snapshot(app)
+        assertTrue(a11yOnly.accessibilityGranted)
+        assertTrue(a11yOnly.anyOverlayReady)
+        assertTrue(a11yOnly.corePermissionsReady)
+
+        Settings.Secure.putInt(app.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+        Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
     }
 
     @Test
@@ -251,6 +269,23 @@ class IslandHardeningAndGesturesTest {
         // Launching an event with null PendingIntent must safely collapse without throwing
         app.eventManager.setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = false)
         app.eventManager.launchEventIntent(null)
+        assertEquals(IslandStage.COMPACT, app.eventManager.state.value.stage)
+
+        // Launching MediaEvent with valid self package fallback resolves launcher activity and collapses
+        app.eventManager.setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = false)
+        app.eventManager.launchEventIntent(
+            IslandEvent.MediaEvent(
+                id = "media_test_launch",
+                title = "Track",
+                artist = "Artist",
+                album = "Album",
+                isPlaying = true,
+                positionMs = 1_000L,
+                durationMs = 10_000L,
+                packageName = app.packageName,
+                contentIntent = null,
+            ),
+        )
         assertEquals(IslandStage.COMPACT, app.eventManager.state.value.stage)
     }
 
@@ -283,6 +318,7 @@ class IslandHardeningAndGesturesTest {
                 tapAction = IslandTapAction.OPEN_FULL_PANEL,
                 longPressAction = IslandLongPressAction.DISMISS_EVENT,
                 multiEventMode = MultiEventMode.CYCLE_CAROUSEL,
+                overlayRenderMode = OverlayRenderMode.BELOW_STATUS_BAR,
                 hideInLandscapeFullscreen = false,
                 showSystemModeAlerts = false,
                 priorityOrder = customOrder,
@@ -295,6 +331,7 @@ class IslandHardeningAndGesturesTest {
         assertEquals(IslandTapAction.OPEN_FULL_PANEL, saved.tapAction)
         assertEquals(IslandLongPressAction.DISMISS_EVENT, saved.longPressAction)
         assertEquals(MultiEventMode.CYCLE_CAROUSEL, saved.multiEventMode)
+        assertEquals(OverlayRenderMode.BELOW_STATUS_BAR, saved.overlayRenderMode)
         assertFalse(saved.hideInLandscapeFullscreen)
         assertFalse(saved.showSystemModeAlerts)
         assertEquals(IslandEventCategory.TIMER, saved.priorityOrder.first())
@@ -308,6 +345,7 @@ class IslandHardeningAndGesturesTest {
         assertTrue(reset.showCameraCutoutHole)
         // Behavior settings preserved across appearance reset
         assertEquals(IslandTapAction.OPEN_FULL_PANEL, reset.tapAction)
+        assertEquals(OverlayRenderMode.BELOW_STATUS_BAR, reset.overlayRenderMode)
 
         // Restore defaults so shared DataStore state remains clean for other tests
         repo.update { IslandPreferences() }

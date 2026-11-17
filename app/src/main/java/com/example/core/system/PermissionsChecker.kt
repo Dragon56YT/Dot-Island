@@ -1,6 +1,7 @@
 package com.example.core.system
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,22 +10,28 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.example.overlay.DotIslandAccessibilityService
 
 data class PermissionStatusSnapshot(
     val overlayGranted: Boolean,
+    val accessibilityGranted: Boolean = false,
     val notificationListenerGranted: Boolean,
     val postNotificationsGranted: Boolean,
     val bluetoothConnectGranted: Boolean,
     val recordAudioGranted: Boolean,
 ) {
+    val anyOverlayReady: Boolean
+        get() = accessibilityGranted || overlayGranted
+
     val corePermissionsReady: Boolean
-        get() = overlayGranted && notificationListenerGranted
+        get() = anyOverlayReady && notificationListenerGranted
 }
 
 object PermissionsChecker {
 
     fun snapshot(context: Context): PermissionStatusSnapshot {
         val overlay = Settings.canDrawOverlays(context)
+        val accessibility = isAccessibilityServiceEnabled(context)
         val notifListener = NotificationManagerCompat
             .getEnabledListenerPackages(context)
             .contains(context.packageName)
@@ -54,6 +61,7 @@ object PermissionsChecker {
 
         return PermissionStatusSnapshot(
             overlayGranted = overlay,
+            accessibilityGranted = accessibility,
             notificationListenerGranted = notifListener,
             postNotificationsGranted = postNotif,
             bluetoothConnectGranted = btConnect,
@@ -61,11 +69,36 @@ object PermissionsChecker {
         )
     }
 
+    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        if (DotIslandAccessibilityService.isRunning) return true
+        val enabled = Settings.Secure.getInt(
+            context.contentResolver,
+            Settings.Secure.ACCESSIBILITY_ENABLED,
+            0,
+        )
+        if (enabled != 1) return false
+        val expected = ComponentName(context, DotIslandAccessibilityService::class.java)
+        val flattenedFull = expected.flattenToString()
+        val flattenedShort = expected.flattenToShortString()
+        val rawServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ).orEmpty()
+        return rawServices.split(':').any { entry ->
+            entry.equals(flattenedFull, ignoreCase = true) ||
+                entry.equals(flattenedShort, ignoreCase = true)
+        }
+    }
+
     fun overlaySettingsIntent(context: Context): Intent =
         Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${context.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun accessibilitySettingsIntent(): Intent =
+        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     fun notificationListenerSettingsIntent(): Intent =
         Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)

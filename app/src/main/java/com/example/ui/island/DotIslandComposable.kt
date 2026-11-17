@@ -1,6 +1,7 @@
 package com.example.ui.island
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -76,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -250,10 +252,15 @@ fun DotIslandCapsule(
     val shape = RoundedCornerShape(animatedRadius)
 
     val useFrostedFallback = state.stage != IslandStage.COMPACT && !nativeBlurActive
-    val surfaceAlpha = if (useFrostedFallback) {
-        prefs.transparencyAlpha.coerceIn(0.88f, 0.98f)
-    } else {
-        prefs.transparencyAlpha.coerceIn(0.65f, 1f)
+    val surfaceAlpha = when {
+        state.stage == IslandStage.COMPACT && primaryEvent != null ->
+            prefs.transparencyAlpha.coerceIn(0.96f, 1.0f)
+        state.stage == IslandStage.COMPACT ->
+            prefs.transparencyAlpha.coerceIn(0.92f, 1.0f)
+        useFrostedFallback ->
+            prefs.transparencyAlpha.coerceIn(0.88f, 0.98f)
+        else ->
+            prefs.transparencyAlpha.coerceIn(0.65f, 1f)
     }
     val frostedFallbackBrush = remember(useFrostedFallback) {
         if (useFrostedFallback) {
@@ -394,9 +401,13 @@ fun DotIslandCapsule(
 
             AnimatedContent(
                 targetState = state.stage,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
                 transitionSpec = {
-                    (fadeIn(contentSpec) + scaleIn(initialScale = 0.94f, animationSpec = contentSpec)) togetherWith
-                        (fadeOut(contentSpec) + scaleOut(targetScale = 0.96f, animationSpec = contentSpec))
+                    ((fadeIn(contentSpec) + scaleIn(initialScale = 0.93f, animationSpec = contentSpec)) togetherWith
+                        (fadeOut(contentSpec) + scaleOut(targetScale = 0.96f, animationSpec = contentSpec)))
+                        .using(SizeTransform(clip = true))
                 },
                 label = "island_stage_content",
             ) { stage ->
@@ -621,7 +632,8 @@ private fun CompactIslandContent(
                     is IslandEvent.CallEvent -> {
                         LiveCallTimerText(
                             startedAtElapsedMs = event.startedAtElapsedMs,
-                            active = event.callState == CallState.ACTIVE && state.isScreenInteractive,
+                            isCallActive = event.callState == CallState.ACTIVE,
+                            isScreenInteractive = state.isScreenInteractive,
                             color = if (event.callState == CallState.RINGING) NothingEmerald else NothingWhite,
                         )
                     }
@@ -1135,6 +1147,7 @@ private fun InteractiveExpandedContent(
                         icon = if (event.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (event.isPlaying) "Pausar" else "Reproducir",
                         containerColor = accentColor,
+                        iconTint = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
                         onClick = callbacks::onMediaPlayPause,
                     )
                     IslandRoundControlButton(
@@ -1181,7 +1194,8 @@ private fun InteractiveExpandedContent(
                             )
                             LiveCallTimerText(
                                 startedAtElapsedMs = event.startedAtElapsedMs,
-                                active = event.callState == CallState.ACTIVE && state.isScreenInteractive,
+                                isCallActive = event.callState == CallState.ACTIVE,
+                                isScreenInteractive = state.isScreenInteractive,
                                 color = NothingEmerald,
                             )
                         }
@@ -1878,19 +1892,24 @@ private fun LiveTimerDisplayText(
 @Composable
 private fun LiveCallTimerText(
     startedAtElapsedMs: Long,
-    active: Boolean,
+    isCallActive: Boolean,
+    isScreenInteractive: Boolean,
     color: Color,
 ) {
-    var elapsedSec by remember(startedAtElapsedMs, active) { mutableLongStateOf(0L) }
-    LaunchedEffect(startedAtElapsedMs, active) {
-        if (!active) return@LaunchedEffect
+    var elapsedSec by remember(startedAtElapsedMs, isCallActive) {
+        mutableLongStateOf(
+            if (isCallActive) ((SystemClock.elapsedRealtime() - startedAtElapsedMs) / 1000L).coerceAtLeast(0L) else 0L,
+        )
+    }
+    LaunchedEffect(startedAtElapsedMs, isCallActive, isScreenInteractive) {
+        if (!isCallActive || !isScreenInteractive) return@LaunchedEffect
         while (true) {
             elapsedSec = ((SystemClock.elapsedRealtime() - startedAtElapsedMs) / 1000L).coerceAtLeast(0L)
             delay(1000L)
         }
     }
     Text(
-        text = if (active) InternalTimerEngine.formatDuration(elapsedSec * 1000L) else "ENTRANTE",
+        text = if (isCallActive) InternalTimerEngine.formatDuration(elapsedSec * 1000L) else "ENTRANTE",
         style = MaterialTheme.typography.labelSmall.copy(
             fontFamily = JetBrainsMonoFontFamily,
             color = color,
@@ -1925,6 +1944,7 @@ private fun IslandRoundControlButton(
     contentDescription: String,
     onClick: () -> Unit,
     containerColor: Color = NothingSurfaceElevated,
+    iconTint: Color = NothingWhite,
     size: Dp = 42.dp,
 ) {
     Surface(
@@ -1939,7 +1959,7 @@ private fun IslandRoundControlButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = NothingWhite,
+                tint = iconTint,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -1983,6 +2003,7 @@ private fun IslandPillActionButton(
                     fontWeight = FontWeight.SemiBold,
                 ),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

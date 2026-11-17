@@ -15,6 +15,7 @@ import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
 import com.example.data.prefs.MultiEventMode
+import com.example.data.prefs.OverlayRenderMode
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
@@ -64,7 +65,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         val snap = PermissionsChecker.snapshot(app)
         _permissions.value = snap
         app.mediaSessionMonitor.refreshIfPermitted()
-        if (preferences.value.islandEnabled && snap.overlayGranted) {
+        if (preferences.value.islandEnabled && snap.anyOverlayReady) {
             app.syncOverlayService(true)
         }
     }
@@ -79,7 +80,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun completeOnboarding(enableIslandImmediately: Boolean) {
         viewModelScope.launch {
-            val canOverlay = PermissionsChecker.snapshot(app).overlayGranted
+            val canOverlay = PermissionsChecker.snapshot(app).anyOverlayReady
             val active = enableIslandImmediately && canOverlay
             prefsRepo.update {
                 it.copy(
@@ -93,7 +94,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setIslandEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            val canOverlay = PermissionsChecker.snapshot(app).overlayGranted
+            val canOverlay = PermissionsChecker.snapshot(app).anyOverlayReady
             val effective = enabled && canOverlay
             prefsRepo.update { it.copy(islandEnabled = effective) }
             app.syncOverlayService(effective)
@@ -168,6 +169,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setHideWhenIdle(hide: Boolean) = updatePrefs { it.copy(hideWhenIdle = hide) }
     fun setPrivacyMaskNotifications(mask: Boolean) = updatePrefs { it.copy(privacyMaskNotifications = mask) }
     fun setShowSystemModeAlerts(show: Boolean) = updatePrefs { it.copy(showSystemModeAlerts = show) }
+    fun setOverlayRenderMode(mode: OverlayRenderMode) = updatePrefs { it.copy(overlayRenderMode = mode) }
 
     fun movePriorityUp(category: IslandEventCategory) = updatePrefs { prefs ->
         val list = prefs.priorityOrder.toMutableList()

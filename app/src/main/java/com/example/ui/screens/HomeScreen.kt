@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.engine.DemoScenario
@@ -57,6 +58,7 @@ import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.RecorderSnapshot
 import com.example.data.prefs.IslandPreferences
+import com.example.data.prefs.OverlayRenderMode
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
@@ -140,7 +142,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "DOT ISLAND",
                             style = MaterialTheme.typography.displayMedium.copy(
@@ -152,10 +154,12 @@ fun HomeScreen(
                         Text(
                             text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO",
                             style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
-                    val activeReady = prefs.islandEnabled && permissions.overlayGranted
+                    val activeReady = prefs.islandEnabled && permissions.anyOverlayReady
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = NothingCharcoal,
@@ -185,21 +189,26 @@ fun HomeScreen(
 
             // Master Power Card
             item {
+                val engineLabel = when {
+                    !permissions.anyOverlayReady -> "Requiere superposición o Accesibilidad para mostrarse sobre otras apps"
+                    !prefs.islandEnabled -> "Cápsula desactivada temporalmente"
+                    permissions.accessibilityGranted &&
+                        (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted) ->
+                        "Motor Accesibilidad activo • Sobre barra de estado y cámara"
+                    prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR ->
+                        "Motor estándar activo • Anclado debajo de la barra de estado"
+                    else ->
+                        "Superposición estándar activa (activa Accesibilidad para tocar sobre la cámara)"
+                }
                 NothingCard {
                     NothingSwitchRow(
                         title = "Activar Dot Island",
-                        subtitle = if (!permissions.overlayGranted) {
-                            "Requiere permiso de superposición para mostrarse sobre otras apps"
-                        } else if (prefs.islandEnabled) {
-                            "Servicio flotante ejecutándose sobre la zona de cámara"
-                        } else {
-                            "Cápsula desactivada temporalmente"
-                        },
-                        checked = prefs.islandEnabled && permissions.overlayGranted,
+                        subtitle = engineLabel,
+                        checked = prefs.islandEnabled && permissions.anyOverlayReady,
                         testTag = "master_island_switch",
                         onCheckedChange = { wantEnable ->
-                            if (wantEnable && !permissions.overlayGranted) {
-                                context.startActivity(PermissionsChecker.overlaySettingsIntent(context))
+                            if (wantEnable && !permissions.anyOverlayReady) {
+                                onNavigatePermissions()
                             } else {
                                 onToggleMaster(wantEnable)
                             }
@@ -233,7 +242,41 @@ fun HomeScreen(
                                     color = NothingWhite,
                                 )
                                 Text(
-                                    text = "Toca para activar superposición y acceso a notificaciones.",
+                                    text = "Toca para activar Accesibilidad (sobre barra) y acceso a notificaciones.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingGrayLight,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (!permissions.accessibilityGranted && prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR) {
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable {
+                                context.startActivity(PermissionsChecker.accessibilitySettingsIntent())
+                            },
+                        shape = RoundedCornerShape(22.dp),
+                        color = accent.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = accent)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Mejora el tacto sobre la barra de estado",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = NothingWhite,
+                                )
+                                Text(
+                                    text = "Toca para activar Dot Island en Accesibilidad y evitar que la barra superior bloquee gestos o iconos.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -682,13 +725,18 @@ private fun QuickActionChip(
         color = NothingSurfaceElevated,
         border = BorderStroke(1.dp, NothingBorder),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = JetBrainsMonoFontFamily,
                     color = NothingWhite,
                 ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

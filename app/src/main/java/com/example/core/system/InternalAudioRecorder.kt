@@ -145,15 +145,25 @@ class InternalAudioRecorder(
             return
         }
         stopPlayback()
+        if (!file.exists()) {
+            _snapshot.value = _snapshot.value.copy(savedFiles = loadSavedRecordings())
+            return
+        }
         runCatching {
             val mp = MediaPlayer().apply {
                 setDataSource(file.absolutePath)
                 prepare()
                 setOnCompletionListener { stopPlayback() }
+                setOnErrorListener { _, _, _ ->
+                    stopPlayback()
+                    true
+                }
                 start()
             }
             player = mp
             _snapshot.value = _snapshot.value.copy(playingFilePath = file.absolutePath)
+        }.onFailure {
+            stopPlayback()
         }
     }
 

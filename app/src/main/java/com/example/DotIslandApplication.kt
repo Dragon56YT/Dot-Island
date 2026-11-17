@@ -11,7 +11,9 @@ import com.example.core.system.MediaSessionMonitor
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.SystemBroadcastMonitor
 import com.example.core.system.SystemHardwareController
+import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
+import com.example.overlay.DotIslandAccessibilityService
 import com.example.overlay.DotIslandOverlayService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,17 +60,39 @@ class DotIslandApplication : Application() {
 
         appScope.launch {
             preferencesRepository.preferencesFlow
-                .map { it.islandEnabled }
+                .map { it.islandEnabled to it.overlayRenderMode }
                 .distinctUntilChanged()
-                .collect { enabled ->
-                    syncOverlayService(enabled)
+                .collect { (enabled, mode) ->
+                    syncOverlayHosts(enabled, mode)
                 }
         }
     }
 
-    fun syncOverlayService(enabled: Boolean) {
+    fun shouldUseAccessibilityHost(
+        enabled: Boolean = eventManager.preferences.value.islandEnabled,
+        mode: OverlayRenderMode = eventManager.preferences.value.overlayRenderMode,
+    ): Boolean {
+        if (!enabled || !DotIslandAccessibilityService.isRunning) return false
+        if (mode == OverlayRenderMode.BELOW_STATUS_BAR) {
+            return !PermissionsChecker.snapshot(this).overlayGranted
+        }
+        return true
+    }
+
+    fun shouldRunStandardOverlayService(): Boolean {
+        val prefs = eventManager.preferences.value
+        return prefs.islandEnabled && !shouldUseAccessibilityHost(prefs.islandEnabled, prefs.overlayRenderMode)
+    }
+
+    fun syncOverlayHosts(
+        enabled: Boolean = eventManager.preferences.value.islandEnabled,
+        mode: OverlayRenderMode = eventManager.preferences.value.overlayRenderMode,
+    ) {
+        val useAccessibility = shouldUseAccessibilityHost(enabled, mode)
+        DotIslandAccessibilityService.instance?.setOverlayActive(useAccessibility)
+
         val intent = Intent(this, DotIslandOverlayService::class.java)
-        if (enabled && PermissionsChecker.snapshot(this).overlayGranted) {
+        if (enabled && !useAccessibility && PermissionsChecker.snapshot(this).overlayGranted) {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     startForegroundService(intent)
@@ -81,9 +105,23 @@ class DotIslandApplication : Application() {
         }
     }
 
+    fun syncOverlayService(enabled: Boolean) {
+        syncOverlayHosts(enabled = enabled, mode = eventManager.preferences.value.overlayRenderMode)
+    }
+
     fun restartOverlayService() {
+        val prefs = eventManager.preferences.value
+        if (!prefs.islandEnabled) {
+            syncOverlayHosts(enabled = false, mode = prefs.overlayRenderMode)
+            return
+        }
+        if (shouldUseAccessibilityHost(prefs.islandEnabled, prefs.overlayRenderMode)) {
+            runCatching { stopService(Intent(this, DotIslandOverlayService::class.java)) }
+            DotIslandAccessibilityService.instance?.reattachOverlay()
+            return
+        }
         val intent = Intent(this, DotIslandOverlayService::class.java)
-        if (eventManager.preferences.value.islandEnabled && PermissionsChecker.snapshot(this).overlayGranted) {
+        if (PermissionsChecker.snapshot(this).overlayGranted) {
             intent.action = DotIslandOverlayService.ACTION_REATTACH_OVERLAY
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

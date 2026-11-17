@@ -99,15 +99,24 @@ class DotNotificationListenerService : NotificationListenerService() {
             } ?: actions.lastOrNull()
 
             val callState = if (answerAction != null) CallState.RINGING else CallState.ACTIVE
+            val callEventId = "call_${sbn.key}"
+            val existingCall = eventManager.state.value.activeEvents
+                .firstOrNull { it.id == callEventId } as? IslandEvent.CallEvent
+            val startedAtMs = if (existingCall != null && existingCall.callState == callState) {
+                existingCall.startedAtElapsedMs
+            } else {
+                SystemClock.elapsedRealtime()
+            }
             clearAllEventsForKey(sbn.key, exceptPrefix = "call_")
             eventManager.upsertEvent(
                 IslandEvent.CallEvent(
-                    id = "call_${sbn.key}",
+                    id = callEventId,
                     callerName = title.ifBlank { "Llamada" },
                     subtitle = text.ifBlank { if (callState == CallState.RINGING) "Llamada entrante" else "En curso" },
                     callState = callState,
-                    startedAtElapsedMs = SystemClock.elapsedRealtime(),
+                    startedAtElapsedMs = startedAtMs,
                     appName = appName,
+                    packageName = pkg,
                     answerIntent = answerAction?.actionIntent,
                     declineOrEndIntent = declineAction?.actionIntent,
                     contentIntent = notification.contentIntent,
@@ -130,6 +139,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                     etaText = text.ifBlank { appName },
                     turnDirection = turn,
                     appName = appName,
+                    packageName = pkg,
                     contentIntent = notification.contentIntent,
                     isPersistent = true,
                 ),
@@ -164,6 +174,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                     currentMs = initialCurrentMs,
                     isRunning = true,
                     isExternal = true,
+                    packageName = pkg,
                     externalBaseTimeMs = baseWhen,
                     externalToggleIntent = actions.firstOrNull()?.actionIntent,
                     externalCancelIntent = actions.getOrNull(1)?.actionIntent,

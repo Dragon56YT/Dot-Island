@@ -23,7 +23,7 @@ class DotIslandTileService : TileService() {
         scope.launch {
             val app = application as DotIslandApplication
             val prefs = app.preferencesRepository.preferencesFlow.first()
-            val canOverlay = PermissionsChecker.snapshot(this@DotIslandTileService).overlayGranted
+            val canOverlay = PermissionsChecker.snapshot(this@DotIslandTileService).anyOverlayReady
             updateTileUi(active = prefs.islandEnabled && canOverlay, hasOverlay = canOverlay)
         }
     }
@@ -31,20 +31,22 @@ class DotIslandTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val app = application as DotIslandApplication
-        val canOverlay = PermissionsChecker.snapshot(this).overlayGranted
+        val snap = PermissionsChecker.snapshot(this)
+        val canOverlay = snap.anyOverlayReady
         if (!canOverlay) {
+            val targetIntent = PermissionsChecker.accessibilitySettingsIntent()
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val pendingIntent = android.app.PendingIntent.getActivity(
                         this,
                         0,
-                        PermissionsChecker.overlaySettingsIntent(this),
+                        targetIntent,
                         android.app.PendingIntent.FLAG_IMMUTABLE,
                     )
                     startActivityAndCollapse(pendingIntent)
                 } else {
                     @Suppress("DEPRECATION")
-                    startActivityAndCollapse(PermissionsChecker.overlaySettingsIntent(this))
+                    startActivityAndCollapse(targetIntent)
                 }
             }
             return
@@ -67,7 +69,7 @@ class DotIslandTileService : TileService() {
     private fun updateTileUi(active: Boolean, hasOverlay: Boolean) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.app_name)
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_dot_island_fg_1794900465789)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_dot_island_status)
         if (!hasOverlay) {
             tile.state = Tile.STATE_INACTIVE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

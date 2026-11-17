@@ -1,5 +1,6 @@
 package com.example.ui.island
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.TweenSpec
@@ -36,11 +37,14 @@ object DotIslandMotion {
     fun contentTween(prefs: IslandPreferences): TweenSpec<Float> {
         val speedFactor = prefs.animationSpeed.coerceIn(0.6f, 1.6f)
         val baseDuration = when (prefs.animationProfile) {
-            AnimationProfile.BALANCED -> 210
-            AnimationProfile.SMOOTH -> 280
-            AnimationProfile.ULTRA -> 240
+            AnimationProfile.BALANCED -> 195
+            AnimationProfile.SMOOTH -> 260
+            AnimationProfile.ULTRA -> 225
         }
-        return tween(durationMillis = (baseDuration / speedFactor).toInt().coerceIn(110, 420))
+        return tween(
+            durationMillis = (baseDuration / speedFactor).toInt().coerceIn(100, 420),
+            easing = FastOutSlowInEasing,
+        )
     }
 
     fun scaleSpring(prefs: IslandPreferences): FiniteAnimationSpec<Float> =

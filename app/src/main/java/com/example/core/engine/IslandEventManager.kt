@@ -1,8 +1,10 @@
 package com.example.core.engine
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import com.example.MainActivity
 import com.example.data.prefs.IslandLongPressAction
@@ -46,6 +48,7 @@ class IslandEventManager(
     private var lastAutoExpandAtMs: Long = -10_000L
 
     private var lastPriorityOrder: List<IslandEventCategory> = IslandEventCategory.DEFAULT_PRIORITY
+    private var lastIslandEnabled: Boolean? = null
 
     init {
         scope.launch {
@@ -58,9 +61,10 @@ class IslandEventManager(
                 if (prefs.blockedNotificationPackages.isNotEmpty()) {
                     purgeBlockedNotifications(prefs.blockedNotificationPackages)
                 }
-                if (!prefs.islandEnabled && _state.value.stage != IslandStage.COMPACT) {
+                if (lastIslandEnabled == true && !prefs.islandEnabled && _state.value.stage != IslandStage.COMPACT) {
                     collapseToCompact()
                 }
+                lastIslandEnabled = prefs.islandEnabled
             }
         }
     }
@@ -343,10 +347,46 @@ class IslandEventManager(
     }
 
     fun launchEventIntent(event: IslandEvent?) {
-        val intent = event?.contentIntent
-        if (intent != null) {
-            runCatching { intent.send() }
-        } else {
+        var launched = false
+        val pendingIntent = event?.contentIntent
+        if (pendingIntent != null) {
+            launched = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val options = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                        )
+                    pendingIntent.send(context, 0, null, null, null, null, options.toBundle())
+                } else {
+                    pendingIntent.send()
+                }
+            }.isSuccess
+        }
+
+        if (!launched) {
+            val sourcePackage = when (event) {
+                is IslandEvent.MediaEvent -> event.packageName
+                is IslandEvent.NotificationEvent -> event.packageName
+                is IslandEvent.CallEvent -> event.packageName
+                is IslandEvent.NavigationEvent -> event.packageName
+                is IslandEvent.TimerEvent -> event.packageName
+                else -> null
+            }
+            if (!sourcePackage.isNullOrBlank() && sourcePackage != context.packageName) {
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(sourcePackage)?.apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    )
+                }
+                if (launchIntent != null) {
+                    launched = runCatching { context.startActivity(launchIntent) }.isSuccess
+                }
+            }
+        }
+
+        if (!launched && (event == null || event.isDemo)) {
             openDotIslandApp()
         }
         collapseToCompact()

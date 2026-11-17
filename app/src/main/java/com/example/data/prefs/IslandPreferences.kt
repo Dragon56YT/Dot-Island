@@ -46,9 +46,25 @@ enum class MultiEventMode(val label: String, val description: String) {
     CYCLE_CAROUSEL("Rotación contextual", "Alterna entre eventos secundarios al deslizar la cápsula"),
 }
 
+enum class OverlayRenderMode(val label: String, val description: String) {
+    AUTO_HYBRID(
+        "Híbrido inteligente",
+        "Usa Accesibilidad encima de la barra si está activa; si no, superposición estándar",
+    ),
+    ACCESSIBILITY_TOP(
+        "Sobre barra (Accesibilidad)",
+        "Dibuja sobre los iconos del sistema y recibe toques directamente sobre la cámara",
+    ),
+    BELOW_STATUS_BAR(
+        "Bajo barra (Sin Accesibilidad)",
+        "Sitúa la cápsula justo debajo de la barra de estado para evitar que intercepte toques",
+    ),
+}
+
 data class IslandPreferences(
     val islandEnabled: Boolean = false,
     val onboardingCompleted: Boolean = false,
+    val overlayRenderMode: OverlayRenderMode = OverlayRenderMode.AUTO_HYBRID,
 
     // Apariencia
     val compactWidthDp: Float = 136f,

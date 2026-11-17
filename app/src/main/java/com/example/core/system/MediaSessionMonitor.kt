@@ -155,7 +155,7 @@ class MediaSessionMonitor(
         val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        val artKey = if (rawArt != null) "${controller.packageName}|$title|$artist|$album|${rawArt.width}x${rawArt.height}" else null
+        val artKey = if (rawArt != null) "${controller.packageName}|$title|$artist|$album|${rawArt.width}x${rawArt.height}|${rawArt.generationId}" else null
         val scaledArt = when {
             rawArt == null || rawArt.isRecycled -> {
                 cachedArtKey = null

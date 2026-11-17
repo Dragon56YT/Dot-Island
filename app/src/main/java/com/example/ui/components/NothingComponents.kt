@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.prefs.IslandPreferences
@@ -73,6 +74,7 @@ fun NothingSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -89,12 +91,15 @@ fun NothingSectionHeader(
                     color = NothingGrayLight,
                     letterSpacing = 1.4.sp,
                 ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (trailing != null) {
             Text(
                 text = trailing,
                 style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+                maxLines = 1,
             )
         }
     }
@@ -186,12 +191,13 @@ fun NothingSliderRow(
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
+                modifier = Modifier.weight(1f),
             )
             Surface(
                 shape = RoundedCornerShape(50),
@@ -386,7 +392,7 @@ fun LiveIslandPhoneBezelPreview(
                         color = if (selected) accent else NothingSurfaceElevated,
                     ) {
                         Box(
-                            modifier = Modifier.padding(vertical = 7.dp),
+                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -395,6 +401,8 @@ fun LiveIslandPhoneBezelPreview(
                                     color = if (selected && accent == NothingWhite) NothingObsidian else NothingWhite,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

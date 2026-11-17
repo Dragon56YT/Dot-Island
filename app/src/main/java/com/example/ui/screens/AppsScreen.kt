@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.system.InstalledAppInfo
 import com.example.ui.components.NothingOptionChips
@@ -162,7 +163,7 @@ fun AppsScreen(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NothingOptionChips(
@@ -170,10 +171,11 @@ fun AppsScreen(
                     selected = filterTab,
                     labelOf = { it.label },
                     onSelect = { filterTab = it },
+                    modifier = Modifier.weight(1f),
                 )
                 if (blockedPackages.isNotEmpty()) {
                     TextButton(onClick = onClearBlockedApps) {
-                        Text("Restaurar (${blockedPackages.size})", color = accent)
+                        Text("Restaurar (${blockedPackages.size})", color = accent, maxLines = 1)
                     }
                 }
             }
@@ -225,8 +227,20 @@ fun AppsScreen(
                                     }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(app.appName, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                                    Text(app.packageName, style = MaterialTheme.typography.labelSmall, color = NothingGray)
+                                    Text(
+                                        text = app.appName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = NothingWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NothingGray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 Switch(
                                     checked = enabled,

@@ -202,6 +202,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onTapActionChange = viewModel::setTapAction,
                             onLongPressActionChange = viewModel::setLongPressAction,
                             onMultiEventModeChange = viewModel::setMultiEventMode,
+                            onOverlayRenderModeChange = viewModel::setOverlayRenderMode,
                             onHideLandscapeChange = viewModel::setHideLandscape,
                             onHideWhenIdleChange = viewModel::setHideWhenIdle,
                             onPrivacyMaskChange = viewModel::setPrivacyMaskNotifications,
