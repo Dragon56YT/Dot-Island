@@ -1,0 +1,292 @@
+package com.example.core.system
+
+import android.app.NotificationManager
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbManager
+import android.media.AudioManager
+import android.os.BatteryManager
+import android.os.Build
+import com.example.core.engine.IslandEventManager
+import com.example.domain.model.BluetoothDeviceKind
+import com.example.domain.model.IslandEvent
+import com.example.domain.model.SystemExtraKind
+
+class SystemBroadcastMonitor(
+    private val context: Context,
+    private val eventManager: IslandEventManager,
+) {
+    private var registered = false
+    private var lastChargingState: Boolean? = null
+    private var lastReportedFullLevel: Boolean = false
+    private var lastRingerMode: Int? = null
+    private val connectedBtAddresses = mutableSetOf<String>()
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_BATTERY_CHANGED -> handleBatteryChanged(intent)
+                Intent.ACTION_POWER_CONNECTED -> handlePowerTransition(connected = true)
+                Intent.ACTION_POWER_DISCONNECTED -> handlePowerTransition(connected = false)
+                BluetoothDevice.ACTION_ACL_CONNECTED -> handleBluetoothEvent(intent, connected = true)
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> handleBluetoothEvent(intent, connected = false)
+                ACTION_BT_BATTERY_LEVEL_CHANGED -> handleBluetoothBatteryUpdate(intent)
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> handleRingerModeChanged(intent)
+                NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> handleDndChanged()
+                Intent.ACTION_SCREEN_ON -> eventManager.setScreenInteractive(true)
+                Intent.ACTION_SCREEN_OFF -> eventManager.setScreenInteractive(false)
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    eventManager.upsertEvent(
+                        IslandEvent.SystemExtraEvent(
+                            id = "sys_usb",
+                            kind = SystemExtraKind.USB,
+                            title = "Dispositivo USB conectado",
+                            subtitle = "Conexión OTG / Datos detectada",
+                            isPersistent = false,
+                        ),
+                        autoExpandIfAllowed = true,
+                        transientTimeoutSec = 5,
+                    )
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    eventManager.removeEvent("sys_usb")
+                }
+            }
+        }
+    }
+
+    fun start() {
+        if (registered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(ACTION_BT_BATTERY_LEVEL_CHANGED)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        val stickyBattery = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            context.registerReceiver(receiver, filter)
+        }
+        stickyBattery?.let { handleBatteryChanged(it) }
+        registered = true
+    }
+
+    fun stop() {
+        if (!registered) return
+        runCatching { context.unregisterReceiver(receiver) }
+        connectedBtAddresses.clear()
+        registered = false
+    }
+
+    private fun handleBatteryChanged(intent: Intent) {
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val pct = if (level >= 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else 100
+
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        val isFull = status == BatteryManager.BATTERY_STATUS_FULL || pct >= 100
+
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val maxCurrentUa = intent.getIntExtra("max_charging_current", 0)
+        val isFast = plugged == BatteryManager.BATTERY_PLUGGED_AC && (maxCurrentUa == 0 || maxCurrentUa >= 1_500_000)
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
+        val tempC = if (tempTenths > 0) tempTenths / 10f else null
+
+        eventManager.updateBatteryMeta(pct, isCharging)
+
+        val wasCharging = lastChargingState
+        lastChargingState = isCharging
+
+        if (wasCharging != null && wasCharging != isCharging) {
+            eventManager.upsertEvent(
+                IslandEvent.BatteryEvent(
+                    id = "real_battery_state",
+                    levelPercent = pct,
+                    isCharging = isCharging,
+                    isFastCharging = isFast,
+                    isFull = isFull,
+                    temperatureC = tempC,
+                    isPersistent = false,
+                ),
+                autoExpandIfAllowed = true,
+                transientTimeoutSec = 5,
+            )
+        } else if (isCharging && isFull && !lastReportedFullLevel) {
+            lastReportedFullLevel = true
+            eventManager.upsertEvent(
+                IslandEvent.BatteryEvent(
+                    id = "real_battery_state",
+                    levelPercent = pct,
+                    isCharging = true,
+                    isFastCharging = isFast,
+                    isFull = true,
+                    temperatureC = tempC,
+                    isPersistent = false,
+                ),
+                autoExpandIfAllowed = true,
+                transientTimeoutSec = 6,
+            )
+        } else if (!isFull) {
+            lastReportedFullLevel = false
+        }
+    }
+
+    private fun handlePowerTransition(connected: Boolean) {
+        val current = eventManager.state.value
+        eventManager.upsertEvent(
+            IslandEvent.BatteryEvent(
+                id = "real_battery_state",
+                levelPercent = current.batteryLevel,
+                isCharging = connected,
+                isFastCharging = connected,
+                isFull = current.batteryLevel >= 100,
+                isPersistent = false,
+            ),
+            autoExpandIfAllowed = true,
+            transientTimeoutSec = 5,
+        )
+    }
+
+    private fun handleBluetoothEvent(intent: Intent, connected: Boolean) {
+        if (!PermissionsChecker.snapshot(context).bluetoothConnectGranted) return
+        val device = extractBluetoothDevice(intent) ?: return
+        val address = device.address ?: return
+        val devType = runCatching { device.type }.getOrDefault(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
+        if (devType == BluetoothDevice.DEVICE_TYPE_LE) return
+
+        if (connected) {
+            connectedBtAddresses.add(address)
+        } else {
+            val wasTracked = connectedBtAddresses.remove(address)
+            if (!wasTracked) return
+        }
+
+        val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Dispositivo Bluetooth"
+        val kind = classifyBluetoothDevice(device)
+        eventManager.upsertEvent(
+            IslandEvent.BluetoothEvent(
+                id = "real_bt_$address",
+                deviceName = name,
+                deviceKind = kind,
+                isConnected = connected,
+                batteryPercent = null,
+                isPersistent = false,
+            ),
+            autoExpandIfAllowed = true,
+            transientTimeoutSec = if (connected) 5 else 3,
+        )
+    }
+
+    private fun handleBluetoothBatteryUpdate(intent: Intent) {
+        if (!PermissionsChecker.snapshot(context).bluetoothConnectGranted) return
+        val device = extractBluetoothDevice(intent) ?: return
+        val address = device.address ?: return
+        val battery = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
+        if (battery !in 0..100) return
+        val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
+        connectedBtAddresses.add(address)
+        eventManager.upsertEvent(
+            IslandEvent.BluetoothEvent(
+                id = "real_bt_$address",
+                deviceName = name,
+                deviceKind = classifyBluetoothDevice(device),
+                isConnected = true,
+                batteryPercent = battery,
+                isPersistent = false,
+            ),
+            autoExpandIfAllowed = false,
+            transientTimeoutSec = 6,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractBluetoothDevice(intent: Intent): BluetoothDevice? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+    }
+
+    private fun classifyBluetoothDevice(device: BluetoothDevice): BluetoothDeviceKind {
+        val btClass = runCatching { device.bluetoothClass }.getOrNull() ?: return BluetoothDeviceKind.DEVICE
+        return when (btClass.deviceClass) {
+            BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
+            BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE -> BluetoothDeviceKind.EARBUDS
+            BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES -> BluetoothDeviceKind.HEADPHONES
+            BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+            BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO -> BluetoothDeviceKind.SPEAKER
+            BluetoothClass.Device.WEARABLE_WRIST_WATCH -> BluetoothDeviceKind.WATCH
+            else -> BluetoothDeviceKind.DEVICE
+        }
+    }
+
+    private fun handleRingerModeChanged(intent: Intent) {
+        if (!eventManager.preferences.value.showSystemModeAlerts) return
+        val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
+        if (mode == -1) return
+        val previous = lastRingerMode
+        lastRingerMode = mode
+        if (previous == null || previous == mode) return
+
+        val (title, subtitle) = when (mode) {
+            AudioManager.RINGER_MODE_SILENT -> "Modo Silencio" to "Llamadas y alertas silenciadas"
+            AudioManager.RINGER_MODE_VIBRATE -> "Modo Vibración" to "Solo respuesta háptica activa"
+            else -> "Timbre Activo" to "Sonido de llamadas y alertas activo"
+        }
+        eventManager.upsertEvent(
+            IslandEvent.SystemExtraEvent(
+                id = "sys_ringer",
+                kind = SystemExtraKind.RINGER_MODE,
+                title = title,
+                subtitle = subtitle,
+                isPersistent = false,
+            ),
+            autoExpandIfAllowed = true,
+            transientTimeoutSec = 3,
+        )
+    }
+
+    private fun handleDndChanged() {
+        if (!eventManager.preferences.value.showSystemModeAlerts) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val filter = nm.currentInterruptionFilter
+        val active = filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        if (active) {
+            eventManager.upsertEvent(
+                IslandEvent.SystemExtraEvent(
+                    id = "sys_dnd",
+                    kind = SystemExtraKind.FOCUS_POMODORO,
+                    title = "No Molestar activo",
+                    subtitle = "Interrupciones filtradas por el sistema",
+                    isPersistent = false,
+                ),
+                autoExpandIfAllowed = true,
+                transientTimeoutSec = 4,
+            )
+        } else {
+            eventManager.removeEvent("sys_dnd")
+        }
+    }
+
+    companion object {
+        private const val ACTION_BT_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+    }
+}

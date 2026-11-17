@@ -1,0 +1,231 @@
+package com.example.core.system
+
+import android.content.Context
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
+import com.example.core.engine.IslandEventManager
+import com.example.domain.model.IslandEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class AudioRecordingEntry(
+    val file: File,
+    val displayName: String,
+    val sizeKb: Long,
+)
+
+data class RecorderSnapshot(
+    val isRecording: Boolean = false,
+    val isPaused: Boolean = false,
+    val elapsedMs: Long = 0L,
+    val amplitude: Float = 0f,
+    val playingFilePath: String? = null,
+    val savedFiles: List<AudioRecordingEntry> = emptyList(),
+    val errorMessage: String? = null,
+)
+
+class InternalAudioRecorder(
+    private val context: Context,
+    private val eventManager: IslandEventManager,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var recorder: MediaRecorder? = null
+    private var player: MediaPlayer? = null
+    private var activeFile: File? = null
+    private var meterJob: Job? = null
+
+    private val recordingsDir: File
+        get() = File(context.filesDir, "recordings").apply { if (!exists()) mkdirs() }
+
+    private val _snapshot = MutableStateFlow(RecorderSnapshot(savedFiles = loadSavedRecordings()))
+    val snapshot: StateFlow<RecorderSnapshot> = _snapshot.asStateFlow()
+
+    fun startRecording(): Boolean {
+        if (!PermissionsChecker.snapshot(context).recordAudioGranted) {
+            _snapshot.value = _snapshot.value.copy(errorMessage = "Permiso de micrófono requerido")
+            return false
+        }
+        stopPlayback()
+        if (_snapshot.value.isRecording) return true
+
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val outFile = File(recordingsDir, "DOT_REC_$timestamp.m4a")
+
+        return runCatching {
+            val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
+            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mr.setAudioEncodingBitRate(128_000)
+            mr.setAudioSamplingRate(44_100)
+            mr.setOutputFile(outFile.absolutePath)
+            mr.prepare()
+            mr.start()
+
+            recorder = mr
+            activeFile = outFile
+            _snapshot.value = _snapshot.value.copy(
+                isRecording = true,
+                isPaused = false,
+                elapsedMs = 0L,
+                amplitude = 0.1f,
+                errorMessage = null,
+            )
+            publishRecordingEvent(autoExpand = true)
+            startMeterLoop()
+            true
+        }.getOrElse { err ->
+            runCatching { recorder?.release() }
+            recorder = null
+            outFile.delete()
+            _snapshot.value = _snapshot.value.copy(errorMessage = err.localizedMessage ?: "Error al iniciar grabación")
+            false
+        }
+    }
+
+    fun togglePauseResume() {
+        val cur = _snapshot.value
+        val mr = recorder ?: return
+        if (!cur.isRecording) return
+        runCatching {
+            if (cur.isPaused) {
+                mr.resume()
+                _snapshot.value = cur.copy(isPaused = false)
+                startMeterLoop()
+            } else {
+                mr.pause()
+                meterJob?.cancel()
+                _snapshot.value = cur.copy(isPaused = true, amplitude = 0f)
+            }
+            publishRecordingEvent(autoExpand = false)
+        }
+    }
+
+    fun stopRecording() {
+        meterJob?.cancel()
+        runCatching {
+            recorder?.stop()
+        }
+        runCatching {
+            recorder?.release()
+        }
+        recorder = null
+        activeFile = null
+        _snapshot.value = _snapshot.value.copy(
+            isRecording = false,
+            isPaused = false,
+            elapsedMs = 0L,
+            amplitude = 0f,
+            savedFiles = loadSavedRecordings(),
+        )
+        eventManager.removeEvent(INTERNAL_RECORDER_EVENT_ID)
+    }
+
+    fun togglePlayback(file: File) {
+        if (_snapshot.value.playingFilePath == file.absolutePath) {
+            stopPlayback()
+            return
+        }
+        stopPlayback()
+        runCatching {
+            val mp = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                prepare()
+                setOnCompletionListener { stopPlayback() }
+                start()
+            }
+            player = mp
+            _snapshot.value = _snapshot.value.copy(playingFilePath = file.absolutePath)
+        }
+    }
+
+    fun stopPlayback() {
+        runCatching {
+            player?.stop()
+            player?.release()
+        }
+        player = null
+        _snapshot.value = _snapshot.value.copy(playingFilePath = null)
+    }
+
+    fun deleteRecording(file: File) {
+        if (_snapshot.value.playingFilePath == file.absolutePath) stopPlayback()
+        file.delete()
+        _snapshot.value = _snapshot.value.copy(savedFiles = loadSavedRecordings())
+    }
+
+    private fun startMeterLoop() {
+        meterJob?.cancel()
+        meterJob = scope.launch {
+            var lastTick = System.currentTimeMillis()
+            while (isActive) {
+                delay(120L)
+                val now = System.currentTimeMillis()
+                val delta = (now - lastTick).coerceAtLeast(0L)
+                lastTick = now
+
+                val cur = _snapshot.value
+                if (!cur.isRecording || cur.isPaused) break
+
+                val rawAmp = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+                val normalized = (rawAmp / 16000f).coerceIn(0.05f, 1f)
+                val nextElapsed = cur.elapsedMs + delta
+                _snapshot.value = cur.copy(elapsedMs = nextElapsed, amplitude = normalized)
+                publishRecordingEvent(autoExpand = false)
+            }
+        }
+    }
+
+    private fun publishRecordingEvent(autoExpand: Boolean) {
+        val cur = _snapshot.value
+        if (!cur.isRecording) return
+        eventManager.upsertEvent(
+            IslandEvent.RecordingEvent(
+                id = INTERNAL_RECORDER_EVENT_ID,
+                label = if (cur.isPaused) "Grabación en pausa" else "Grabando audio",
+                elapsedMs = cur.elapsedMs,
+                isRecording = cur.isRecording,
+                isPaused = cur.isPaused,
+                amplitude = cur.amplitude,
+                isPersistent = true,
+            ),
+            autoExpandIfAllowed = autoExpand,
+        )
+    }
+
+    private fun loadSavedRecordings(): List<AudioRecordingEntry> {
+        return recordingsDir.listFiles()
+            ?.filter { it.isFile && it.extension.equals("m4a", ignoreCase = true) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.map {
+                AudioRecordingEntry(
+                    file = it,
+                    displayName = it.nameWithoutExtension,
+                    sizeKb = (it.length() / 1024L).coerceAtLeast(1L),
+                )
+            }
+            ?: emptyList()
+    }
+
+    companion object {
+        const val INTERNAL_RECORDER_EVENT_ID = "internal_audio_recorder"
+    }
+}

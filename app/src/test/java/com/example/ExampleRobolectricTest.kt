@@ -1,0 +1,205 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.engine.DemoScenario
+import com.example.core.engine.IslandEventManager
+import com.example.data.prefs.AnimationProfile
+import com.example.data.prefs.PreferencesRepository
+import com.example.domain.model.IslandEventCategory
+import com.example.domain.model.IslandStage
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+import com.example.data.prefs.IslandPreferences
+import org.junit.Before
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+    @Before
+    fun resetPreferences() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        PreferencesRepository(context).update { IslandPreferences() }
+    }
+
+    @Test
+    fun `read dot island app name from context`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("Dot Island", appName)
+    }
+
+    @Test
+    fun `event manager prioritizes calls over media and notifications`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val manager = IslandEventManager(context, prefsRepo)
+
+        manager.triggerDemoScenario(DemoScenario.NOTIFICATION)
+        manager.triggerDemoScenario(DemoScenario.MUSIC)
+        manager.triggerDemoScenario(DemoScenario.CALL)
+
+        val primary = manager.state.value.primaryEvent
+        assertEquals(IslandEventCategory.CALL, primary?.category)
+        assertTrue(manager.state.value.hasDemoEvents)
+
+        manager.clearDemoEvents()
+        assertFalse(manager.state.value.hasDemoEvents)
+        assertTrue(manager.state.value.activeEvents.isEmpty())
+    }
+
+    @Test
+    fun `island stage transitions work smoothly across all 4 states`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val manager = IslandEventManager(context, prefsRepo)
+
+        assertEquals(IslandStage.COMPACT, manager.state.value.stage)
+
+        manager.triggerDemoScenario(DemoScenario.MUSIC)
+        assertEquals(IslandStage.AUTO_EXPANDED, manager.state.value.stage)
+
+        manager.onIslandTap()
+        assertEquals(IslandStage.INTERACTIVE_EXPANDED, manager.state.value.stage)
+
+        manager.onIslandLongPress()
+        assertEquals(IslandStage.FULL_PANEL, manager.state.value.stage)
+
+        manager.collapseToCompact()
+        assertEquals(IslandStage.COMPACT, manager.state.value.stage)
+    }
+
+    @Test
+    fun `preferences repository persists appearance and animation profile`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+
+        prefsRepo.update {
+            it.copy(
+                compactWidthDp = 160f,
+                horizontalOffsetDp = -6f,
+                showCameraCutoutHole = false,
+                privacyMaskNotifications = true,
+                animationProfile = AnimationProfile.SMOOTH,
+                accentColorId = "matrix_cyan",
+            )
+        }
+
+        val loaded = prefsRepo.preferencesFlow.first()
+        assertEquals(160f, loaded.compactWidthDp, 0.01f)
+        assertEquals(-6f, loaded.horizontalOffsetDp, 0.01f)
+        assertFalse(loaded.showCameraCutoutHole)
+        assertTrue(loaded.privacyMaskNotifications)
+        assertEquals(AnimationProfile.SMOOTH, loaded.animationProfile)
+        assertEquals("matrix_cyan", loaded.accentColorId)
+    }
+
+    @Test
+    fun `demo media seek updates position accurately`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val manager = IslandEventManager(context, prefsRepo)
+
+        manager.triggerDemoScenario(DemoScenario.MUSIC)
+        manager.seekDemoMedia(0.5f)
+
+        val media = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.MediaEvent
+        assertEquals(106_000L, media.positionMs)
+    }
+
+    @Test
+    fun `hideWhenIdle and blockedNotificationPackages persist cleanly`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+
+        prefsRepo.update { it.copy(hideWhenIdle = true) }
+        prefsRepo.setAppNotificationEnabled("com.example.noisy", false)
+
+        val loaded = prefsRepo.preferencesFlow.first()
+        assertTrue(loaded.hideWhenIdle)
+        assertTrue("com.example.noisy" in loaded.blockedNotificationPackages)
+
+        prefsRepo.update { it.copy(blockedNotificationPackages = emptySet()) }
+        assertTrue(prefsRepo.preferencesFlow.first().blockedNotificationPackages.isEmpty())
+    }
+
+    @Test
+    fun `demo recording toggle pauses and resumes cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val manager = IslandEventManager(context, prefsRepo)
+
+        manager.triggerDemoScenario(DemoScenario.RECORDING)
+        val initial = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.RecordingEvent
+        assertFalse(initial.isPaused)
+
+        manager.toggleDemoRecordingPause()
+        val paused = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.RecordingEvent
+        assertTrue(paused.isPaused)
+
+        manager.clearDemoEvents()
+        assertTrue(manager.state.value.activeEvents.isEmpty())
+    }
+
+    @Test
+    fun `cycling events forward and backward selects expected events and expandOneStep advances cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val manager = IslandEventManager(context, prefsRepo)
+
+        manager.triggerDemoScenario(DemoScenario.MUSIC)
+        manager.triggerDemoScenario(DemoScenario.TIMER)
+        manager.triggerDemoScenario(DemoScenario.CALL)
+
+        assertEquals("demo_call", manager.state.value.primaryEvent?.id)
+        manager.cycleNextEvent()
+        val afterNext = manager.state.value.primaryEvent?.id
+        assertTrue(afterNext != "demo_call")
+        manager.cyclePreviousEvent()
+        assertEquals("demo_call", manager.state.value.primaryEvent?.id)
+
+        manager.collapseToCompact()
+        assertEquals(IslandStage.COMPACT, manager.state.value.stage)
+        manager.expandOneStep()
+        assertEquals(IslandStage.INTERACTIVE_EXPANDED, manager.state.value.stage)
+        manager.expandOneStep()
+        assertEquals(IslandStage.FULL_PANEL, manager.state.value.stage)
+    }
+
+    @Test
+    fun `muteNotificationPackage removes active notifications and persists blocklist`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val manager = IslandEventManager(context, prefsRepo)
+
+        manager.upsertEvent(
+            com.example.domain.model.IslandEvent.NotificationEvent(
+                id = "notif_test_1",
+                packageName = "com.chat.noisy",
+                appName = "Chat",
+                sender = "Alex",
+                message = "Hola",
+            ),
+        )
+        assertEquals(1, manager.state.value.activeEvents.size)
+
+        manager.muteNotificationPackage("com.chat.noisy")
+        assertTrue(manager.state.value.activeEvents.isEmpty())
+        val updatedPrefs = kotlinx.coroutines.withTimeout(3_000L) {
+            prefsRepo.preferencesFlow.first { "com.chat.noisy" in it.blockedNotificationPackages }
+        }
+        assertTrue("com.chat.noisy" in updatedPrefs.blockedNotificationPackages)
+
+        manager.setScreenInteractive(false)
+        assertFalse(manager.state.value.isScreenInteractive)
+    }
+}

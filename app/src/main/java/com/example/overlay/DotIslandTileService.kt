@@ -1,0 +1,84 @@
+package com.example.overlay
+
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import com.example.DotIslandApplication
+import com.example.R
+import com.example.core.system.PermissionsChecker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+class DotIslandTileService : TileService() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onStartListening() {
+        super.onStartListening()
+        scope.launch {
+            val app = application as DotIslandApplication
+            val prefs = app.preferencesRepository.preferencesFlow.first()
+            val canOverlay = PermissionsChecker.snapshot(this@DotIslandTileService).overlayGranted
+            updateTileUi(active = prefs.islandEnabled && canOverlay, hasOverlay = canOverlay)
+        }
+    }
+
+    override fun onClick() {
+        super.onClick()
+        val app = application as DotIslandApplication
+        val canOverlay = PermissionsChecker.snapshot(this).overlayGranted
+        if (!canOverlay) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val pendingIntent = android.app.PendingIntent.getActivity(
+                        this,
+                        0,
+                        PermissionsChecker.overlaySettingsIntent(this),
+                        android.app.PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    startActivityAndCollapse(pendingIntent)
+                } else {
+                    @Suppress("DEPRECATION")
+                    startActivityAndCollapse(PermissionsChecker.overlaySettingsIntent(this))
+                }
+            }
+            return
+        }
+
+        scope.launch {
+            val current = app.preferencesRepository.preferencesFlow.first()
+            val nextEnabled = !current.islandEnabled
+            app.preferencesRepository.update { it.copy(islandEnabled = nextEnabled) }
+            app.syncOverlayService(nextEnabled)
+            updateTileUi(active = nextEnabled, hasOverlay = true)
+        }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun updateTileUi(active: Boolean, hasOverlay: Boolean) {
+        val tile = qsTile ?: return
+        tile.label = getString(R.string.app_name)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_dot_island_fg_1794900465789)
+        if (!hasOverlay) {
+            tile.state = Tile.STATE_INACTIVE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = "Sin permiso"
+            }
+        } else {
+            tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = if (active) "Activo" else "En pausa"
+            }
+        }
+        tile.updateTile()
+    }
+}

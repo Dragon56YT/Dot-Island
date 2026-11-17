@@ -1,0 +1,277 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.example.data.prefs.IslandPreferences
+import com.example.domain.model.IslandStage
+import com.example.domain.model.IslandState
+import com.example.ui.components.LiveIslandPhoneBezelPreview
+import com.example.ui.components.NothingCard
+import com.example.ui.components.NothingSectionHeader
+import com.example.ui.components.NothingSliderRow
+import com.example.ui.components.NothingSwitchRow
+import com.example.ui.island.IslandActionCallbacks
+import com.example.ui.theme.DotoFontFamily
+import com.example.ui.theme.IslandAccentPreset
+import com.example.ui.theme.LocalIslandAccent
+import com.example.ui.theme.NothingBorder
+import com.example.ui.theme.NothingGrayLight
+import com.example.ui.theme.NothingObsidian
+import com.example.ui.theme.NothingSurfaceElevated
+import com.example.ui.theme.NothingWhite
+import kotlin.math.roundToInt
+
+@Composable
+fun AppearanceScreen(
+    prefs: IslandPreferences,
+    islandState: IslandState,
+    callbacks: IslandActionCallbacks,
+    onSelectStage: (IslandStage) -> Unit,
+    onWidthChange: (Float) -> Unit,
+    onHeightChange: (Float) -> Unit,
+    onVerticalOffsetChange: (Float) -> Unit,
+    onHorizontalOffsetChange: (Float) -> Unit,
+    onCornerRadiusChange: (Float) -> Unit,
+    onTransparencyChange: (Float) -> Unit,
+    onAccentChange: (String) -> Unit,
+    onShowCameraCutoutChange: (Boolean) -> Unit,
+    onApplyPreset: (String) -> Unit,
+    onReset: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val accent = LocalIslandAccent.current
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding() + 12.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                start = 16.dp,
+                end = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item {
+                Column {
+                    Text(
+                        text = "APARIENCIA",
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontFamily = DotoFontFamily,
+                            color = NothingWhite,
+                        ),
+                    )
+                    Text(
+                        text = "Calibra geometría, alineación con cámara y acabado vítreo",
+                        style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                    )
+                }
+            }
+
+            item {
+                LiveIslandPhoneBezelPreview(
+                    state = islandState,
+                    prefs = prefs,
+                    callbacks = callbacks,
+                    onSelectStage = onSelectStage,
+                )
+            }
+
+            item { NothingSectionHeader(title = "Preajustes rápidos") }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PresetPill("Phone (3a)", Modifier.weight(1f), accent) { onApplyPreset("native") }
+                    PresetPill("Stealth", Modifier.weight(1f), accent) { onApplyPreset("stealth") }
+                    PresetPill("Cristal", Modifier.weight(1f), accent) { onApplyPreset("glass") }
+                }
+            }
+
+            item {
+                NothingSectionHeader(title = "Geometría y calibración")
+            }
+
+            item {
+                NothingCard {
+                    NothingSliderRow(
+                        label = "Anchura compacta",
+                        valueText = "${prefs.compactWidthDp.roundToInt()} dp",
+                        value = prefs.compactWidthDp,
+                        valueRange = 104f..200f,
+                        onValueChange = onWidthChange,
+                    )
+                    NothingSliderRow(
+                        label = "Altura compacta",
+                        valueText = "${prefs.compactHeightDp.roundToInt()} dp",
+                        value = prefs.compactHeightDp,
+                        valueRange = 28f..48f,
+                        onValueChange = onHeightChange,
+                    )
+                    NothingSliderRow(
+                        label = "Ajuste vertical (cámara)",
+                        valueText = "${if (prefs.verticalOffsetDp >= 0) "+" else ""}${prefs.verticalOffsetDp.roundToInt()} dp",
+                        value = prefs.verticalOffsetDp,
+                        valueRange = -12f..32f,
+                        onValueChange = onVerticalOffsetChange,
+                    )
+                    NothingSliderRow(
+                        label = "Desplazamiento horizontal",
+                        valueText = "${if (prefs.horizontalOffsetDp >= 0) "+" else ""}${prefs.horizontalOffsetDp.roundToInt()} dp",
+                        value = prefs.horizontalOffsetDp,
+                        valueRange = -24f..24f,
+                        onValueChange = onHorizontalOffsetChange,
+                    )
+                    NothingSliderRow(
+                        label = "Redondeo de bordes",
+                        valueText = "${prefs.cornerRadiusDp.roundToInt()} dp",
+                        value = prefs.cornerRadiusDp,
+                        valueRange = 12f..36f,
+                        onValueChange = onCornerRadiusChange,
+                    )
+                    NothingSwitchRow(
+                        title = "Integrar recorte de cámara",
+                        subtitle = "Reserva un espacio central en estado compacto alrededor del lente frontal",
+                        checked = prefs.showCameraCutoutHole,
+                        onCheckedChange = onShowCameraCutoutChange,
+                    )
+                }
+            }
+
+            item {
+                NothingSectionHeader(title = "Cristal y color de acento")
+            }
+
+            item {
+                NothingCard {
+                    NothingSliderRow(
+                        label = "Opacidad / cristal esmerilado",
+                        valueText = "${(prefs.transparencyAlpha * 100).roundToInt()}%",
+                        value = prefs.transparencyAlpha,
+                        valueRange = 0.65f..1.0f,
+                        onValueChange = onTransparencyChange,
+                    )
+
+                    Text(
+                        text = "Color de acento",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NothingWhite,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        IslandAccentPreset.entries.forEach { preset ->
+                            val selected = prefs.accentColorId == preset.id
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onAccentChange(preset.id) }
+                                    .padding(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(preset.color)
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) NothingWhite else NothingBorder,
+                                            shape = CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = preset.label,
+                                            tint = if (preset == IslandAccentPreset.PURE_WHITE) NothingObsidian else NothingWhite,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = preset.label.split(" ").last(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) NothingWhite else NothingGrayLight,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                OutlinedButton(
+                    onClick = onReset,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, NothingBorder),
+                ) {
+                    Text("Restablecer valores de Nothing Phone (3a)", color = NothingWhite)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetPill(
+    label: String,
+    modifier: Modifier,
+    accent: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = NothingSurfaceElevated,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+    ) {
+        Box(
+            modifier = Modifier.padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = NothingWhite)
+        }
+    }
+}

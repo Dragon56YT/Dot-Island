@@ -1,0 +1,405 @@
+package com.example.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.prefs.IslandPreferences
+import com.example.domain.model.IslandStage
+import com.example.domain.model.IslandState
+import com.example.ui.island.DotIslandCapsule
+import com.example.ui.island.DotMatrixGridBackdrop
+import com.example.ui.island.DotMatrixLedPulse
+import com.example.ui.island.IslandActionCallbacks
+import com.example.ui.theme.DotoFontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIslandAccent
+import com.example.ui.theme.NothingBorder
+import com.example.ui.theme.NothingCharcoal
+import com.example.ui.theme.NothingGray
+import com.example.ui.theme.NothingGrayLight
+import com.example.ui.theme.NothingObsidian
+import com.example.ui.theme.NothingPitchBlack
+import com.example.ui.theme.NothingSurfaceElevated
+import com.example.ui.theme.NothingWhite
+
+@Composable
+fun NothingSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: String? = null,
+) {
+    val accent = LocalIslandAccent.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = NothingGrayLight,
+                    letterSpacing = 1.4.sp,
+                ),
+            )
+        }
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+            )
+        }
+    }
+}
+
+@Composable
+fun NothingCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = NothingCharcoal,
+    borderColor: Color = NothingBorder,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun NothingSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+) {
+    val accent = LocalIslandAccent.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
+            )
+            if (subtitle != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = NothingWhite,
+                checkedTrackColor = accent,
+                uncheckedThumbColor = NothingGrayLight,
+                uncheckedTrackColor = NothingSurfaceElevated,
+                uncheckedBorderColor = NothingBorder,
+            ),
+        )
+    }
+}
+
+@Composable
+fun NothingSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    steps: Int = 0,
+) {
+    val accent = LocalIslandAccent.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
+            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = NothingSurfaceElevated,
+                border = BorderStroke(1.dp, NothingBorder),
+            ) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = accent,
+                    ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = NothingWhite,
+                activeTrackColor = accent,
+                inactiveTrackColor = NothingSurfaceElevated,
+            ),
+        )
+    }
+}
+
+@Composable
+fun <T> NothingOptionChips(
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = LocalIslandAccent.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) accent else NothingSurfaceElevated,
+                label = "chip_bg",
+            )
+            val textColor = if (isSelected && accent == NothingWhite) NothingObsidian else NothingWhite
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onSelect(option) },
+                shape = RoundedCornerShape(50),
+                color = bg,
+                border = BorderStroke(1.dp, if (isSelected) accent else NothingBorder),
+            ) {
+                Text(
+                    text = labelOf(option),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = textColor,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun LiveIslandPhoneBezelPreview(
+    state: IslandState,
+    prefs: IslandPreferences,
+    callbacks: IslandActionCallbacks,
+    onSelectStage: (IslandStage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = LocalIslandAccent.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = NothingPitchBlack,
+        border = BorderStroke(1.2.dp, NothingBorder),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Top Nothing Phone (3a) Bezel Simulation Stage
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF0E0E0E), NothingPitchBlack),
+                        )
+                    )
+                    .padding(top = 12.dp, bottom = 16.dp, start = 12.dp, end = 12.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                DotMatrixGridBackdrop(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(100.dp),
+                    dotColor = Color.White.copy(alpha = 0.05f),
+                    spacingPx = 24f,
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "VISTA PREVIA EN VIVO",
+                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            DotMatrixLedPulse(
+                                color = accent,
+                                isPulsing = true,
+                                showHalo = false,
+                                modifier = Modifier.size(10.dp),
+                            )
+                            Text(
+                                text = "PHONE (3a)",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = DotoFontFamily,
+                                    color = NothingGrayLight,
+                                ),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset(
+                                x = (prefs.horizontalOffsetDp * 0.45f).dp,
+                                y = (prefs.verticalOffsetDp * 0.45f).dp,
+                            ),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        DotIslandCapsule(
+                            state = state,
+                            prefs = prefs,
+                            callbacks = callbacks,
+                            showCameraCutoutHole = prefs.showCameraCutoutHole,
+                        )
+                    }
+                }
+            }
+
+            // Stage Selector Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(BorderStroke(0.8.dp, NothingBorder))
+                    .background(NothingCharcoal)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val stages = listOf(
+                    IslandStage.COMPACT to "Compacta",
+                    IslandStage.AUTO_EXPANDED to "Auto",
+                    IslandStage.INTERACTIVE_EXPANDED to "Controles",
+                    IslandStage.FULL_PANEL to "Panel",
+                )
+                stages.forEach { (stage, label) ->
+                    val selected = state.stage == stage
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelectStage(stage) },
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) accent else NothingSurfaceElevated,
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (selected && accent == NothingWhite) NothingObsidian else NothingWhite,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

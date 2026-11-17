@@ -1,0 +1,250 @@
+package com.example.domain.model
+
+import android.app.PendingIntent
+import android.graphics.Bitmap
+
+enum class IslandEventCategory(
+    val displayName: String,
+    val shortCode: String,
+) {
+    CALL("Llamadas", "CALL"),
+    NAVIGATION("Navegación GPS", "NAV"),
+    MEDIA("Música y Multimedia", "MEDIA"),
+    NOTIFICATION("Notificaciones", "NOTIF"),
+    TIMER("Temporizadores", "TIMER"),
+    RECORDING("Grabación de Audio", "REC"),
+    BLUETOOTH("Bluetooth", "BT"),
+    BATTERY("Batería y Carga", "PWR"),
+    SYSTEM_EXTRA("Sistema y Extras", "SYS");
+
+    companion object {
+        val DEFAULT_PRIORITY: List<IslandEventCategory> = listOf(
+            CALL,
+            NAVIGATION,
+            MEDIA,
+            NOTIFICATION,
+            TIMER,
+            RECORDING,
+            BLUETOOTH,
+            BATTERY,
+            SYSTEM_EXTRA,
+        )
+    }
+}
+
+enum class IslandStage {
+    COMPACT,
+    AUTO_EXPANDED,
+    INTERACTIVE_EXPANDED,
+    FULL_PANEL,
+}
+
+enum class CallState {
+    RINGING,
+    DIALING,
+    ACTIVE,
+}
+
+enum class TurnDirection {
+    STRAIGHT,
+    LEFT,
+    RIGHT,
+    UTURN,
+    ARRIVE,
+}
+
+enum class BluetoothDeviceKind {
+    EARBUDS,
+    HEADPHONES,
+    WATCH,
+    SPEAKER,
+    DEVICE,
+}
+
+enum class SystemExtraKind {
+    ALARM,
+    DOWNLOAD,
+    USB,
+    SCREEN_RECORD,
+    FOCUS_POMODORO,
+    REMINDER,
+    RINGER_MODE,
+    FLASHLIGHT,
+}
+
+data class NotificationActionItem(
+    val label: String,
+    val actionIntent: PendingIntent,
+)
+
+sealed interface IslandEvent {
+    val id: String
+    val category: IslandEventCategory
+    val timestampMs: Long
+    val isPersistent: Boolean
+    val isDemo: Boolean
+    val contentIntent: PendingIntent?
+
+    data class CallEvent(
+        override val id: String,
+        val callerName: String,
+        val subtitle: String,
+        val callState: CallState,
+        val startedAtElapsedMs: Long,
+        val appName: String,
+        val answerIntent: PendingIntent? = null,
+        val declineOrEndIntent: PendingIntent? = null,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = true,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.CALL
+    }
+
+    data class NavigationEvent(
+        override val id: String,
+        val instruction: String,
+        val distanceText: String,
+        val etaText: String,
+        val turnDirection: TurnDirection,
+        val appName: String,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = true,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.NAVIGATION
+    }
+
+    data class MediaEvent(
+        override val id: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val isPlaying: Boolean,
+        val positionMs: Long,
+        val durationMs: Long,
+        val packageName: String,
+        val albumArt: Bitmap? = null,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = true,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.MEDIA
+    }
+
+    data class NotificationEvent(
+        override val id: String,
+        val packageName: String,
+        val appName: String,
+        val sender: String,
+        val message: String,
+        val isMessaging: Boolean = false,
+        val appIcon: Bitmap? = null,
+        val actions: List<NotificationActionItem> = emptyList(),
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = false,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.NOTIFICATION
+    }
+
+    data class TimerEvent(
+        override val id: String,
+        val label: String,
+        val isStopwatch: Boolean,
+        val totalMs: Long,
+        val currentMs: Long,
+        val isRunning: Boolean,
+        val isExternal: Boolean = false,
+        val externalBaseTimeMs: Long? = null,
+        val externalToggleIntent: PendingIntent? = null,
+        val externalCancelIntent: PendingIntent? = null,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = true,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.TIMER
+    }
+
+    data class RecordingEvent(
+        override val id: String,
+        val label: String,
+        val elapsedMs: Long,
+        val isRecording: Boolean,
+        val isPaused: Boolean,
+        val amplitude: Float,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = true,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.RECORDING
+    }
+
+    data class BluetoothEvent(
+        override val id: String,
+        val deviceName: String,
+        val deviceKind: BluetoothDeviceKind,
+        val isConnected: Boolean,
+        val batteryPercent: Int? = null,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = false,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.BLUETOOTH
+    }
+
+    data class BatteryEvent(
+        override val id: String,
+        val levelPercent: Int,
+        val isCharging: Boolean,
+        val isFastCharging: Boolean,
+        val isFull: Boolean,
+        val temperatureC: Float? = null,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = false,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.BATTERY
+    }
+
+    data class SystemExtraEvent(
+        override val id: String,
+        val kind: SystemExtraKind,
+        val title: String,
+        val subtitle: String,
+        val progress: Float? = null,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = false,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.SYSTEM_EXTRA
+    }
+}
+
+data class IslandState(
+    val stage: IslandStage = IslandStage.COMPACT,
+    val activeEvents: List<IslandEvent> = emptyList(),
+    val selectedEventId: String? = null,
+    val batteryLevel: Int = 100,
+    val isCharging: Boolean = false,
+    val isTorchOn: Boolean = false,
+    val isScreenInteractive: Boolean = true,
+) {
+    val primaryEvent: IslandEvent?
+        get() = activeEvents.firstOrNull { it.id == selectedEventId } ?: activeEvents.firstOrNull()
+
+    val secondaryEventsCount: Int
+        get() = (activeEvents.size - 1).coerceAtLeast(0)
+
+    val hasDemoEvents: Boolean
+        get() = activeEvents.any { it.isDemo }
+}

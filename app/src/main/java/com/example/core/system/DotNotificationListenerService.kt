@@ -1,0 +1,324 @@
+package com.example.core.system
+
+import android.app.Notification
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.SystemClock
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.LruCache
+import com.example.DotIslandApplication
+import com.example.domain.model.CallState
+import com.example.domain.model.IslandEvent
+import com.example.domain.model.SystemExtraKind
+import com.example.domain.model.TurnDirection
+
+class DotNotificationListenerService : NotificationListenerService() {
+
+    private val eventManager by lazy { (application as DotIslandApplication).eventManager }
+    private val mediaSessionMonitor by lazy { (application as DotIslandApplication).mediaSessionMonitor }
+    private val appNameCache = LruCache<String, String>(48)
+    private val appIconCache = LruCache<String, Bitmap>(48)
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        mediaSessionMonitor.start()
+        runCatching {
+            val active = activeNotifications.orEmpty()
+            val activeKeys = active.mapNotNull { it.key }.toSet()
+            eventManager.reconcileActiveNotifications(activeKeys)
+            active.forEach { sbn -> processPostedNotification(sbn, autoExpand = false) }
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        mediaSessionMonitor.stop()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        sbn ?: return
+        processPostedNotification(sbn, autoExpand = true)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn ?: return
+        clearAllEventsForKey(sbn.key)
+    }
+
+    private fun clearAllEventsForKey(key: String, exceptPrefix: String? = null) {
+        CATEGORY_PREFIXES.forEach { prefix ->
+            if (prefix != exceptPrefix) {
+                eventManager.removeEvent("$prefix$key")
+            }
+        }
+    }
+
+    private fun processPostedNotification(sbn: StatusBarNotification, autoExpand: Boolean) {
+        val pkg = sbn.packageName ?: return
+        if (pkg == packageName) return
+
+        val prefs = eventManager.preferences.value
+        if (!prefs.islandEnabled) return
+        if (pkg in prefs.blockedNotificationPackages) {
+            clearAllEventsForKey(sbn.key)
+            return
+        }
+
+        val notification = sbn.notification ?: return
+        val extras = notification.extras ?: return
+
+        // Media notifications are handled directly with richer controls via MediaSessionMonitor
+        if (notification.category == Notification.CATEGORY_TRANSPORT) {
+            clearAllEventsForKey(sbn.key)
+            mediaSessionMonitor.refreshIfPermitted()
+            return
+        }
+
+        val appName = resolveAppName(pkg)
+        val appIcon = resolveAppIcon(pkg)
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
+            ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
+            ?: ""
+
+        if (title.isBlank() && text.isBlank()) return
+
+        // 1. Calls
+        if (notification.category == Notification.CATEGORY_CALL) {
+            val actions = notification.actions?.toList().orEmpty()
+            val answerAction = actions.firstOrNull {
+                val label = it.title?.toString()?.lowercase().orEmpty()
+                label.contains("answer") || label.contains("acept") || label.contains("respond") || label.contains("contestar")
+            }
+            val declineAction = actions.firstOrNull {
+                val label = it.title?.toString()?.lowercase().orEmpty()
+                label.contains("decline") || label.contains("reject") || label.contains("rechaz") ||
+                    label.contains("colgar") || label.contains("hang") || label.contains("end") || label.contains("finalizar")
+            } ?: actions.lastOrNull()
+
+            val callState = if (answerAction != null) CallState.RINGING else CallState.ACTIVE
+            clearAllEventsForKey(sbn.key, exceptPrefix = "call_")
+            eventManager.upsertEvent(
+                IslandEvent.CallEvent(
+                    id = "call_${sbn.key}",
+                    callerName = title.ifBlank { "Llamada" },
+                    subtitle = text.ifBlank { if (callState == CallState.RINGING) "Llamada entrante" else "En curso" },
+                    callState = callState,
+                    startedAtElapsedMs = SystemClock.elapsedRealtime(),
+                    appName = appName,
+                    answerIntent = answerAction?.actionIntent,
+                    declineOrEndIntent = declineAction?.actionIntent,
+                    contentIntent = notification.contentIntent,
+                    isPersistent = true,
+                ),
+                autoExpandIfAllowed = autoExpand,
+            )
+            return
+        }
+
+        // 2. Navigation (Maps / Waze / Navigation category)
+        if (notification.category == Notification.CATEGORY_NAVIGATION || pkg in NAVIGATION_PACKAGES) {
+            val turn = inferTurnDirection("$title $text")
+            clearAllEventsForKey(sbn.key, exceptPrefix = "nav_")
+            eventManager.upsertEvent(
+                IslandEvent.NavigationEvent(
+                    id = "nav_${sbn.key}",
+                    instruction = title.ifBlank { text },
+                    distanceText = extractDistanceToken(title, text),
+                    etaText = text.ifBlank { appName },
+                    turnDirection = turn,
+                    appName = appName,
+                    contentIntent = notification.contentIntent,
+                    isPersistent = true,
+                ),
+                autoExpandIfAllowed = autoExpand,
+            )
+            return
+        }
+
+        // 3. External Timers (Clock apps)
+        if (pkg in CLOCK_PACKAGES && notification.isOngoingOrChronometer()) {
+            val actions = notification.actions?.toList().orEmpty()
+            val showChrono = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
+            val isCountDown = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
+            } else {
+                false
+            }
+            val baseWhen = if (showChrono && notification.`when` > 0L) notification.`when` else null
+            val initialCurrentMs = if (baseWhen != null) {
+                if (isCountDown) (baseWhen - System.currentTimeMillis()).coerceAtLeast(0L)
+                else (System.currentTimeMillis() - baseWhen).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            clearAllEventsForKey(sbn.key, exceptPrefix = "ext_timer_")
+            eventManager.upsertEvent(
+                IslandEvent.TimerEvent(
+                    id = "ext_timer_${sbn.key}",
+                    label = title.ifBlank { "Temporizador ($appName)" },
+                    isStopwatch = !isCountDown,
+                    totalMs = if (isCountDown && initialCurrentMs > 0L) initialCurrentMs else 0L,
+                    currentMs = initialCurrentMs,
+                    isRunning = true,
+                    isExternal = true,
+                    externalBaseTimeMs = baseWhen,
+                    externalToggleIntent = actions.firstOrNull()?.actionIntent,
+                    externalCancelIntent = actions.getOrNull(1)?.actionIntent,
+                    contentIntent = notification.contentIntent,
+                    isPersistent = true,
+                ),
+                autoExpandIfAllowed = autoExpand,
+            )
+            return
+        }
+
+        // 4. Alarms / Progress Downloads
+        if (notification.category == Notification.CATEGORY_ALARM) {
+            clearAllEventsForKey(sbn.key, exceptPrefix = "sys_")
+            eventManager.upsertEvent(
+                IslandEvent.SystemExtraEvent(
+                    id = "sys_${sbn.key}",
+                    kind = SystemExtraKind.ALARM,
+                    title = title.ifBlank { "Alarma" },
+                    subtitle = text.ifBlank { appName },
+                    contentIntent = notification.contentIntent,
+                    isPersistent = false,
+                ),
+                autoExpandIfAllowed = autoExpand,
+            )
+            return
+        }
+
+        val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val curProgress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+        if (maxProgress > 0 && curProgress in 0..maxProgress) {
+            clearAllEventsForKey(sbn.key, exceptPrefix = "sys_")
+            eventManager.upsertEvent(
+                IslandEvent.SystemExtraEvent(
+                    id = "sys_${sbn.key}",
+                    kind = SystemExtraKind.DOWNLOAD,
+                    title = title.ifBlank { appName },
+                    subtitle = text.ifBlank { "${(curProgress * 100 / maxProgress)}%" },
+                    progress = curProgress.toFloat() / maxProgress.toFloat(),
+                    contentIntent = notification.contentIntent,
+                    isPersistent = curProgress < maxProgress,
+                ),
+                autoExpandIfAllowed = autoExpand,
+            )
+            return
+        }
+
+        // Ignore silent group summaries or generic non-messaging persistent background service banners
+        val isMessaging = notification.category == Notification.CATEGORY_MESSAGE ||
+            extras.containsKey(Notification.EXTRA_CONVERSATION_TITLE)
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        if (!isMessaging && (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) {
+            clearAllEventsForKey(sbn.key)
+            return
+        }
+
+        // 5. Standard / Messaging App Notification
+        val quickActions = notification.actions
+            ?.filter { action ->
+                action.actionIntent != null &&
+                    !action.title.isNullOrBlank() &&
+                    action.remoteInputs.isNullOrEmpty()
+            }
+            ?.take(2)
+            ?.map { action ->
+                com.example.domain.model.NotificationActionItem(
+                    label = action.title.toString().trim(),
+                    actionIntent = action.actionIntent,
+                )
+            }
+            .orEmpty()
+
+        val displayMessage = if (prefs.privacyMaskNotifications) {
+            "Contenido protegido • Toca para abrir"
+        } else {
+            text
+        }
+
+        clearAllEventsForKey(sbn.key, exceptPrefix = "notif_")
+        eventManager.upsertEvent(
+            IslandEvent.NotificationEvent(
+                id = "notif_${sbn.key}",
+                packageName = pkg,
+                appName = appName,
+                sender = title.ifBlank { appName },
+                message = displayMessage,
+                isMessaging = isMessaging,
+                appIcon = appIcon,
+                actions = quickActions,
+                contentIntent = notification.contentIntent,
+                isPersistent = false,
+            ),
+            autoExpandIfAllowed = autoExpand,
+        )
+    }
+
+    private fun Notification.isOngoingOrChronometer(): Boolean {
+        return (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+            extras?.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) == true
+    }
+
+    private fun resolveAppName(pkg: String): String {
+        appNameCache.get(pkg)?.let { return it }
+        val resolved = runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getApplicationInfo(pkg, 0)
+            }
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(pkg)
+        appNameCache.put(pkg, resolved)
+        return resolved
+    }
+
+    private fun resolveAppIcon(pkg: String): Bitmap? {
+        appIconCache.get(pkg)?.takeIf { !it.isRecycled }?.let { return it }
+        val bitmap = runCatching {
+            val drawable = packageManager.getApplicationIcon(pkg)
+            InstalledAppsRepository.drawableToBitmap(drawable, 72)
+        }.getOrNull()
+        if (bitmap != null && !bitmap.isRecycled) {
+            appIconCache.put(pkg, bitmap)
+        }
+        return bitmap
+    }
+
+    private fun inferTurnDirection(text: String): TurnDirection {
+        val lower = text.lowercase()
+        return when {
+            lower.contains("izquierd") || lower.contains("left") -> TurnDirection.LEFT
+            lower.contains("derech") || lower.contains("right") -> TurnDirection.RIGHT
+            lower.contains("cambio de sentido") || lower.contains("u-turn") || lower.contains("retorno") -> TurnDirection.UTURN
+            lower.contains("lleg") || lower.contains("destin") || lower.contains("arriv") -> TurnDirection.ARRIVE
+            else -> TurnDirection.STRAIGHT
+        }
+    }
+
+    private fun extractDistanceToken(title: String, text: String): String {
+        val regex = Regex("""\b\d+([.,]\d+)?\s?(m|km|mi|ft)\b""", RegexOption.IGNORE_CASE)
+        return regex.find(title)?.value ?: regex.find(text)?.value ?: "En ruta"
+    }
+
+    companion object {
+        private val CATEGORY_PREFIXES = listOf("notif_", "call_", "nav_", "ext_timer_", "sys_")
+        private val NAVIGATION_PACKAGES = setOf(
+            "com.google.android.apps.maps",
+            "com.waze",
+            "com.here.app.maps",
+        )
+        private val CLOCK_PACKAGES = setOf(
+            "com.google.android.deskclock",
+            "com.android.deskclock",
+            "com.nothing.deskclock",
+        )
+    }
+}

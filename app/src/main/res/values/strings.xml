@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Dot Island</string>
+    <string name="service_notification_channel_name">Dot Island Core</string>
+    <string name="service_notification_channel_desc">Mantiene la cápsula flotante activa sobre otras aplicaciones</string>
+    <string name="service_notification_title">Dot Island activo</string>
+    <string name="service_notification_text">Supervisando eventos del sistema en tiempo real</string>
+    <string name="notification_listener_label">Dot Island</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_appearance">Diseño</string>
+    <string name="nav_behavior">Reglas</string>
+    <string name="nav_motion">Motion</string>
+    <string name="nav_system">Sistema</string>
+    <string name="cd_island_pill">Cápsula interactiva Dot Island</string>
+    <string name="cd_onboarding_hero">Ilustración de hardware Nothing Phone con Dot Island</string>
+</resources>

@@ -1,0 +1,368 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.example.core.system.PermissionStatusSnapshot
+import com.example.core.system.PermissionsChecker
+import com.example.data.prefs.IslandPreferences
+import com.example.ui.components.NothingCard
+import com.example.ui.components.NothingSectionHeader
+import com.example.ui.theme.DotoFontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIslandAccent
+import com.example.ui.theme.NothingBorder
+import com.example.ui.theme.NothingCharcoal
+import com.example.ui.theme.NothingEmerald
+import com.example.ui.theme.NothingGray
+import com.example.ui.theme.NothingGrayLight
+import com.example.ui.theme.NothingObsidian
+import com.example.ui.theme.NothingRed
+import com.example.ui.theme.NothingSurfaceElevated
+import com.example.ui.theme.NothingWhite
+import kotlinx.coroutines.delay
+
+@Composable
+fun PermissionsScreen(
+    prefs: IslandPreferences,
+    permissions: PermissionStatusSnapshot,
+    onRefreshPermissions: () -> Unit,
+    onRestartOverlay: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val context = LocalContext.current
+    val accent = LocalIslandAccent.current
+    var restartConfirmed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(restartConfirmed) {
+        if (restartConfirmed) {
+            delay(2500L)
+            restartConfirmed = false
+        }
+    }
+
+    val postNotifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { onRefreshPermissions() }
+
+    val btLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { onRefreshPermissions() }
+
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { onRefreshPermissions() }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding() + 12.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                start = 16.dp,
+                end = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item {
+                Column {
+                    Text(
+                        text = "PERMISOS Y SISTEMA",
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontFamily = DotoFontFamily,
+                            color = NothingWhite,
+                        ),
+                    )
+                    Text(
+                        text = "Verificación real en vivo desde el sistema Android",
+                        style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                    )
+                }
+            }
+
+            item { NothingSectionHeader(title = "Permisos esenciales") }
+
+            item {
+                PermissionAuditCard(
+                    title = "Superposición sobre otras apps",
+                    description = "Permite a WindowManager dibujar la cápsula flotante en la zona superior central de Nothing Phone (3a).",
+                    granted = permissions.overlayGranted,
+                    icon = Icons.Rounded.Layers,
+                    actionLabel = "Abrir ajustes de superposición",
+                    onAction = { context.startActivity(PermissionsChecker.overlaySettingsIntent(context)) },
+                )
+            }
+
+            item {
+                PermissionAuditCard(
+                    title = "Acceso a notificaciones",
+                    description = "Conecta NotificationListenerService y MediaSessionManager para mostrar avisos, llamadas, navegación y música.",
+                    granted = permissions.notificationListenerGranted,
+                    icon = Icons.Rounded.NotificationsActive,
+                    actionLabel = "Abrir acceso a notificaciones",
+                    onAction = { context.startActivity(PermissionsChecker.notificationListenerSettingsIntent()) },
+                )
+            }
+
+            item { NothingSectionHeader(title = "Permisos opcionales y hardware") }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                item {
+                    PermissionAuditCard(
+                        title = "Notificación del servicio",
+                        description = "Permite mostrar la notificación discreta de servicio en primer plano en Android 13+.",
+                        granted = permissions.postNotificationsGranted,
+                        icon = Icons.Rounded.Notifications,
+                        actionLabel = "Solicitar permiso",
+                        onAction = { postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    )
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                item {
+                    PermissionAuditCard(
+                        title = "Dispositivos Bluetooth",
+                        description = "Lee el nombre y tipo de auriculares/relojes al conectarse (ej. Nothing Ear).",
+                        granted = permissions.bluetoothConnectGranted,
+                        icon = Icons.Rounded.Bluetooth,
+                        actionLabel = "Solicitar acceso Bluetooth",
+                        onAction = { btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
+                    )
+                }
+            }
+
+            item {
+                PermissionAuditCard(
+                    title = "Micrófono (Grabadora propia)",
+                    description = "Solo se utiliza cuando tú inicias manualmente la grabadora de audio de Dot Island.",
+                    granted = permissions.recordAudioGranted,
+                    icon = Icons.Rounded.Mic,
+                    actionLabel = "Solicitar micrófono",
+                    onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                )
+            }
+
+            item { NothingSectionHeader(title = "Estado del servicio y privacidad") }
+
+            item {
+                NothingCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = accent)
+                        Text("Arquitectura local y transparencia", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                    }
+                    Text(
+                        text = "• Estado del servicio flotante: ${if (prefs.islandEnabled && permissions.overlayGranted) "ACTIVO (Foreground SpecialUse)" else "DETENIDO"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NothingWhite,
+                    )
+                    Text(
+                        text = "• Procesamiento 100% local: sin servidores, sin telemetría externa y sin AccessibilityService.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NothingGrayLight,
+                    )
+                    Text(
+                        text = "• Alcance del sistema: Android no expone datos privados internos de apps de terceros ni controles telefónicos ocultos; Dot Island utiliza exclusivamente NotificationListenerService, MediaSessionManager, WindowManager y BroadcastReceiver oficiales.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NothingGrayLight,
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                onRestartOverlay()
+                                restartConfirmed = true
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                        ) {
+                            Text(if (restartConfirmed) "Reiniciado ✓" else "Reiniciar servicio")
+                        }
+                        OutlinedButton(
+                            onClick = { context.startActivity(PermissionsChecker.appDetailsSettingsIntent(context)) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, NothingBorder),
+                        ) {
+                            Text("Info de la app", color = NothingWhite)
+                        }
+                    }
+                }
+            }
+
+            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v0.1") }
+
+            item {
+                NothingCard(borderColor = accent.copy(alpha = 0.45f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Info, contentDescription = null, tint = accent)
+                        Column {
+                            Text(
+                                text = "DOT ISLAND",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = DotoFontFamily,
+                                    color = NothingWhite,
+                                ),
+                            )
+                            Text(
+                                text = "Versión v0.1 • Nothing Phone (3a) & Nothing OS 5.0",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = accent,
+                                ),
+                            )
+                        }
+                    }
+                    CreditRow(label = "Creador / Autor", value = "Alejandro Arbós Gómez")
+                    CreditRow(label = "Versión", value = "v0.1")
+                    CreditRow(label = "Arquitectura", value = "Kotlin • Jetpack Compose • Local DataStore")
+                    CreditRow(label = "Diseño", value = "Nothing OS 5.0 Dot-Matrix Adaptive UI")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = JetBrainsMonoFontFamily,
+                color = NothingWhite,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun PermissionAuditCard(
+    title: String,
+    description: String,
+    granted: Boolean,
+    icon: ImageVector,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    NothingCard(
+        containerColor = if (granted) NothingCharcoal else NothingSurfaceElevated,
+        borderColor = if (granted) NothingEmerald.copy(alpha = 0.55f) else NothingRed.copy(alpha = 0.45f),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (granted) NothingEmerald.copy(alpha = 0.16f) else NothingRed.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (granted) NothingEmerald else NothingRed,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+            }
+            Icon(
+                imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = if (granted) "Concedido" else "Pendiente",
+                tint = if (granted) NothingEmerald else NothingGray,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (granted) "ESTADO: CONCEDIDO" else "ESTADO: PENDIENTE",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (granted) NothingEmerald else NothingRed,
+            )
+            if (!granted) {
+                OutlinedButton(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, NothingWhite.copy(alpha = 0.4f)),
+                ) {
+                    Text(actionLabel, color = NothingWhite)
+                }
+            }
+        }
+    }
+}
