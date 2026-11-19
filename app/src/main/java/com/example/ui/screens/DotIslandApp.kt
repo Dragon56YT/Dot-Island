@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,9 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesomeMotion
@@ -144,6 +151,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                 NavHost(
                     navController = navController,
                     startDestination = NavRoutes.HOME,
+                    enterTransition = { fadeIn(tween(210)) + scaleIn(initialScale = 0.98f, animationSpec = tween(210)) },
+                    exitTransition = { fadeOut(tween(150)) },
                 ) {
                     composable(NavRoutes.HOME) {
                         HomeScreen(
@@ -159,6 +168,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onStartTimer = viewModel::startCountdown,
                             onStartStopwatch = viewModel::startStopwatch,
                             onToggleTimerPause = viewModel::toggleTimerPause,
+                            onAddTimerMinute = viewModel::addTimerMinute,
                             onStopTimer = viewModel::stopTimer,
                             onStartRecording = viewModel::startRecording,
                             onToggleRecordingPause = viewModel::toggleRecordingPause,
@@ -166,6 +176,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onTogglePlayback = viewModel::toggleRecordingPlayback,
                             onDeleteRecording = viewModel::deleteRecording,
                             onTriggerDemo = viewModel::triggerDemo,
+                            onTriggerComboDemo = viewModel::triggerMusicPlusNotifDemo,
                             onClearDemos = viewModel::clearDemoEvents,
                             onRefreshPermissions = viewModel::refreshPermissions,
                             contentPadding = innerPadding,
@@ -186,6 +197,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onTransparencyChange = viewModel::updateTransparency,
                             onAccentChange = viewModel::updateAccentColor,
                             onShowCameraCutoutChange = viewModel::setShowCameraCutout,
+                            onExpandBelowCameraChange = viewModel::setExpandBelowCamera,
                             onApplyPreset = viewModel::applyAppearancePreset,
                             onReset = viewModel::resetAppearance,
                             contentPadding = innerPadding,
@@ -202,6 +214,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onTapActionChange = viewModel::setTapAction,
                             onLongPressActionChange = viewModel::setLongPressAction,
                             onMultiEventModeChange = viewModel::setMultiEventMode,
+                            onNotificationSuppressionModeChange = viewModel::setNotificationSuppressionMode,
                             onOverlayRenderModeChange = viewModel::setOverlayRenderMode,
                             onHideLandscapeChange = viewModel::setHideLandscape,
                             onHideWhenIdleChange = viewModel::setHideWhenIdle,
@@ -311,6 +324,13 @@ private fun NothingBottomNavigationBar(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             ),
                             maxLines = 1,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 14.dp else 4.dp)
+                                .height(2.5.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) accent else androidx.compose.ui.graphics.Color.Transparent),
                         )
                     }
                 }

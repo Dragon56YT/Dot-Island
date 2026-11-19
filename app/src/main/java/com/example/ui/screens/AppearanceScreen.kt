@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.IslandPreferences
@@ -43,8 +47,11 @@ import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.IslandAccentPreset
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
+import com.example.ui.theme.NothingMatrixCyan
+import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
+import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlin.math.roundToInt
@@ -63,6 +70,7 @@ fun AppearanceScreen(
     onTransparencyChange: (Float) -> Unit,
     onAccentChange: (String) -> Unit,
     onShowCameraCutoutChange: (Boolean) -> Unit,
+    onExpandBelowCameraChange: (Boolean) -> Unit,
     onApplyPreset: (String) -> Unit,
     onReset: () -> Unit,
     contentPadding: PaddingValues,
@@ -95,7 +103,7 @@ fun AppearanceScreen(
                         ),
                     )
                     Text(
-                        text = "Calibra geometría, alineación con cámara y acabado vítreo",
+                        text = "Calibra geometría, despeje de cámara al expandir y acabado vítreo",
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                     )
                 }
@@ -110,25 +118,51 @@ fun AppearanceScreen(
                 )
             }
 
-            item { NothingSectionHeader(title = "Preajustes rápidos") }
+            item { NothingSectionHeader(title = "Preajustes rápidos", trailing = "1 TOQUE") }
 
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PresetPill("Phone (3a)", Modifier.weight(1f), accent) { onApplyPreset("native") }
-                    PresetPill("Stealth", Modifier.weight(1f), accent) { onApplyPreset("stealth") }
-                    PresetPill("Cristal", Modifier.weight(1f), accent) { onApplyPreset("glass") }
+                    PresetPill("Phone (3a)", NothingRed, prefs.accentColorId == "nothing_red" && prefs.showCameraCutoutHole) {
+                        onApplyPreset("native")
+                    }
+                    PresetPill("Stealth", NothingWhite, prefs.accentColorId == "pure_white" && !prefs.showCameraCutoutHole) {
+                        onApplyPreset("stealth")
+                    }
+                    PresetPill("Cristal", NothingRed.copy(alpha = 0.7f), prefs.transparencyAlpha <= 0.82f) {
+                        onApplyPreset("glass")
+                    }
+                    PresetPill("Cyber", NothingMatrixCyan, prefs.accentColorId == "matrix_cyan") {
+                        onApplyPreset("cyber")
+                    }
+                    PresetPill("Emerald", NothingEmerald, prefs.accentColorId == "emerald_pulse") {
+                        onApplyPreset("emerald")
+                    }
                 }
             }
 
             item {
-                NothingSectionHeader(title = "Geometría y calibración")
+                NothingSectionHeader(title = "Geometría y cámara")
             }
 
             item {
                 NothingCard {
+                    NothingSwitchRow(
+                        title = "Desplegar bajo la cámara",
+                        subtitle = "Al expandir la isla, desliza el panel debajo del recorte frontal para que la cámara nunca tape el texto",
+                        checked = prefs.expandBelowCamera,
+                        onCheckedChange = onExpandBelowCameraChange,
+                    )
+                    NothingSwitchRow(
+                        title = "Integrar recorte de cámara",
+                        subtitle = "Reserva un hueco central en estado compacto alrededor del lente frontal",
+                        checked = prefs.showCameraCutoutHole,
+                        onCheckedChange = onShowCameraCutoutChange,
+                    )
                     NothingSliderRow(
                         label = "Anchura compacta",
                         valueText = "${prefs.compactWidthDp.roundToInt()} dp",
@@ -163,12 +197,6 @@ fun AppearanceScreen(
                         value = prefs.cornerRadiusDp,
                         valueRange = 12f..36f,
                         onValueChange = onCornerRadiusChange,
-                    )
-                    NothingSwitchRow(
-                        title = "Integrar recorte de cámara",
-                        subtitle = "Reserva un espacio central en estado compacto alrededor del lente frontal",
-                        checked = prefs.showCameraCutoutHole,
-                        onCheckedChange = onShowCameraCutoutChange,
                     )
                 }
             }
@@ -259,25 +287,34 @@ fun AppearanceScreen(
 @Composable
 private fun PresetPill(
     label: String,
-    modifier: Modifier,
-    accent: androidx.compose.ui.graphics.Color,
+    dotColor: Color,
+    isActive: Boolean,
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = modifier
+        modifier = Modifier
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
         color = NothingSurfaceElevated,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        border = BorderStroke(if (isActive) 1.4.dp else 1.dp, if (isActive) dotColor else NothingBorder),
     ) {
-        Box(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                ),
                 color = NothingWhite,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

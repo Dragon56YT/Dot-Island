@@ -61,6 +61,21 @@ enum class OverlayRenderMode(val label: String, val description: String) {
     ),
 }
 
+enum class NotificationSuppressionMode(val label: String, val description: String) {
+    HEADS_UP_ONLY(
+        "Solo Isla (Emergentes)",
+        "Intercepta avisos emergentes con el móvil desbloqueado para que no salten a la vez que Dot Island; mantiene llamadas, GPS y música intactos",
+    ),
+    ALL_STANDARD(
+        "Solo Isla (Todas)",
+        "Intercepta todas las notificaciones estándar descartables en pantalla desbloqueada y las guarda en el historial de la isla",
+    ),
+    OFF(
+        "Sistema + Isla",
+        "Mantiene las notificaciones nativas de Android además de mostrar Dot Island",
+    ),
+}
+
 data class IslandPreferences(
     val islandEnabled: Boolean = false,
     val onboardingCompleted: Boolean = false,
@@ -75,6 +90,7 @@ data class IslandPreferences(
     val transparencyAlpha: Float = 0.94f,
     val accentColorId: String = "nothing_red",
     val showCameraCutoutHole: Boolean = true,
+    val expandBelowCamera: Boolean = true,
 
     // Animaciones
     val animationProfile: AnimationProfile = AnimationProfile.ULTRA,
@@ -91,6 +107,7 @@ data class IslandPreferences(
     val tapAction: IslandTapAction = IslandTapAction.EXPAND_INTERACTIVE,
     val longPressAction: IslandLongPressAction = IslandLongPressAction.OPEN_FULL_PANEL,
     val multiEventMode: MultiEventMode = MultiEventMode.SHOW_COUNT_BADGE,
+    val notificationSuppressionMode: NotificationSuppressionMode = NotificationSuppressionMode.HEADS_UP_ONLY,
     val hideInLandscapeFullscreen: Boolean = true,
     val hideWhenIdle: Boolean = false,
     val privacyMaskNotifications: Boolean = false,

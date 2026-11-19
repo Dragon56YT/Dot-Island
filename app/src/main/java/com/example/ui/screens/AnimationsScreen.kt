@@ -146,14 +146,27 @@ fun AnimationsScreen(
                             style = MaterialTheme.typography.labelMedium.copy(color = accent),
                         )
                     }
+                    val dropTop by animateDpAsState(
+                        targetValue = if (demoStage != com.example.domain.model.IslandStage.COMPACT && prefs.expandBelowCamera) 28.dp else 0.dp,
+                        animationSpec = springSpec,
+                        label = "motion_lab_drop",
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(164.dp),
-                        contentAlignment = Alignment.Center,
+                            .height(186.dp),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 9.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(com.example.ui.theme.NothingObsidian),
+                        )
                         Surface(
                             modifier = Modifier
+                                .padding(top = dropTop)
                                 .width(demoWidth)
                                 .height(demoHeight)
                                 .clip(RoundedCornerShape(demoRadius))

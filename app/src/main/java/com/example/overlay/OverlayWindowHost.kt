@@ -1,14 +1,17 @@
 package com.example.overlay
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -56,6 +59,7 @@ private data class OverlayLayoutConfig(
     val stage: IslandStage,
     val transparencyAlpha: Float,
     val renderMode: OverlayRenderMode,
+    val expandBelowCamera: Boolean,
 )
 
 class OverlayWindowHost(
@@ -80,6 +84,8 @@ class OverlayWindowHost(
     private var isLandscape: Boolean =
         serviceContext.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private var isDestroyed: Boolean = false
+    private var yAnimator: ValueAnimator? = null
+    private var targetAnimatedY: Int? = null
 
     private val nativeBlurActiveState = mutableStateOf(false)
     private val maxBoundsDpState = mutableStateOf(400f to 420f)
@@ -110,7 +116,10 @@ class OverlayWindowHost(
             horizontalOffsetDp = prefs.horizontalOffsetDp,
             compactHeightDp = prefs.compactHeightDp,
             anchorBelowStatusBar = anchorBelow,
+            isExpanded = state.stage != IslandStage.COMPACT,
+            expandBelowCamera = prefs.expandBelowCamera,
         )
+        targetAnimatedY = geometry.yPx
         maxBoundsDpState.value = geometry.maxAvailableWidthDp to geometry.maxAvailableHeightDp
 
         val params = WindowManager.LayoutParams(
@@ -217,6 +226,9 @@ class OverlayWindowHost(
     }
 
     fun detach() {
+        yAnimator?.cancel()
+        yAnimator = null
+        targetAnimatedY = null
         observerJob?.cancel()
         observerJob = null
         overlayView?.let { view ->
@@ -268,6 +280,7 @@ class OverlayWindowHost(
                     stage = state.stage,
                     transparencyAlpha = prefs.transparencyAlpha,
                     renderMode = prefs.overlayRenderMode,
+                    expandBelowCamera = prefs.expandBelowCamera,
                 )
             }
                 .distinctUntilChanged()
@@ -293,6 +306,7 @@ class OverlayWindowHost(
                 stage = stage,
                 transparencyAlpha = p.transparencyAlpha,
                 renderMode = p.overlayRenderMode,
+                expandBelowCamera = p.expandBelowCamera,
             ),
         )
     }
@@ -342,11 +356,44 @@ class OverlayWindowHost(
             horizontalOffsetDp = cfg.horizontalOffsetDp,
             compactHeightDp = cfg.compactHeightDp,
             anchorBelowStatusBar = anchorBelow,
+            isExpanded = cfg.stage != IslandStage.COMPACT,
+            expandBelowCamera = cfg.expandBelowCamera,
         )
         maxBoundsDpState.value = geometry.maxAvailableWidthDp to geometry.maxAvailableHeightDp
         params.x = geometry.xPx
-        params.y = geometry.yPx
-        if (view.isAttachedToWindow) {
+
+        val currentY = params.y
+        val destY = geometry.yPx
+        if (!view.isAttachedToWindow) {
+            yAnimator?.cancel()
+            params.y = destY
+            targetAnimatedY = destY
+            return
+        }
+
+        if (currentY == destY || Looper.myLooper() == null) {
+            yAnimator?.cancel()
+            params.y = destY
+            targetAnimatedY = destY
+            runCatching { windowManager.updateViewLayout(view, params) }
+        } else if (targetAnimatedY != destY) {
+            targetAnimatedY = destY
+            yAnimator?.cancel()
+            // Flush flags/blur/width immediately before sliding Y cleanly below camera cutout
+            runCatching { windowManager.updateViewLayout(view, params) }
+            yAnimator = ValueAnimator.ofInt(currentY, destY).apply {
+                duration = 195L
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                addUpdateListener { anim ->
+                    val currentView = overlayView ?: return@addUpdateListener
+                    val currentParams = layoutParams ?: return@addUpdateListener
+                    if (!currentView.isAttachedToWindow || isDestroyed) return@addUpdateListener
+                    currentParams.y = anim.animatedValue as Int
+                    runCatching { windowManager.updateViewLayout(currentView, currentParams) }
+                }
+                start()
+            }
+        } else {
             runCatching { windowManager.updateViewLayout(view, params) }
         }
     }
@@ -356,6 +403,8 @@ class OverlayWindowHost(
         horizontalOffsetDp: Float,
         compactHeightDp: Float,
         anchorBelowStatusBar: Boolean,
+        isExpanded: Boolean,
+        expandBelowCamera: Boolean,
     ): OverlayPositionResult {
         val dm = serviceContext.resources.displayMetrics
         val density = dm.density
@@ -364,6 +413,7 @@ class OverlayWindowHost(
         var cutoutCenterY: Int? = null
         var cutoutCenterX: Int? = null
         var cutoutHeight = 0
+        var cutoutBottom: Int? = null
         var safeInsetTop = 0
         var statusBarTop = 0
         var navBarBottom = 0
@@ -379,6 +429,7 @@ class OverlayWindowHost(
                 cutoutHeight = topRect.height()
                 cutoutCenterY = topRect.centerY()
                 cutoutCenterX = topRect.centerX()
+                cutoutBottom = topRect.bottom
             }
             safeInsetTop = cutout?.safeInsetTop ?: 0
             val statusInsets = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
@@ -402,11 +453,14 @@ class OverlayWindowHost(
             cutoutTopRectCenterY = cutoutCenterY,
             cutoutTopRectCenterX = cutoutCenterX,
             cutoutTopRectHeight = cutoutHeight,
+            cutoutTopRectBottom = cutoutBottom,
             safeInsetTop = safeInsetTop,
             statusBarTopInset = statusBarTop,
             navigationBarBottomInset = navBarBottom,
             isLandscape = isLandscape,
             anchorBelowStatusBar = anchorBelowStatusBar,
+            isExpanded = isExpanded,
+            expandBelowCamera = expandBelowCamera,
         )
     }
 }

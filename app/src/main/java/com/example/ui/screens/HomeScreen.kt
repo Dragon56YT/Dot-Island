@@ -98,6 +98,7 @@ fun HomeScreen(
     onStartTimer: (Long, String) -> Unit,
     onStartStopwatch: () -> Unit,
     onToggleTimerPause: () -> Unit,
+    onAddTimerMinute: () -> Unit,
     onStopTimer: () -> Unit,
     onStartRecording: () -> Boolean,
     onToggleRecordingPause: () -> Unit,
@@ -105,6 +106,7 @@ fun HomeScreen(
     onTogglePlayback: (File) -> Unit,
     onDeleteRecording: (File) -> Unit,
     onTriggerDemo: (DemoScenario) -> Unit,
+    onTriggerComboDemo: () -> Unit,
     onClearDemos: () -> Unit,
     onRefreshPermissions: () -> Unit,
     contentPadding: PaddingValues,
@@ -184,6 +186,44 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Live System Telemetry Bento Strip
+            item {
+                val activeEngineShort = when {
+                    !prefs.islandEnabled || !permissions.anyOverlayReady -> "Inactivo"
+                    permissions.accessibilityGranted &&
+                        (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted) ->
+                        "Accesib."
+                    prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR -> "Bajo barra"
+                    else -> "Estándar"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TelemetryBentoPill(
+                        label = "MOTOR",
+                        value = activeEngineShort,
+                        highlight = prefs.islandEnabled && permissions.anyOverlayReady,
+                        accentColor = NothingEmerald,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TelemetryBentoPill(
+                        label = "BATERÍA",
+                        value = "${islandState.batteryLevel}%${if (islandState.isCharging) " ⚡" else ""}",
+                        highlight = islandState.isCharging,
+                        accentColor = NothingEmerald,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TelemetryBentoPill(
+                        label = "EN COLA",
+                        value = "${islandState.activeEvents.size}",
+                        highlight = islandState.activeEvents.isNotEmpty(),
+                        accentColor = accent,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 
@@ -343,13 +383,28 @@ fun HomeScreen(
                             Text("Temporizador & Cronómetro", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                         }
                         if (timerSnapshot.active) {
-                            Text(
-                                text = InternalTimerEngine.formatDuration(timerSnapshot.currentMs),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = DotoFontFamily,
-                                    color = accent,
-                                ),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = InternalTimerEngine.formatDuration(timerSnapshot.currentMs),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = DotoFontFamily,
+                                        color = accent,
+                                    ),
+                                )
+                                val timerProg = if (timerSnapshot.totalMs > 0L) {
+                                    (timerSnapshot.currentMs.toFloat() / timerSnapshot.totalMs).coerceIn(0f, 1f)
+                                } else {
+                                    0.5f
+                                }
+                                com.example.ui.island.DotMatrixCircularRing(
+                                    progress = timerProg,
+                                    accentColor = accent,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
                         }
                     }
 
@@ -373,6 +428,7 @@ fun HomeScreen(
                             }
                         }
                     } else {
+                        val buttonContentTint = if (accent == NothingWhite) NothingObsidian else NothingWhite
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -381,7 +437,10 @@ fun HomeScreen(
                                 onClick = onToggleTimerPause,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(containerColor = accent),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accent,
+                                    contentColor = buttonContentTint,
+                                ),
                             ) {
                                 Icon(
                                     imageVector = if (timerSnapshot.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -390,14 +449,22 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (timerSnapshot.isRunning) "Pausar" else "Reanudar")
                             }
+                            if (!timerSnapshot.isStopwatch) {
+                                OutlinedButton(
+                                    onClick = onAddTimerMinute,
+                                    shape = RoundedCornerShape(50),
+                                ) {
+                                    Text("+1m", color = NothingWhite)
+                                }
+                            }
                             OutlinedButton(
                                 onClick = onStopTimer,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(0.85f),
                                 shape = RoundedCornerShape(50),
                             ) {
                                 Icon(Icons.Rounded.Stop, contentDescription = null, tint = NothingWhite)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Finalizar", color = NothingWhite)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Parar", color = NothingWhite, maxLines = 1)
                             }
                         }
                     }
@@ -480,6 +547,21 @@ fun HomeScreen(
                             Text(
                                 text = if (permissions.recordAudioGranted) "Iniciar grabación de audio" else "Conceder micrófono y grabar",
                                 color = NothingWhite,
+                            )
+                        }
+                    }
+
+                    if (!recorderSnapshot.errorMessage.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NothingRed.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = recorderSnapshot.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingRed,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
                     }
@@ -575,6 +657,32 @@ fun HomeScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onTriggerComboDemo),
+                        shape = RoundedCornerShape(50),
+                        color = accent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Probar combo: Música + Notificación reciente",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = NothingWhite,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
                         }
                     }
 
@@ -752,4 +860,44 @@ private fun describeEvent(event: IslandEvent): String = when (event) {
     is IslandEvent.BluetoothEvent -> "${event.deviceName} (${if (event.isConnected) "Conectado" else "Desconectado"})"
     is IslandEvent.BatteryEvent -> "Batería ${event.levelPercent}%"
     is IslandEvent.SystemExtraEvent -> event.title
+}
+
+@Composable
+private fun TelemetryBentoPill(
+    label: String,
+    value: String,
+    highlight: Boolean,
+    accentColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = NothingCharcoal,
+        border = BorderStroke(1.dp, if (highlight) accentColor.copy(alpha = 0.5f) else NothingBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = NothingGray,
+                    fontSize = 9.sp,
+                ),
+                maxLines = 1,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = DotoFontFamily,
+                    color = if (highlight) accentColor else NothingWhite,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }

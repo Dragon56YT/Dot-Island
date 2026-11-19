@@ -75,6 +75,17 @@ class InternalTimerEngine(
         publishEvent(autoExpand = false)
     }
 
+    fun addTimeSeconds(extraSeconds: Long) {
+        val cur = _snapshot.value
+        if (!cur.active || cur.isStopwatch || cur.finished || extraSeconds <= 0L) return
+        val extraMs = extraSeconds * 1000L
+        _snapshot.value = cur.copy(
+            totalMs = cur.totalMs + extraMs,
+            currentMs = cur.currentMs + extraMs,
+        )
+        publishEvent(autoExpand = false)
+    }
+
     fun stopAndClear() {
         tickerJob?.cancel()
         _snapshot.value = InternalTimerSnapshot()

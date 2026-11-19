@@ -1,6 +1,10 @@
 package com.example.overlay
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
+import android.os.Build
 import com.example.DotIslandApplication
+import com.example.core.system.DotNotificationListenerService
 import com.example.domain.model.IslandEvent
 import com.example.ui.island.IslandActionCallbacks
 
@@ -14,7 +18,7 @@ class IslandActionDispatcher(
 
     override fun onCollapse() = app.eventManager.collapseToCompact()
 
-    override fun onSelectEvent(eventId: String) = app.eventManager.selectEvent(eventId)
+    override fun onSelectEvent(eventId: String) = app.eventManager.selectEvent(eventId, pinByUser = true)
 
     override fun onCycleNextEvent() = app.eventManager.cycleNextEvent()
 
@@ -24,7 +28,13 @@ class IslandActionDispatcher(
 
     override fun onMuteNotificationApp(packageName: String) = app.eventManager.muteNotificationPackage(packageName)
 
-    override fun onDismissEvent(eventId: String) = app.eventManager.removeEvent(eventId)
+    override fun onDismissEvent(eventId: String) {
+        val target = app.eventManager.state.value.activeEvents.firstOrNull { it.id == eventId }
+        if (target is IslandEvent.NotificationEvent && target.sbnKey != null) {
+            DotNotificationListenerService.dismissSystemNotification(target.sbnKey)
+        }
+        app.eventManager.removeEvent(eventId)
+    }
 
     override fun onOpenEventApp(event: IslandEvent) = app.eventManager.launchEventIntent(event)
 
@@ -37,9 +47,15 @@ class IslandActionDispatcher(
     override fun onMediaSeekFraction(fraction: Float) = app.mediaSessionMonitor.seekToFraction(fraction)
 
     override fun onTriggerNotificationAction(eventId: String, action: com.example.domain.model.NotificationActionItem) {
-        runCatching { action.actionIntent.send() }
+        sendPendingIntentSafely(action.actionIntent)
+        val target = app.eventManager.state.value.activeEvents.firstOrNull { it.id == eventId }
+        if (target is IslandEvent.NotificationEvent && target.sbnKey != null) {
+            DotNotificationListenerService.dismissSystemNotification(target.sbnKey)
+        }
         app.eventManager.removeEvent(eventId)
     }
+
+    override fun onClearRecentNotifications() = app.eventManager.clearRecentNotifications()
 
     override fun onToggleFlashlight() {
         app.systemHardwareController.toggleFlashlight()
@@ -49,7 +65,7 @@ class IslandActionDispatcher(
         if (event.isDemo) {
             app.eventManager.answerDemoCall()
         } else {
-            val sent = event.answerIntent?.let { runCatching { it.send() }.isSuccess } ?: false
+            val sent = event.answerIntent?.let { sendPendingIntentSafely(it) } ?: false
             if (!sent) {
                 app.eventManager.launchEventIntent(event)
             }
@@ -60,7 +76,7 @@ class IslandActionDispatcher(
         if (event.isDemo) {
             app.eventManager.removeEvent(event.id)
         } else {
-            val sent = event.declineOrEndIntent?.let { runCatching { it.send() }.isSuccess } ?: false
+            val sent = event.declineOrEndIntent?.let { sendPendingIntentSafely(it) } ?: false
             if (!sent) {
                 app.eventManager.launchEventIntent(event)
             } else {
@@ -78,7 +94,7 @@ class IslandActionDispatcher(
                 )
             }
             event.isExternal -> {
-                event.externalToggleIntent?.let { runCatching { it.send() } }
+                event.externalToggleIntent?.let { sendPendingIntentSafely(it) }
             }
             else -> app.timerEngine.togglePauseResume()
         }
@@ -88,10 +104,17 @@ class IslandActionDispatcher(
         when {
             event.isDemo -> app.eventManager.removeEvent(event.id)
             event.isExternal -> {
-                event.externalCancelIntent?.let { runCatching { it.send() } }
+                event.externalCancelIntent?.let { sendPendingIntentSafely(it) }
                 app.eventManager.removeEvent(event.id)
             }
             else -> app.timerEngine.stopAndClear()
+        }
+    }
+
+    override fun onTimerAddMinute(event: IslandEvent.TimerEvent) {
+        when {
+            event.isDemo -> app.eventManager.addTimeToDemoTimer(60L)
+            !event.isExternal && !event.isStopwatch -> app.timerEngine.addTimeSeconds(60L)
         }
     }
 
@@ -130,5 +153,19 @@ class IslandActionDispatcher(
     override fun onOpenAppSettings() {
         app.eventManager.openDotIslandApp()
         app.eventManager.collapseToCompact()
+    }
+
+    private fun sendPendingIntentSafely(intent: PendingIntent): Boolean {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    )
+                intent.send(app, 0, null, null, null, null, options.toBundle())
+            } else {
+                intent.send()
+            }
+        }.isSuccess
     }
 }

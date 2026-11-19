@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -52,6 +54,7 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
+import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
@@ -96,11 +99,22 @@ fun NothingSectionHeader(
             )
         }
         if (trailing != null) {
-            Text(
-                text = trailing,
-                style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
-                maxLines = 1,
-            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = NothingCharcoal,
+                border = BorderStroke(0.8.dp, NothingBorder),
+            ) {
+                Text(
+                    text = trailing,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.sp,
+                        color = NothingGrayLight,
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
     }
 }
@@ -117,6 +131,7 @@ fun NothingCard(
         shape = RoundedCornerShape(24.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
+        tonalElevation = 1.dp,
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -167,7 +182,7 @@ fun NothingSwitchRow(
             onCheckedChange = onCheckedChange,
             modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = NothingWhite,
+                checkedThumbColor = if (checked && accent == NothingWhite) NothingObsidian else NothingWhite,
                 checkedTrackColor = accent,
                 uncheckedThumbColor = NothingGrayLight,
                 uncheckedTrackColor = NothingSurfaceElevated,
@@ -280,6 +295,13 @@ fun LiveIslandPhoneBezelPreview(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalIslandAccent.current
+    val isExpandedBelowCamera = state.stage != IslandStage.COMPACT && prefs.expandBelowCamera
+    val cameraDropPadding by animateDpAsState(
+        targetValue = if (isExpandedBelowCamera) 30.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        label = "preview_camera_drop",
+    )
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -294,20 +316,21 @@ fun LiveIslandPhoneBezelPreview(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clipToBounds()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0xFF0E0E0E), NothingPitchBlack),
+                            colors = listOf(Color(0xFF101012), NothingPitchBlack),
                         )
                     )
-                    .padding(top = 12.dp, bottom = 16.dp, start = 12.dp, end = 12.dp),
+                    .padding(top = 12.dp, bottom = 18.dp, start = 12.dp, end = 12.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 DotMatrixGridBackdrop(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(100.dp),
-                    dotColor = Color.White.copy(alpha = 0.05f),
-                    spacingPx = 24f,
+                        .height(120.dp),
+                    dotColor = Color.White.copy(alpha = 0.045f),
+                    spacingPx = 22f,
                 )
 
                 Column(
@@ -322,8 +345,12 @@ fun LiveIslandPhoneBezelPreview(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "VISTA PREVIA EN VIVO",
-                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+                            text = if (isExpandedBelowCamera) "BAJO CÁMARA • ACTIVO" else "VISTA PREVIA EN VIVO",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = if (isExpandedBelowCamera) NothingEmerald else NothingGray,
+                                fontSize = 9.sp,
+                            ),
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -347,21 +374,72 @@ fun LiveIslandPhoneBezelPreview(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    // Simulated Phone (3a) top bar + physical punch-hole camera lens
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset(
-                                x = (prefs.horizontalOffsetDp * 0.45f).dp,
-                                y = (prefs.verticalOffsetDp * 0.45f).dp,
-                            ),
+                        modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        DotIslandCapsule(
-                            state = state,
-                            prefs = prefs,
-                            callbacks = callbacks,
-                            showCameraCutoutHole = prefs.showCameraCutoutHole,
-                        )
+                        // Top bar icons + hardware camera ring behind compact / above expanded card
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "17:26",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = NothingGrayLight.copy(alpha = 0.65f),
+                                ),
+                            )
+                            // Simulated hardware punch-hole camera lens
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF050507))
+                                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF1A2238)),
+                                )
+                            }
+                            Text(
+                                text = "5G ${state.batteryLevel}%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = NothingGrayLight.copy(alpha = 0.65f),
+                                ),
+                            )
+                        }
+
+                        // Island capsule with smooth vertical camera-avoidance drop when expanded
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    top = cameraDropPadding + (prefs.verticalOffsetDp.coerceAtLeast(0f) * 0.35f).dp,
+                                    start = (prefs.horizontalOffsetDp.coerceAtLeast(0f) * 0.35f).dp,
+                                    end = ((-prefs.horizontalOffsetDp).coerceAtLeast(0f) * 0.35f).dp,
+                                ),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            DotIslandCapsule(
+                                state = state,
+                                prefs = prefs,
+                                callbacks = callbacks,
+                                showCameraCutoutHole = prefs.showCameraCutoutHole,
+                            )
+                        }
                     }
                 }
             }
@@ -392,7 +470,7 @@ fun LiveIslandPhoneBezelPreview(
                         color = if (selected) accent else NothingSurfaceElevated,
                     ) {
                         Box(
-                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(

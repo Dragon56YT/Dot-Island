@@ -19,6 +19,7 @@ import com.example.domain.model.TurnDirection
 import com.example.ui.theme.NothingGrayDim
 import com.example.ui.theme.NothingWhite
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -36,7 +37,7 @@ fun DotMatrixEqualizer(
             initialValue = 0f,
             targetValue = (2f * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                animation = tween(durationMillis = 1050, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "eq_phase",
@@ -47,31 +48,41 @@ fun DotMatrixEqualizer(
     }
 
     Canvas(modifier = modifier) {
-        val cols = 5
+        val cols = 6
         val rows = 5
         val stepX = size.width / cols
         val stepY = size.height / rows
-        val radius = (minOf(stepX, stepY) * 0.28f).coerceAtLeast(1.2f)
+        val radius = (minOf(stepX, stepY) * 0.30f).coerceAtLeast(1.25f)
 
         for (c in 0 until cols) {
             val activeRows = if (!active) {
                 if (c % 2 == 0) 2 else 1
             } else {
-                val wave = sin(phase + c * 1.15f) * 0.5f + 0.5f
-                (1 + (wave * (rows - 1))).toInt().coerceIn(1, rows)
+                val primaryWave = sin(phase + c * 1.12f) * 0.5f + 0.5f
+                val secondaryHarmonic = sin(phase * 2f - c * 0.7f) * 0.25f + 0.25f
+                val combined = (primaryWave * 0.72f + secondaryHarmonic * 0.28f).coerceIn(0f, 1f)
+                (1 + (combined * (rows - 1))).toInt().coerceIn(1, rows)
             }
             for (r in 0 until rows) {
                 val rowFromBottom = rows - 1 - r
                 val isLit = rowFromBottom < activeRows
-                val dotColor = when {
-                    isLit && rowFromBottom == rows - 1 -> accentColor
-                    isLit -> NothingWhite
-                    else -> NothingGrayDim.copy(alpha = 0.35f)
+                val isPeakTip = isLit && rowFromBottom == activeRows - 1 && activeRows >= 3
+                val center = Offset(stepX * (c + 0.5f), stepY * (r + 0.5f))
+                if (isPeakTip && active) {
+                    drawCircle(
+                        color = accentColor.copy(alpha = 0.26f),
+                        radius = radius * 1.85f,
+                        center = center,
+                    )
                 }
                 drawCircle(
-                    color = dotColor,
-                    radius = radius,
-                    center = Offset(stepX * (c + 0.5f), stepY * (r + 0.5f)),
+                    color = when {
+                        isPeakTip || (isLit && rowFromBottom == rows - 1) -> accentColor
+                        isLit -> NothingWhite
+                        else -> NothingGrayDim.copy(alpha = 0.28f)
+                    },
+                    radius = if (isPeakTip) radius * 1.12f else radius,
+                    center = center,
                 )
             }
         }
@@ -93,7 +104,7 @@ fun DotMatrixWaveform(
             initialValue = 0f,
             targetValue = (2f * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = LinearEasing),
+                animation = tween(durationMillis = 860, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "wave_phase",
@@ -104,36 +115,39 @@ fun DotMatrixWaveform(
     }
 
     Canvas(modifier = modifier) {
-        val cols = 9
+        val cols = 13
         val rows = 5
         val stepX = size.width / cols
         val stepY = size.height / rows
-        val radius = (minOf(stepX, stepY) * 0.28f).coerceAtLeast(1.2f)
+        val radius = (minOf(stepX, stepY) * 0.30f).coerceAtLeast(1.2f)
         val centerRow = rows / 2
+        val midCol = (cols - 1) / 2f
 
         for (c in 0 until cols) {
             val envelope = if (isActive) {
-                val shape = 1f - kotlin.math.abs(c - 4) / 4.5f
+                val shape = 1f - abs(c - midCol) / (midCol + 1.2f)
                 val pulse = if (animate) {
-                    0.45f + 0.55f * (sin(phase + c * 0.85f) * 0.5f + 0.5f)
+                    0.42f + 0.58f * (sin(phase + c * 0.78f) * 0.5f + 0.5f)
                 } else {
                     0.75f
                 }
-                (amplitude.coerceIn(0.15f, 1f) * shape * pulse).coerceIn(0.15f, 1f)
+                (amplitude.coerceIn(0.18f, 1f) * shape * pulse).coerceIn(0.15f, 1f)
             } else {
                 0.15f
             }
-            val spread = (envelope * 2.4f).toInt()
+            val spread = (envelope * 2.45f).toInt()
             for (r in 0 until rows) {
-                val dist = kotlin.math.abs(r - centerRow)
+                val dist = abs(r - centerRow)
                 val lit = dist <= spread
+                val isCenter = dist == 0
+                val isEdgePeak = lit && dist == spread && spread >= 2
                 drawCircle(
                     color = when {
-                        lit && dist == 0 -> accentColor
+                        lit && (isCenter || isEdgePeak) -> accentColor
                         lit -> NothingWhite
-                        else -> NothingGrayDim.copy(alpha = 0.28f)
+                        else -> NothingGrayDim.copy(alpha = 0.24f)
                     },
-                    radius = radius,
+                    radius = if (lit && isCenter) radius * 1.08f else radius,
                     center = Offset(stepX * (c + 0.5f), stepY * (r + 0.5f)),
                 )
             }
@@ -146,7 +160,7 @@ fun DotMatrixProgressBar(
     progress: Float,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    dotCount: Int = 22,
+    dotCount: Int = 24,
     onSeek: ((Float) -> Unit)? = null,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
@@ -169,22 +183,30 @@ fun DotMatrixProgressBar(
         modifier
     }
     Canvas(modifier = interactiveModifier) {
-        val count = dotCount.coerceAtLeast(6)
+        val count = dotCount.coerceAtLeast(8)
         val stepX = size.width / count
-        val radius = (minOf(stepX * 0.34f, size.height * 0.42f)).coerceAtLeast(1.5f)
-        val litDots = (clamped * count).toInt()
+        val radius = (minOf(stepX * 0.34f, size.height * 0.36f)).coerceAtLeast(1.5f)
+        val litDots = (clamped * count).toInt().coerceIn(0, count - 1)
 
         for (i in 0 until count) {
-            val isHead = i == litDots && clamped > 0f && clamped < 1f
+            val isHead = i == litDots && clamped > 0f
             val isLit = i < litDots
+            val center = Offset(stepX * (i + 0.5f), size.height / 2f)
+            if (isHead) {
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.28f),
+                    radius = radius * 2.0f,
+                    center = center,
+                )
+            }
             drawCircle(
                 color = when {
                     isHead -> accentColor
                     isLit -> NothingWhite
-                    else -> NothingGrayDim.copy(alpha = 0.38f)
+                    else -> NothingGrayDim.copy(alpha = 0.34f)
                 },
-                radius = if (isHead) radius * 1.28f else radius,
-                center = Offset(stepX * (i + 0.5f), size.height / 2f),
+                radius = if (isHead) radius * 1.38f else radius,
+                center = center,
             )
         }
     }
@@ -215,16 +237,21 @@ fun DotMatrixLedPulse(
 
     Canvas(modifier = modifier) {
         val c = Offset(size.width / 2f, size.height / 2f)
-        val coreR = minOf(size.width, size.height) * 0.28f
+        val coreR = minOf(size.width, size.height) * 0.27f
         if (showHalo && isPulsing) {
             drawCircle(
-                color = color.copy(alpha = 0.28f * pulse),
-                radius = minOf(size.width, size.height) * (0.36f + 0.14f * pulse),
+                color = color.copy(alpha = 0.16f * pulse),
+                radius = minOf(size.width, size.height) * (0.44f + 0.14f * pulse),
+                center = c,
+            )
+            drawCircle(
+                color = color.copy(alpha = 0.30f * pulse),
+                radius = minOf(size.width, size.height) * (0.34f + 0.10f * pulse),
                 center = c,
             )
         }
         drawCircle(
-            color = if (isPulsing) color.copy(alpha = 0.65f + 0.35f * pulse) else color,
+            color = if (isPulsing) color.copy(alpha = 0.68f + 0.32f * pulse) else color,
             radius = coreR,
             center = c,
         )
@@ -236,30 +263,38 @@ fun DotMatrixCircularRing(
     progress: Float,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    dots: Int = 16,
+    dots: Int = 24,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     Canvas(modifier = modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f
-        val ringR = minOf(size.width, size.height) * 0.38f
-        val dotR = (ringR * 0.14f).coerceAtLeast(1.4f)
+        val ringR = minOf(size.width, size.height) * 0.39f
+        val dotR = (ringR * 0.115f).coerceAtLeast(1.3f)
         val lit = (clamped * dots).toInt()
 
         for (i in 0 until dots) {
             val angle = (-PI / 2.0) + (2.0 * PI * i / dots)
             val x = cx + (cos(angle) * ringR).toFloat()
             val y = cy + (sin(angle) * ringR).toFloat()
+            val center = Offset(x, y)
             val isHead = i == lit && clamped in 0.01f..0.99f
             val isLit = i < lit
+            if (isHead) {
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.28f),
+                    radius = dotR * 2.1f,
+                    center = center,
+                )
+            }
             drawCircle(
                 color = when {
                     isHead -> accentColor
                     isLit -> NothingWhite
-                    else -> NothingGrayDim.copy(alpha = 0.32f)
+                    else -> NothingGrayDim.copy(alpha = 0.28f)
                 },
-                radius = if (isHead) dotR * 1.35f else dotR,
-                center = Offset(x, y),
+                radius = if (isHead) dotR * 1.45f else dotR,
+                center = center,
             )
         }
     }

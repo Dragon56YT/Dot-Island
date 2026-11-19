@@ -21,11 +21,14 @@ object OverlayPositionCalculator {
         cutoutTopRectCenterY: Int?,
         cutoutTopRectCenterX: Int?,
         cutoutTopRectHeight: Int,
+        cutoutTopRectBottom: Int? = null,
         safeInsetTop: Int,
         statusBarTopInset: Int,
         navigationBarBottomInset: Int,
         isLandscape: Boolean,
         anchorBelowStatusBar: Boolean = false,
+        isExpanded: Boolean = false,
+        expandBelowCamera: Boolean = true,
     ): OverlayPositionResult {
         val safeDensity = density.coerceAtLeast(1f)
         val safeWidthPx = displayWidthPx.coerceAtLeast((320f * safeDensity).roundToInt())
@@ -42,7 +45,7 @@ object OverlayPositionCalculator {
                 ?: (28f * safeDensity).roundToInt()
             ) + minTopMarginPx
 
-        val baseTopPx = when {
+        val compactBaseTopPx = when {
             anchorBelowStatusBar -> statusBarClearancePx
             !isLandscape && cutoutTopRectHeight > 0 && cutoutTopRectCenterY != null -> {
                 (cutoutTopRectCenterY - pillHeightPx / 2).coerceAtLeast(minTopMarginPx)
@@ -59,10 +62,29 @@ object OverlayPositionCalculator {
             else -> (8f * safeDensity).roundToInt()
         }
 
-        val minTopYPx = if (anchorBelowStatusBar && statusBarTopInset > 0) {
-            statusBarTopInset + (2f * safeDensity).roundToInt()
+        val cutoutBottomPx = when {
+            cutoutTopRectBottom != null && cutoutTopRectBottom > 0 -> cutoutTopRectBottom
+            cutoutTopRectHeight > 0 && cutoutTopRectCenterY != null -> cutoutTopRectCenterY + cutoutTopRectHeight / 2
+            safeInsetTop > 0 -> safeInsetTop
+            else -> 0
+        }
+        val expandedClearancePx = (6f * safeDensity).roundToInt()
+        val baseTopPx = if (
+            isExpanded &&
+            expandBelowCamera &&
+            !anchorBelowStatusBar &&
+            !isLandscape &&
+            cutoutBottomPx > 0
+        ) {
+            maxOf(compactBaseTopPx, cutoutBottomPx + expandedClearancePx)
         } else {
-            0
+            compactBaseTopPx
+        }
+
+        val minTopYPx = when {
+            anchorBelowStatusBar && statusBarTopInset > 0 -> statusBarTopInset + (2f * safeDensity).roundToInt()
+            isExpanded && expandBelowCamera && !isLandscape && cutoutBottomPx > 0 -> cutoutBottomPx + (2f * safeDensity).roundToInt()
+            else -> 0
         }
         val maxTopYPx = (safeHeightPx / 3).coerceAtLeast(minTopYPx.coerceAtLeast(minTopMarginPx))
         val finalYPx = (baseTopPx + manualOffsetYPx).coerceIn(minTopYPx, maxTopYPx)

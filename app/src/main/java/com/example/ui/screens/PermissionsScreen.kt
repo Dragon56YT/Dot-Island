@@ -134,6 +134,61 @@ fun PermissionsScreen(
                 }
             }
 
+            item {
+                val readyCount = listOf(
+                    permissions.accessibilityGranted,
+                    permissions.overlayGranted,
+                    permissions.notificationListenerGranted,
+                ).count { it }
+                val score = if (permissions.corePermissionsReady) {
+                    (0.75f + (readyCount * 0.083f)).coerceIn(0f, 1f)
+                } else {
+                    (readyCount / 3f).coerceIn(0.08f, 1f)
+                }
+                NothingCard(
+                    borderColor = if (permissions.corePermissionsReady) NothingEmerald.copy(alpha = 0.5f) else accent.copy(alpha = 0.45f),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            com.example.ui.island.DotMatrixCircularRing(
+                                progress = score,
+                                accentColor = if (permissions.corePermissionsReady) NothingEmerald else accent,
+                                modifier = Modifier.size(58.dp),
+                            )
+                            Text(
+                                text = "$readyCount/3",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = DotoFontFamily,
+                                    color = NothingWhite,
+                                ),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (permissions.corePermissionsReady) "Sistema listo para operar" else "Configuración incompleta",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (permissions.corePermissionsReady) NothingEmerald else NothingWhite,
+                            )
+                            Text(
+                                text = if (permissions.accessibilityGranted) {
+                                    "Capa superior (Accesibilidad) activa sobre barra de estado"
+                                } else if (permissions.overlayGranted) {
+                                    "Superposición estándar lista (activa Accesibilidad para tocar sobre la cámara)"
+                                } else {
+                                    "Activa Accesibilidad y acceso a notificaciones para usar la isla"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                            )
+                        }
+                    }
+                }
+            }
+
             item { NothingSectionHeader(title = "Permisos esenciales") }
 
             item {

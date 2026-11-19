@@ -24,20 +24,26 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -50,6 +56,7 @@ import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
@@ -143,11 +150,13 @@ interface IslandActionCallbacks {
     fun onMediaPrevious()
     fun onMediaSeekFraction(fraction: Float)
     fun onTriggerNotificationAction(eventId: String, action: com.example.domain.model.NotificationActionItem)
+    fun onClearRecentNotifications()
     fun onToggleFlashlight()
     fun onCallAnswer(event: IslandEvent.CallEvent)
     fun onCallEnd(event: IslandEvent.CallEvent)
     fun onTimerToggle(event: IslandEvent.TimerEvent)
     fun onTimerStop(event: IslandEvent.TimerEvent)
+    fun onTimerAddMinute(event: IslandEvent.TimerEvent)
     fun onStartQuickTimer(seconds: Long, label: String)
     fun onToggleRecording()
     fun onStopRecording()
@@ -190,23 +199,23 @@ fun DotIslandCapsule(
             targetRadius = (prefs.cornerRadiusDp + 4f).coerceIn(18f, 36f).dp
         }
         IslandStage.INTERACTIVE_EXPANDED -> {
-            targetWidth = 356f.coerceAtMost(clampedMaxW).dp
+            targetWidth = 358f.coerceAtMost(clampedMaxW).dp
             val rawH = when (primaryEvent) {
-                is IslandEvent.MediaEvent -> 184f
-                is IslandEvent.CallEvent -> 168f
-                is IslandEvent.NavigationEvent -> 164f
-                is IslandEvent.NotificationEvent -> 176f
-                is IslandEvent.TimerEvent -> 166f
-                is IslandEvent.RecordingEvent -> 170f
-                is IslandEvent.BatteryEvent -> 158f
-                else -> 150f
+                is IslandEvent.MediaEvent -> 208f
+                is IslandEvent.CallEvent -> 186f
+                is IslandEvent.NavigationEvent -> 184f
+                is IslandEvent.NotificationEvent -> 198f
+                is IslandEvent.TimerEvent -> 186f
+                is IslandEvent.RecordingEvent -> 188f
+                is IslandEvent.BatteryEvent -> 174f
+                else -> 168f
             }
             targetHeight = rawH.coerceAtMost(clampedMaxH).dp
             targetRadius = (prefs.cornerRadiusDp + 6f).coerceIn(22f, 36f).dp
         }
         IslandStage.FULL_PANEL -> {
-            targetWidth = 372f.coerceAtMost(clampedMaxW).dp
-            targetHeight = 340f.coerceAtMost(clampedMaxH).dp
+            targetWidth = 374f.coerceAtMost(clampedMaxW).dp
+            targetHeight = 352f.coerceAtMost(clampedMaxH).dp
             targetRadius = (prefs.cornerRadiusDp + 8f).coerceIn(24f, 36f).dp
         }
     }
@@ -276,14 +285,33 @@ fun DotIslandCapsule(
         }
     }
     val ultraGlowBrush = remember(glowTint, state.stage, prefs.animationProfile) {
-        if (prefs.animationProfile == AnimationProfile.ULTRA && state.stage != IslandStage.COMPACT) {
+        if (state.stage != IslandStage.COMPACT) {
+            val baseAlpha = when {
+                prefs.animationProfile == AnimationProfile.ULTRA && state.stage == IslandStage.FULL_PANEL -> 0.16f
+                prefs.animationProfile == AnimationProfile.ULTRA -> 0.21f
+                else -> 0.10f
+            }
             Brush.radialGradient(
                 colors = listOf(
-                    glowTint.copy(alpha = if (state.stage == IslandStage.FULL_PANEL) 0.14f else 0.18f),
+                    glowTint.copy(alpha = baseAlpha),
                     Color.Transparent,
                 ),
-                center = Offset(60f, 32f),
-                radius = 420f,
+                center = Offset(72f, 28f),
+                radius = 440f,
+            )
+        } else {
+            null
+        }
+    }
+    val topSpecularBrush = remember(state.stage) {
+        if (state.stage != IslandStage.COMPACT) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.08f),
+                    Color.Transparent,
+                ),
+                startY = 0f,
+                endY = 26f,
             )
         } else {
             null
@@ -389,6 +417,13 @@ fun DotIslandCapsule(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(ultraGlowBrush),
+                )
+            }
+            if (topSpecularBrush != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(topSpecularBrush),
                 )
             }
             if (prefs.enableDotMatrixEffects && (state.stage == IslandStage.FULL_PANEL || useFrostedFallback)) {
@@ -1070,9 +1105,15 @@ private fun InteractiveExpandedContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        ExpandedHeaderHandleStrip(
+            event = event,
+            state = state,
+            accentColor = accentColor,
+            callbacks = callbacks,
+        )
         when (event) {
             is IslandEvent.MediaEvent -> {
                 Row(
@@ -1298,6 +1339,11 @@ private fun InteractiveExpandedContent(
 
             is IslandEvent.NotificationEvent -> {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { callbacks.onOpenEventApp(event) }
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1321,11 +1367,21 @@ private fun InteractiveExpandedContent(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
+                            if (prefs.privacyMaskNotifications) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = "Modo privacidad",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                             if (event.isDemo) DemoChip()
                         }
                         Text(
-                            text = event.appName.uppercase(),
+                            text = if (event.isLocallySuppressed) "${event.appName.uppercase()} • SOLO ISLA" else event.appName.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(color = accentColor),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (!event.isDemo) {
@@ -1340,11 +1396,11 @@ private fun InteractiveExpandedContent(
                 Text(
                     text = event.message.ifBlank { "Nueva notificación recibida" },
                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingWhite.copy(alpha = 0.9f)),
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (event.actions.isNotEmpty()) {
+                    if (event.actions.size >= 2) {
                         event.actions.take(2).forEach { act ->
                             IslandPillActionButton(
                                 label = act.label,
@@ -1355,6 +1411,24 @@ private fun InteractiveExpandedContent(
                                 onClick = { callbacks.onTriggerNotificationAction(event.id, act) },
                             )
                         }
+                    } else if (event.actions.size == 1) {
+                        val act = event.actions.first()
+                        IslandPillActionButton(
+                            label = act.label,
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            backgroundColor = NothingSurfaceElevated,
+                            contentColor = NothingWhite,
+                            modifier = Modifier.weight(1f),
+                            onClick = { callbacks.onTriggerNotificationAction(event.id, act) },
+                        )
+                        IslandPillActionButton(
+                            label = "Abrir",
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            backgroundColor = accentColor,
+                            contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            modifier = Modifier.weight(0.85f),
+                            onClick = { callbacks.onOpenEventApp(event) },
+                        )
                     } else {
                         IslandPillActionButton(
                             label = "Abrir",
@@ -1370,7 +1444,7 @@ private fun InteractiveExpandedContent(
                         icon = Icons.Rounded.Close,
                         backgroundColor = NothingCharcoal,
                         contentColor = NothingWhite,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.9f),
                         onClick = { callbacks.onDismissEvent(event.id) },
                     )
                 }
@@ -1382,11 +1456,13 @@ private fun InteractiveExpandedContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = event.label.uppercase(),
                                 style = MaterialTheme.typography.labelSmall.copy(color = accentColor),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             if (event.isDemo) DemoChip()
                         }
@@ -1404,7 +1480,7 @@ private fun InteractiveExpandedContent(
                     DotMatrixCircularRing(
                         progress = progress,
                         accentColor = accentColor,
-                        modifier = Modifier.size(52.dp),
+                        modifier = Modifier.size(50.dp),
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1416,12 +1492,22 @@ private fun InteractiveExpandedContent(
                         modifier = Modifier.weight(1f),
                         onClick = { callbacks.onTimerToggle(event) },
                     )
+                    if (!event.isExternal && !event.isStopwatch) {
+                        IslandPillActionButton(
+                            label = "+1m",
+                            icon = Icons.Rounded.Add,
+                            backgroundColor = NothingSurfaceElevated,
+                            contentColor = NothingWhite,
+                            modifier = Modifier.weight(0.75f),
+                            onClick = { callbacks.onTimerAddMinute(event) },
+                        )
+                    }
                     IslandPillActionButton(
-                        label = "Finalizar",
+                        label = "Parar",
                         icon = Icons.Rounded.Stop,
-                        backgroundColor = NothingSurfaceElevated,
+                        backgroundColor = NothingCharcoal,
                         contentColor = NothingWhite,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.85f),
                         onClick = { callbacks.onTimerStop(event) },
                     )
                 }
@@ -1601,6 +1687,8 @@ private fun FullPanelContent(
     accentColor: Color,
     callbacks: IslandActionCallbacks,
 ) {
+    var showHistory by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1628,9 +1716,46 @@ private fun FullPanelContent(
                         fontSize = 14.sp,
                     ),
                 )
+                if (state.activeEvents.size > 1) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, NothingBorder),
+                    ) {
+                        Text(
+                            text = "${state.activeEvents.size} ACTIVOS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.sp,
+                                color = accentColor,
+                            ),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 if (state.hasDemoEvents) DemoChip()
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state.recentNotifications.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showHistory = !showHistory },
+                        shape = RoundedCornerShape(50),
+                        color = if (showHistory) accentColor else NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, if (showHistory) accentColor else NothingBorder),
+                    ) {
+                        Text(
+                            text = "AVISOS (${state.recentNotifications.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.sp,
+                                color = if (showHistory && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Settings,
                     contentDescription = "Ajustes",
@@ -1655,48 +1780,88 @@ private fun FullPanelContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 state.activeEvents.forEach { ev ->
-                    val selected = ev.id == state.primaryEvent?.id
+                    val selected = !showHistory && ev.id == state.primaryEvent?.id
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .clickable { callbacks.onSelectEvent(ev.id) },
+                            .clickable {
+                                showHistory = false
+                                callbacks.onSelectEvent(ev.id)
+                            },
                         color = if (selected) accentColor else NothingCharcoal,
                         border = BorderStroke(1.dp, if (selected) accentColor else NothingBorder),
                         shape = RoundedCornerShape(50),
                     ) {
-                        Text(
-                            text = ev.category.shortCode + if (ev.isDemo) "·D" else "",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (selected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                            ),
+                        Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected && accentColor == NothingWhite) NothingObsidian
+                                        else if (selected) NothingWhite
+                                        else accentColor,
+                                    ),
+                            )
+                            Text(
+                                text = ev.category.shortCode + if (ev.isDemo) "·D" else "",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (selected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Primary Active Event Summary or Standby Telemetry
+        // Primary Active Event Summary, Solo Isla History, or Standby Telemetry (scroll-safe)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(vertical = 8.dp),
-            color = NothingCharcoal.copy(alpha = 0.85f),
-            shape = RoundedCornerShape(20.dp),
+            color = NothingCharcoal.copy(alpha = 0.88f),
+            shape = RoundedCornerShape(22.dp),
             border = BorderStroke(1.dp, NothingBorder),
         ) {
             val primary = state.primaryEvent
-            if (primary != null) {
-                InteractiveExpandedContent(
-                    event = primary,
-                    state = state,
-                    prefs = prefs,
+            if (showHistory && state.recentNotifications.isNotEmpty()) {
+                RecentNotificationsHistoryCard(
+                    notifications = state.recentNotifications,
                     accentColor = accentColor,
                     callbacks = callbacks,
+                    onDone = { showHistory = false },
                 )
+            } else if (primary != null) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val minCardHeight = maxHeight
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = minCardHeight),
+                    ) {
+                        InteractiveExpandedContent(
+                            event = primary,
+                            state = state,
+                            prefs = prefs,
+                            accentColor = accentColor,
+                            callbacks = callbacks,
+                        )
+                    }
+                }
             } else {
-                StandbyTelemetryCard(state = state, accentColor = accentColor)
+                StandbyTelemetryCard(
+                    state = state,
+                    accentColor = accentColor,
+                    onShowHistory = if (state.recentNotifications.isNotEmpty()) { { showHistory = true } } else null,
+                )
             }
         }
 
@@ -1742,9 +1907,96 @@ private fun FullPanelContent(
 }
 
 @Composable
+private fun ExpandedHeaderHandleStrip(
+    event: IslandEvent,
+    state: IslandState,
+    accentColor: Color,
+    callbacks: IslandActionCallbacks,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = NothingSurfaceElevated.copy(alpha = 0.85f),
+            border = BorderStroke(0.8.dp, NothingBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(accentColor),
+                )
+                Text(
+                    text = event.category.shortCode,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 8.sp,
+                        color = NothingGrayLight,
+                    ),
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .width(30.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(50))
+                .background(NothingBorder),
+        )
+
+        if (state.activeEvents.size > 1) {
+            val currentIdx = state.activeEvents.indexOfFirst { it.id == event.id }.coerceAtLeast(0) + 1
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = "Evento anterior",
+                    tint = NothingGrayLight,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .clickable { callbacks.onCyclePreviousEvent() },
+                )
+                Text(
+                    text = "$currentIdx/${state.activeEvents.size}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 9.sp,
+                        color = accentColor,
+                    ),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Siguiente evento",
+                    tint = NothingGrayLight,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .clickable { callbacks.onCycleNextEvent() },
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.width(36.dp))
+        }
+    }
+}
+
+@Composable
 private fun StandbyTelemetryCard(
     state: IslandState,
     accentColor: Color,
+    onShowHistory: (() -> Unit)? = null,
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.isScreenInteractive) {
@@ -1766,7 +2018,7 @@ private fun StandbyTelemetryCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = timeText,
                 style = MaterialTheme.typography.displayLarge.copy(
@@ -1786,6 +2038,17 @@ private fun StandbyTelemetryCard(
                 text = if (state.isCharging) "Sistema en espera • Cargando" else "Nothing OS • En espera",
                 style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
             )
+            if (onShowHistory != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Ver ${state.recentNotifications.size} avisos recientes →",
+                    style = MaterialTheme.typography.labelSmall.copy(color = accentColor),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onShowHistory)
+                        .padding(vertical = 2.dp),
+                )
+            }
         }
         Box(contentAlignment = Alignment.Center) {
             DotMatrixCircularRing(
@@ -1808,6 +2071,86 @@ private fun StandbyTelemetryCard(
                         fontFamily = DotoFontFamily,
                         color = NothingWhite,
                     ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentNotificationsHistoryCard(
+    notifications: List<IslandEvent.NotificationEvent>,
+    accentColor: Color,
+    callbacks: IslandActionCallbacks,
+    onDone: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "AVISOS RECIENTES (${notifications.size})",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = accentColor,
+                ),
+            )
+            Text(
+                text = "Limpiar todo",
+                style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        callbacks.onClearRecentNotifications()
+                        onDone()
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        notifications.forEach { item ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(NothingSurfaceElevated.copy(alpha = 0.85f))
+                    .clickable { callbacks.onOpenEventApp(item) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Notifications,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${item.sender} • ${item.appName}",
+                        style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = item.message.ifBlank { "Toca para abrir" },
+                        style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "Abrir",
+                    tint = NothingGrayLight,
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }

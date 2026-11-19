@@ -14,7 +14,9 @@ import com.example.domain.model.IslandStage
 import com.example.overlay.DotIslandOverlayService
 import com.example.overlay.OverlayPositionCalculator
 import com.example.overlay.OverlayWindowHost
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +44,9 @@ class OverlayServiceAndPositionTest {
         app.eventManager.setScreenInteractive(false)
         runBlocking {
             app.preferencesRepository.update { IslandPreferences(islandEnabled = true) }
+            withTimeout(10_000L) {
+                app.eventManager.preferences.first { it.islandEnabled }
+            }
         }
     }
 
@@ -191,6 +196,48 @@ class OverlayServiceAndPositionTest {
             anchorBelowStatusBar = true,
         )
         assertTrue(belowBarResult.yPx > 111)
+
+        // Expanded panel with expandBelowCamera=true drops cleanly below the front camera punch hole
+        val expandedBelowCamera = OverlayPositionCalculator.calculate(
+            displayWidthPx = 1080,
+            displayHeightPx = 2400,
+            density = 3.0f,
+            verticalOffsetDp = 0f,
+            horizontalOffsetDp = 0f,
+            compactHeightDp = 36f,
+            cutoutTopRectCenterY = 66,
+            cutoutTopRectCenterX = 540,
+            cutoutTopRectHeight = 90,
+            cutoutTopRectBottom = 111,
+            safeInsetTop = 111,
+            statusBarTopInset = 111,
+            navigationBarBottomInset = 72,
+            isLandscape = false,
+            isExpanded = true,
+            expandBelowCamera = true,
+        )
+        assertTrue(expandedBelowCamera.yPx >= 111 + (6f * 3f).toInt())
+
+        // With expandBelowCamera=false it remains aligned around the compact camera Y
+        val expandedOverCamera = OverlayPositionCalculator.calculate(
+            displayWidthPx = 1080,
+            displayHeightPx = 2400,
+            density = 3.0f,
+            verticalOffsetDp = 0f,
+            horizontalOffsetDp = 0f,
+            compactHeightDp = 36f,
+            cutoutTopRectCenterY = 66,
+            cutoutTopRectCenterX = 540,
+            cutoutTopRectHeight = 90,
+            cutoutTopRectBottom = 111,
+            safeInsetTop = 111,
+            statusBarTopInset = 111,
+            navigationBarBottomInset = 72,
+            isLandscape = false,
+            isExpanded = true,
+            expandBelowCamera = false,
+        )
+        assertEquals(12, expandedOverCamera.yPx)
     }
 
     @Test

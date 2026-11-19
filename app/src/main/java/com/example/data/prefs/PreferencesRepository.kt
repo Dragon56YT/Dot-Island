@@ -34,6 +34,7 @@ class PreferencesRepository(private val context: Context) {
         val TRANSPARENCY_ALPHA = floatPreferencesKey("transparency_alpha")
         val ACCENT_COLOR_ID = stringPreferencesKey("accent_color_id")
         val SHOW_CAMERA_CUTOUT = booleanPreferencesKey("show_camera_cutout")
+        val EXPAND_BELOW_CAMERA = booleanPreferencesKey("expand_below_camera")
 
         val ANIMATION_PROFILE = stringPreferencesKey("animation_profile")
         val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
@@ -48,6 +49,7 @@ class PreferencesRepository(private val context: Context) {
         val TAP_ACTION = stringPreferencesKey("tap_action")
         val LONG_PRESS_ACTION = stringPreferencesKey("long_press_action")
         val MULTI_EVENT_MODE = stringPreferencesKey("multi_event_mode")
+        val NOTIFICATION_SUPPRESSION_MODE = stringPreferencesKey("notification_suppression_mode")
         val HIDE_LANDSCAPE = booleanPreferencesKey("hide_landscape")
         val HIDE_WHEN_IDLE = booleanPreferencesKey("hide_when_idle")
         val PRIVACY_MASK_NOTIFS = booleanPreferencesKey("privacy_mask_notifs")
@@ -77,6 +79,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.TRANSPARENCY_ALPHA] = updated.transparencyAlpha
             prefs[Keys.ACCENT_COLOR_ID] = updated.accentColorId
             prefs[Keys.SHOW_CAMERA_CUTOUT] = updated.showCameraCutoutHole
+            prefs[Keys.EXPAND_BELOW_CAMERA] = updated.expandBelowCamera
             prefs[Keys.ANIMATION_PROFILE] = updated.animationProfile.name
             prefs[Keys.ANIMATION_SPEED] = updated.animationSpeed
             prefs[Keys.ANIMATION_INTENSITY] = updated.animationIntensity
@@ -89,6 +92,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.TAP_ACTION] = updated.tapAction.name
             prefs[Keys.LONG_PRESS_ACTION] = updated.longPressAction.name
             prefs[Keys.MULTI_EVENT_MODE] = updated.multiEventMode.name
+            prefs[Keys.NOTIFICATION_SUPPRESSION_MODE] = updated.notificationSuppressionMode.name
             prefs[Keys.HIDE_LANDSCAPE] = updated.hideInLandscapeFullscreen
             prefs[Keys.HIDE_WHEN_IDLE] = updated.hideWhenIdle
             prefs[Keys.PRIVACY_MASK_NOTIFS] = updated.privacyMaskNotifications
@@ -120,6 +124,7 @@ class PreferencesRepository(private val context: Context) {
                 transparencyAlpha = 0.94f,
                 accentColorId = "nothing_red",
                 showCameraCutoutHole = true,
+                expandBelowCamera = true,
             )
         }
     }
@@ -138,6 +143,7 @@ class PreferencesRepository(private val context: Context) {
         transparencyAlpha = prefs[Keys.TRANSPARENCY_ALPHA] ?: 0.94f,
         accentColorId = prefs[Keys.ACCENT_COLOR_ID] ?: "nothing_red",
         showCameraCutoutHole = prefs[Keys.SHOW_CAMERA_CUTOUT] ?: true,
+        expandBelowCamera = prefs[Keys.EXPAND_BELOW_CAMERA] ?: true,
         animationProfile = prefs[Keys.ANIMATION_PROFILE]?.let { name ->
             AnimationProfile.entries.firstOrNull { it.name == name }
         } ?: AnimationProfile.ULTRA,
@@ -158,6 +164,9 @@ class PreferencesRepository(private val context: Context) {
         multiEventMode = prefs[Keys.MULTI_EVENT_MODE]?.let { name ->
             MultiEventMode.entries.firstOrNull { it.name == name }
         } ?: MultiEventMode.SHOW_COUNT_BADGE,
+        notificationSuppressionMode = prefs[Keys.NOTIFICATION_SUPPRESSION_MODE]?.let { name ->
+            NotificationSuppressionMode.entries.firstOrNull { it.name == name }
+        } ?: NotificationSuppressionMode.HEADS_UP_ONLY,
         hideInLandscapeFullscreen = prefs[Keys.HIDE_LANDSCAPE] ?: true,
         hideWhenIdle = prefs[Keys.HIDE_WHEN_IDLE] ?: false,
         privacyMaskNotifications = prefs[Keys.PRIVACY_MASK_NOTIFS] ?: false,

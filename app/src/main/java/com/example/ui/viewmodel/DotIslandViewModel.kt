@@ -15,6 +15,7 @@ import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
 import com.example.data.prefs.MultiEventMode
+import com.example.data.prefs.NotificationSuppressionMode
 import com.example.data.prefs.OverlayRenderMode
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
@@ -116,6 +117,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateTransparency(alpha: Float) = updatePrefs { it.copy(transparencyAlpha = alpha) }
     fun updateAccentColor(id: String) = updatePrefs { it.copy(accentColorId = id) }
     fun setShowCameraCutout(show: Boolean) = updatePrefs { it.copy(showCameraCutoutHole = show) }
+    fun setExpandBelowCamera(expand: Boolean) = updatePrefs { it.copy(expandBelowCamera = expand) }
     fun applyAppearancePreset(presetId: String) = updatePrefs { prefs ->
         when (presetId) {
             "stealth" -> prefs.copy(
@@ -124,6 +126,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                 cornerRadiusDp = 22f,
                 transparencyAlpha = 0.98f,
                 showCameraCutoutHole = false,
+                expandBelowCamera = true,
                 accentColorId = "pure_white",
             )
             "glass" -> prefs.copy(
@@ -132,7 +135,26 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                 cornerRadiusDp = 26f,
                 transparencyAlpha = 0.80f,
                 showCameraCutoutHole = true,
+                expandBelowCamera = true,
                 accentColorId = "nothing_red",
+            )
+            "cyber" -> prefs.copy(
+                compactWidthDp = 148f,
+                compactHeightDp = 36f,
+                cornerRadiusDp = 20f,
+                transparencyAlpha = 0.90f,
+                showCameraCutoutHole = true,
+                expandBelowCamera = true,
+                accentColorId = "matrix_cyan",
+            )
+            "emerald" -> prefs.copy(
+                compactWidthDp = 142f,
+                compactHeightDp = 36f,
+                cornerRadiusDp = 24f,
+                transparencyAlpha = 0.92f,
+                showCameraCutoutHole = true,
+                expandBelowCamera = true,
+                accentColorId = "emerald_pulse",
             )
             else -> prefs.copy(
                 compactWidthDp = 136f,
@@ -142,6 +164,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                 cornerRadiusDp = 24f,
                 transparencyAlpha = 0.94f,
                 showCameraCutoutHole = true,
+                expandBelowCamera = true,
                 accentColorId = "nothing_red",
             )
         }
@@ -165,6 +188,8 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setTapAction(action: IslandTapAction) = updatePrefs { it.copy(tapAction = action) }
     fun setLongPressAction(action: IslandLongPressAction) = updatePrefs { it.copy(longPressAction = action) }
     fun setMultiEventMode(mode: MultiEventMode) = updatePrefs { it.copy(multiEventMode = mode) }
+    fun setNotificationSuppressionMode(mode: NotificationSuppressionMode) =
+        updatePrefs { it.copy(notificationSuppressionMode = mode) }
     fun setHideLandscape(hide: Boolean) = updatePrefs { it.copy(hideInLandscapeFullscreen = hide) }
     fun setHideWhenIdle(hide: Boolean) = updatePrefs { it.copy(hideWhenIdle = hide) }
     fun setPrivacyMaskNotifications(mask: Boolean) = updatePrefs { it.copy(privacyMaskNotifications = mask) }
@@ -205,7 +230,13 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun startCountdown(seconds: Long, label: String) = app.timerEngine.startCountdown(seconds, label)
     fun startStopwatch() = app.timerEngine.startStopwatch()
     fun toggleTimerPause() = app.timerEngine.togglePauseResume()
+    fun addTimerMinute() = app.timerEngine.addTimeSeconds(60L)
     fun stopTimer() = app.timerEngine.stopAndClear()
+
+    fun triggerMusicPlusNotifDemo() {
+        eventManager.triggerDemoScenario(DemoScenario.MUSIC)
+        eventManager.triggerDemoScenario(DemoScenario.NOTIFICATION)
+    }
 
     fun startRecording(): Boolean = app.audioRecorder.startRecording()
     fun toggleRecordingPause() = app.audioRecorder.togglePauseResume()

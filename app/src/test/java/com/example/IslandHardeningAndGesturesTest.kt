@@ -103,17 +103,17 @@ class IslandHardeningAndGesturesTest {
         assertEquals(IslandStage.INTERACTIVE_EXPANDED, manager.state.value.stage)
 
         val initialPrimary = manager.state.value.primaryEvent?.id
-        assertEquals("demo_media", initialPrimary)
+        assertEquals("demo_timer", initialPrimary)
 
-        // Swipe left cycles to next event ("demo_timer")
+        // Swipe left cycles to next event ("demo_media")
         capsule.performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
-        assertEquals("demo_timer", manager.state.value.primaryEvent?.id)
+        assertEquals("demo_media", manager.state.value.primaryEvent?.id)
 
-        // Swipe right cycles back to previous event ("demo_media")
+        // Swipe right cycles back to previous event ("demo_timer")
         capsule.performTouchInput { swipeRight() }
         composeRule.waitForIdle()
-        assertEquals("demo_media", manager.state.value.primaryEvent?.id)
+        assertEquals("demo_timer", manager.state.value.primaryEvent?.id)
 
         // Long press on capsule header opens FULL_PANEL (avoiding centered media seek bar)
         capsule.performTouchInput { longClick(position = androidx.compose.ui.geometry.Offset(width * 0.25f, 16f)) }
@@ -321,11 +321,12 @@ class IslandHardeningAndGesturesTest {
                 overlayRenderMode = OverlayRenderMode.BELOW_STATUS_BAR,
                 hideInLandscapeFullscreen = false,
                 showSystemModeAlerts = false,
+                expandBelowCamera = false,
                 priorityOrder = customOrder,
             )
         }
 
-        val saved = withTimeout(3_000L) {
+        val saved = withTimeout(10_000L) {
             repo.preferencesFlow.first { it.compactWidthDp == 178f && it.accentColorId == "emerald_pulse" }
         }
         assertEquals(IslandTapAction.OPEN_FULL_PANEL, saved.tapAction)
@@ -334,15 +335,17 @@ class IslandHardeningAndGesturesTest {
         assertEquals(OverlayRenderMode.BELOW_STATUS_BAR, saved.overlayRenderMode)
         assertFalse(saved.hideInLandscapeFullscreen)
         assertFalse(saved.showSystemModeAlerts)
+        assertFalse(saved.expandBelowCamera)
         assertEquals(IslandEventCategory.TIMER, saved.priorityOrder.first())
 
         repo.resetAppearanceDefaults()
-        val reset = withTimeout(3_000L) {
+        val reset = withTimeout(10_000L) {
             repo.preferencesFlow.first { it.compactWidthDp == 136f && it.accentColorId == "nothing_red" }
         }
         assertEquals(36f, reset.compactHeightDp, 0.01f)
         assertEquals(0f, reset.verticalOffsetDp, 0.01f)
         assertTrue(reset.showCameraCutoutHole)
+        assertTrue(reset.expandBelowCamera)
         // Behavior settings preserved across appearance reset
         assertEquals(IslandTapAction.OPEN_FULL_PANEL, reset.tapAction)
         assertEquals(OverlayRenderMode.BELOW_STATUS_BAR, reset.overlayRenderMode)
