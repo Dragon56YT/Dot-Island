@@ -1,4 +1,4 @@
-# Dot Island v0.1
+# Dot Island v0.2
 
 Dynamic Island nativa para **Nothing Phone (3a)** inspirada en **Nothing OS 5.0**, desarrollada en Kotlin y Jetpack Compose.
 
