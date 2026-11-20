@@ -1,16 +1,10 @@
 package com.example.ui.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,41 +16,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesomeMotion
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.engine.DemoScenario
 import com.example.core.system.InternalTimerEngine
-import com.example.core.system.InternalTimerSnapshot
+import com.example.core.system.NetworkSpeedMonitor
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
-import com.example.core.system.RecorderSnapshot
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.OverlayRenderMode
 import com.example.domain.model.IslandEvent
@@ -67,7 +53,6 @@ import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSwitchRow
 import com.example.ui.island.DotMatrixLedPulse
-import com.example.ui.island.DotMatrixWaveform
 import com.example.ui.island.IslandActionCallbacks
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -77,49 +62,25 @@ import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
-import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
-import java.io.File
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     prefs: IslandPreferences,
     islandState: IslandState,
     permissions: PermissionStatusSnapshot,
-    timerSnapshot: InternalTimerSnapshot,
-    recorderSnapshot: RecorderSnapshot,
     callbacks: IslandActionCallbacks,
     onToggleMaster: (Boolean) -> Unit,
     onSelectStage: (IslandStage) -> Unit,
     onNavigatePermissions: () -> Unit,
-    onStartTimer: (Long, String) -> Unit,
-    onStartStopwatch: () -> Unit,
-    onToggleTimerPause: () -> Unit,
-    onAddTimerMinute: () -> Unit,
-    onStopTimer: () -> Unit,
-    onStartRecording: () -> Boolean,
-    onToggleRecordingPause: () -> Unit,
-    onStopRecording: () -> Unit,
-    onTogglePlayback: (File) -> Unit,
-    onDeleteRecording: (File) -> Unit,
-    onTriggerDemo: (DemoScenario) -> Unit,
-    onTriggerComboDemo: () -> Unit,
-    onClearDemos: () -> Unit,
-    onRefreshPermissions: () -> Unit,
+    onNavigateCalibrator: () -> Unit,
+    onNavigateLab: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
-
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        onRefreshPermissions()
-        if (granted) onStartRecording()
-    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -154,7 +115,7 @@ fun HomeScreen(
                             ),
                         )
                         Text(
-                            text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO",
+                            text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO v0.2",
                             style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -217,13 +178,23 @@ fun HomeScreen(
                         accentColor = NothingEmerald,
                         modifier = Modifier.weight(1f),
                     )
-                    TelemetryBentoPill(
-                        label = "EN COLA",
-                        value = "${islandState.activeEvents.size}",
-                        highlight = islandState.activeEvents.isNotEmpty(),
-                        accentColor = accent,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (prefs.enableNetworkSpeedMonitor && prefs.islandEnabled) {
+                        TelemetryBentoPill(
+                            label = "RED ↓",
+                            value = NetworkSpeedMonitor.formatSpeed(islandState.networkSpeed.rxBytesPerSec),
+                            highlight = islandState.networkSpeed.rxBytesPerSec > 0L,
+                            accentColor = accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        TelemetryBentoPill(
+                            label = "EN COLA",
+                            value = "${islandState.activeEvents.size}",
+                            highlight = islandState.activeEvents.isNotEmpty(),
+                            accentColor = accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 
@@ -232,6 +203,8 @@ fun HomeScreen(
                 val engineLabel = when {
                     !permissions.anyOverlayReady -> "Requiere superposición o Accesibilidad para mostrarse sobre otras apps"
                     !prefs.islandEnabled -> "Cápsula desactivada temporalmente"
+                    prefs.hideWhenIdle && islandState.activeEvents.isEmpty() ->
+                        "Activo • Dormir en reposo total (sin consumo hasta el próximo evento)"
                     permissions.accessibilityGranted &&
                         (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted) ->
                         "Motor Accesibilidad activo • Sobre barra de estado y cámara"
@@ -257,7 +230,7 @@ fun HomeScreen(
                 }
             }
 
-            // Permissions Alert Banner if incomplete
+            // Conditional Permissions Alert Banner (hidden automatically once configured)
             if (!permissions.corePermissionsReady) {
                 item {
                     Surface(
@@ -282,7 +255,7 @@ fun HomeScreen(
                                     color = NothingWhite,
                                 )
                                 Text(
-                                    text = "Toca para activar Accesibilidad (sobre barra) y acceso a notificaciones.",
+                                    text = "Toca para configurar. Si Android bloquea alguno: Info de la app → ⋮ → Permitir ajustes restringidos.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -311,12 +284,12 @@ fun HomeScreen(
                             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = accent)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Mejora el tacto sobre la barra de estado",
+                                    text = "Mejora el tacto sobre la cámara",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = NothingWhite,
                                 )
                                 Text(
-                                    text = "Toca para activar Dot Island en Accesibilidad y evitar que la barra superior bloquee gestos o iconos.",
+                                    text = "Activa Dot Island en Accesibilidad para tocar directamente sobre la barra de estado.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -336,7 +309,62 @@ fun HomeScreen(
                 )
             }
 
-            // Active Events List
+            // Quick Cockpit Navigation Shortcuts (Calibrator & Lab)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onNavigateCalibrator)
+                            .testTag("home_calibrator_shortcut"),
+                        shape = RoundedCornerShape(20.dp),
+                        color = NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, NothingBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Calibrador", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1)
+                                Text("Alinear cámara", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(onClick = onNavigateLab)
+                            .testTag("home_lab_shortcut"),
+                        shape = RoundedCornerShape(20.dp),
+                        color = NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesomeMotion, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Lab & Tools", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1)
+                                Text("Demos, Timer, Rec", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1)
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+
+            // Active Events Queue
             item {
                 NothingSectionHeader(
                     title = "Eventos activos",
@@ -347,10 +375,20 @@ fun HomeScreen(
             item {
                 NothingCard {
                     if (islandState.activeEvents.isEmpty()) {
-                        Text(
-                            text = "Sin eventos en curso. Reproduce música, conecta auriculares, inicia un temporizador o prueba el Laboratorio Demo.",
-                            style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Sin eventos en curso. Cuando reproduzcas música, recibas avisos o inicies una descarga aparecerán aquí.",
+                                style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
+                            )
+                            Text(
+                                text = "Abrir banco de pruebas Demo y herramientas →",
+                                style = MaterialTheme.typography.labelMedium.copy(color = accent, fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onNavigateLab)
+                                    .padding(vertical = 2.dp),
+                            )
+                        }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             islandState.activeEvents.forEach { ev ->
@@ -366,360 +404,6 @@ fun HomeScreen(
                 }
             }
 
-            // Native Tools: Timer / Stopwatch + Audio Recorder
-            item {
-                NothingSectionHeader(title = "Herramientas nativas")
-            }
-
-            item {
-                NothingCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = accent)
-                            Text("Temporizador & Cronómetro", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                        }
-                        if (timerSnapshot.active) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = InternalTimerEngine.formatDuration(timerSnapshot.currentMs),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = DotoFontFamily,
-                                        color = accent,
-                                    ),
-                                )
-                                val timerProg = if (timerSnapshot.totalMs > 0L) {
-                                    (timerSnapshot.currentMs.toFloat() / timerSnapshot.totalMs).coerceIn(0f, 1f)
-                                } else {
-                                    0.5f
-                                }
-                                com.example.ui.island.DotMatrixCircularRing(
-                                    progress = timerProg,
-                                    accentColor = accent,
-                                    modifier = Modifier.size(30.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (!timerSnapshot.active) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                QuickActionChip("1 min", Modifier.weight(1f)) { onStartTimer(60L, "Timer 1m") }
-                                QuickActionChip("5 min", Modifier.weight(1f)) { onStartTimer(300L, "Timer 5m") }
-                                QuickActionChip("10 min", Modifier.weight(1f)) { onStartTimer(600L, "Timer 10m") }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                QuickActionChip("15 min", Modifier.weight(1f)) { onStartTimer(900L, "Timer 15m") }
-                                QuickActionChip("Focus 25m", Modifier.weight(1f)) { onStartTimer(1500L, "Pomodoro 25m") }
-                                QuickActionChip("Crono", Modifier.weight(1f)) { onStartStopwatch() }
-                            }
-                        }
-                    } else {
-                        val buttonContentTint = if (accent == NothingWhite) NothingObsidian else NothingWhite
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = onToggleTimerPause,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = accent,
-                                    contentColor = buttonContentTint,
-                                ),
-                            ) {
-                                Icon(
-                                    imageVector = if (timerSnapshot.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (timerSnapshot.isRunning) "Pausar" else "Reanudar")
-                            }
-                            if (!timerSnapshot.isStopwatch) {
-                                OutlinedButton(
-                                    onClick = onAddTimerMinute,
-                                    shape = RoundedCornerShape(50),
-                                ) {
-                                    Text("+1m", color = NothingWhite)
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = onStopTimer,
-                                modifier = Modifier.weight(0.85f),
-                                shape = RoundedCornerShape(50),
-                            ) {
-                                Icon(Icons.Rounded.Stop, contentDescription = null, tint = NothingWhite)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Parar", color = NothingWhite, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                NothingCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Mic, contentDescription = null, tint = NothingRed)
-                            Column {
-                                Text("Grabadora de Audio", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                                Text(
-                                    text = if (recorderSnapshot.isRecording) "Grabando en vivo hacia la isla" else "Activación explícita con micrófono",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NothingGrayLight,
-                                )
-                            }
-                        }
-                        if (recorderSnapshot.isRecording) {
-                            Text(
-                                text = InternalTimerEngine.formatDuration(recorderSnapshot.elapsedMs),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = DotoFontFamily,
-                                    color = NothingRed,
-                                ),
-                            )
-                        }
-                    }
-
-                    if (recorderSnapshot.isRecording) {
-                        DotMatrixWaveform(
-                            amplitude = recorderSnapshot.amplitude,
-                            isActive = !recorderSnapshot.isPaused,
-                            accentColor = NothingRed,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(36.dp),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onToggleRecordingPause,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(50),
-                            ) {
-                                Text(if (recorderSnapshot.isPaused) "Reanudar" else "Pausar", color = NothingWhite)
-                            }
-                            Button(
-                                onClick = onStopRecording,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
-                            ) {
-                                Text("Detener y guardar", color = NothingWhite)
-                            }
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                if (permissions.recordAudioGranted) {
-                                    onStartRecording()
-                                } else {
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = NothingSurfaceElevated),
-                        ) {
-                            Icon(Icons.Rounded.Mic, contentDescription = null, tint = NothingRed)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (permissions.recordAudioGranted) "Iniciar grabación de audio" else "Conceder micrófono y grabar",
-                                color = NothingWhite,
-                            )
-                        }
-                    }
-
-                    if (!recorderSnapshot.errorMessage.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = NothingRed.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.5f)),
-                        ) {
-                            Text(
-                                text = recorderSnapshot.errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NothingRed,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-
-                    if (recorderSnapshot.savedFiles.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            recorderSnapshot.savedFiles.take(3).forEach { rec ->
-                                val isPlaying = recorderSnapshot.playingFilePath == rec.file.absolutePath
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(NothingSurfaceElevated)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(rec.displayName, style = MaterialTheme.typography.bodyMedium, color = NothingWhite)
-                                        Text("${rec.sizeKb} KB • M4A", style = MaterialTheme.typography.labelSmall, color = NothingGray)
-                                    }
-                                    Row {
-                                        IconButton(onClick = { onTogglePlayback(rec.file) }) {
-                                            Icon(
-                                                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                                contentDescription = if (isPlaying) "Detener" else "Reproducir",
-                                                tint = accent,
-                                            )
-                                        }
-                                        IconButton(onClick = { onDeleteRecording(rec.file) }) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar", tint = NothingGrayLight)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Visual Demo Mode Sandbox (Explicitly Separated from Real System Events)
-            item {
-                NothingSectionHeader(
-                    title = "Modo Demostración Visual",
-                    trailing = "SIMULACIÓN LOCAL",
-                )
-            }
-
-            item {
-                NothingCard(borderColor = NothingRed.copy(alpha = 0.45f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Banco de pruebas de eventos",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = NothingWhite,
-                            )
-                            Text(
-                                text = "Los eventos etiquetados como DEMO son simulaciones visuales para probar animaciones y estados sin llamadas ni alertas reales.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NothingGrayLight,
-                            )
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DemoScenario.entries.forEach { scenario ->
-                            Surface(
-                                modifier = Modifier
-                                    .testTag("demo_${scenario.name.lowercase()}")
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { onTriggerDemo(scenario) },
-                                shape = RoundedCornerShape(50),
-                                color = NothingSurfaceElevated,
-                                border = BorderStroke(1.dp, NothingBorder),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
-                                    Text(
-                                        text = scenario.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onTriggerComboDemo),
-                        shape = RoundedCornerShape(50),
-                        color = accent.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Probar combo: Música + Notificación reciente",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = NothingWhite,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            )
-                        }
-                    }
-
-                    if (islandState.hasDemoEvents) {
-                        OutlinedButton(
-                            onClick = onClearDemos,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.5f)),
-                        ) {
-                            Text("Limpiar eventos DEMO", color = NothingRed)
-                        }
-                    }
-                }
-            }
-
-            // Built-in Interactive Usage & Gestures Guide
-            item {
-                NothingSectionHeader(
-                    title = "Guía rápida de uso",
-                    trailing = "GESTOS Y ATAJOS",
-                )
-            }
-
-            item {
-                NothingCard {
-                    GuideRow("TOQUE", "Expande controles táctiles del evento activo o abre el panel si está en reposo.")
-                    GuideRow("MANTENER", "Abre el Panel Completo con selector múltiple, Timer 5m, Focus 25m, Linterna y Grabadora.")
-                    GuideRow("DESLIZAR ↔", "Alterna adelante o atrás entre varios eventos simultáneos (ej. Música + Temporizador).")
-                    GuideRow("DESLIZAR ↓ / ↑", "Desliza hacia abajo para avanzar de nivel o hacia arriba para contraer la cápsula.")
-                    GuideRow("TOQUE FUERA", "Toca fuera de la isla expandida para contraerla automáticamente sin bloquear la pantalla.")
-                    GuideRow("BARRA MEDIA", "Toca o arrastra sobre la barra de puntos dot-matrix en Música para saltar de minuto.")
-                    GuideRow("SILENCIAR APP", "Pulsa el icono de campana tachada en cualquier aviso expandido para silenciar esa app.")
-                    GuideRow("TILE RÁPIDO", "Añade el mosaico Dot Island en Ajustes Rápidos de Android para activar/pausar en 1 toque.")
-                }
-            }
-
             item {
                 Box(
                     modifier = Modifier
@@ -728,7 +412,7 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "DOT ISLAND v0.1 • ALEJANDRO ARBÓS GÓMEZ",
+                        text = "DOT ISLAND v0.2 • ALEJANDRO ARBÓS GÓMEZ",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             color = NothingGray,
@@ -737,37 +421,6 @@ fun HomeScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun GuideRow(gesture: String, detail: String) {
-    val accent = LocalIslandAccent.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = NothingSurfaceElevated,
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
-        ) {
-            Text(
-                text = gesture,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = accent,
-                    fontWeight = FontWeight.Bold,
-                ),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -809,43 +462,13 @@ private fun ActiveEventRow(
                 Text(
                     text = describeEvent(event),
                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingWhite),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Descartar", tint = NothingGrayLight)
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickActionChip(
-    label: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(50),
-        color = NothingSurfaceElevated,
-        border = BorderStroke(1.dp, NothingBorder),
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = NothingWhite,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -867,7 +490,7 @@ private fun TelemetryBentoPill(
     label: String,
     value: String,
     highlight: Boolean,
-    accentColor: androidx.compose.ui.graphics.Color,
+    accentColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Surface(

@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -55,11 +56,15 @@ private data class OverlayLayoutConfig(
     val compactHeightDp: Float,
     val hideLandscape: Boolean,
     val hideWhenIdle: Boolean,
+    val hideOnLockscreen: Boolean,
     val isIdle: Boolean,
+    val isScreenInteractive: Boolean,
+    val isDeviceLocked: Boolean,
     val stage: IslandStage,
     val transparencyAlpha: Float,
     val renderMode: OverlayRenderMode,
     val expandBelowCamera: Boolean,
+    val inlineReplyFocused: Boolean,
 )
 
 class OverlayWindowHost(
@@ -79,6 +84,7 @@ class OverlayWindowHost(
 
     private val windowManager = serviceContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var observerJob: Job? = null
+    private var sleepHideJob: Job? = null
     private var overlayView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isLandscape: Boolean =
@@ -101,10 +107,26 @@ class OverlayWindowHost(
 
     fun attach() {
         if (isDestroyed) return
+        startObservingLayout()
+
+        val prefs = app.eventManager.preferences.value
+        val state = app.eventManager.state.value
+        val isIdle = state.activeEvents.isEmpty() && state.stage == IslandStage.COMPACT
+
+        if (prefs.hideWhenIdle && isIdle) {
+            detachWindowOnly()
+            return
+        }
+
         if (overlayView != null) {
             syncCurrentLayout()
             return
         }
+        attachWindowOnly()
+    }
+
+    private fun attachWindowOnly() {
+        if (isDestroyed || overlayView != null) return
 
         val dispatcher = IslandActionDispatcher(app)
         val prefs = app.eventManager.preferences.value
@@ -135,6 +157,7 @@ class OverlayWindowHost(
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = geometry.xPx
             y = geometry.yPx
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -178,6 +201,7 @@ class OverlayWindowHost(
         val container = object : FrameLayout(serviceContext) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    app.setInlineReplyFocused(false)
                     if (visibility == View.VISIBLE && app.eventManager.state.value.stage != IslandStage.COMPACT) {
                         app.eventManager.collapseToCompact()
                     }
@@ -215,7 +239,6 @@ class OverlayWindowHost(
             if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
             }
-            startObservingLayout()
             syncCurrentLayout(state.stage)
         }
     }
@@ -225,18 +248,33 @@ class OverlayWindowHost(
         attach()
     }
 
-    fun detach() {
+    private fun detachWindowOnly() {
+        sleepHideJob?.cancel()
+        sleepHideJob = null
         yAnimator?.cancel()
         yAnimator = null
         targetAnimatedY = null
-        observerJob?.cancel()
-        observerJob = null
+        app.setInlineReplyFocused(false)
         overlayView?.let { view ->
             runCatching { windowManager.removeViewImmediate(view) }
                 .onFailure { runCatching { windowManager.removeView(view) } }
         }
         overlayView = null
         layoutParams = null
+        if (!isDestroyed) {
+            if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            }
+            if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            }
+        }
+    }
+
+    fun detach() {
+        observerJob?.cancel()
+        observerJob = null
+        detachWindowOnly()
     }
 
     fun onConfigurationChanged(newConfig: Configuration) {
@@ -246,6 +284,8 @@ class OverlayWindowHost(
 
     fun destroy() {
         isDestroyed = true
+        sleepHideJob?.cancel()
+        sleepHideJob = null
         observerJob?.cancel()
         observerJob = null
         hostScope.cancel()
@@ -268,7 +308,8 @@ class OverlayWindowHost(
             combine(
                 app.eventManager.preferences,
                 app.eventManager.state,
-            ) { prefs, state ->
+                app.inlineReplyFocused,
+            ) { prefs, state, inlineReplyFocused ->
                 val isIdle = state.activeEvents.isEmpty() && state.stage == IslandStage.COMPACT
                 OverlayLayoutConfig(
                     verticalOffsetDp = prefs.verticalOffsetDp,
@@ -276,11 +317,15 @@ class OverlayWindowHost(
                     compactHeightDp = prefs.compactHeightDp,
                     hideLandscape = prefs.hideInLandscapeFullscreen,
                     hideWhenIdle = prefs.hideWhenIdle,
+                    hideOnLockscreen = prefs.hideOnLockscreen,
                     isIdle = isIdle,
+                    isScreenInteractive = state.isScreenInteractive,
+                    isDeviceLocked = state.isDeviceLocked,
                     stage = state.stage,
                     transparencyAlpha = prefs.transparencyAlpha,
                     renderMode = prefs.overlayRenderMode,
                     expandBelowCamera = prefs.expandBelowCamera,
+                    inlineReplyFocused = inlineReplyFocused,
                 )
             }
                 .distinctUntilChanged()
@@ -302,11 +347,15 @@ class OverlayWindowHost(
                 compactHeightDp = p.compactHeightDp,
                 hideLandscape = p.hideInLandscapeFullscreen,
                 hideWhenIdle = p.hideWhenIdle,
+                hideOnLockscreen = p.hideOnLockscreen,
                 isIdle = isIdle,
+                isScreenInteractive = s.isScreenInteractive,
+                isDeviceLocked = s.isDeviceLocked,
                 stage = stage,
                 transparencyAlpha = p.transparencyAlpha,
                 renderMode = p.overlayRenderMode,
                 expandBelowCamera = p.expandBelowCamera,
+                inlineReplyFocused = app.inlineReplyFocused.value,
             ),
         )
     }
@@ -316,15 +365,47 @@ class OverlayWindowHost(
     }
 
     private fun updateOverlayLayout(cfg: OverlayLayoutConfig) {
+        if (cfg.hideWhenIdle && cfg.isIdle) {
+            if (overlayView != null) {
+                detachWindowOnly()
+            }
+            return
+        }
+        if (overlayView == null && !isDestroyed) {
+            attachWindowOnly()
+        }
         val view = overlayView ?: return
         val params = layoutParams ?: return
-        val shouldHide = (isLandscape && cfg.hideLandscape) || (cfg.hideWhenIdle && cfg.isIdle)
-        view.visibility = if (shouldHide) View.GONE else View.VISIBLE
+        sleepHideJob?.cancel()
+        sleepHideJob = null
 
-        if (shouldHide) {
+        val hideImmediate = (isLandscape && cfg.hideLandscape) ||
+            (cfg.hideOnLockscreen && cfg.isDeviceLocked)
+        val isSleeping = !cfg.isScreenInteractive
+
+        if (hideImmediate) {
+            view.visibility = View.GONE
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        } else if (isSleeping) {
+            // Keep visible briefly (~180ms) so the capsule's smooth closing shrink/fade transition renders before GONE
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+            if (view.visibility == View.VISIBLE) {
+                sleepHideJob = hostScope.launch {
+                    delay(180L)
+                    val currentView = overlayView ?: return@launch
+                    val currentParams = layoutParams ?: return@launch
+                    if (!isDestroyed && !app.eventManager.state.value.isScreenInteractive) {
+                        currentView.visibility = View.GONE
+                        if (currentView.isAttachedToWindow) {
+                            runCatching { windowManager.updateViewLayout(currentView, currentParams) }
+                        }
+                    }
+                }
+            }
         } else {
+            view.visibility = View.VISIBLE
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             if (cfg.stage != IslandStage.COMPACT) {
                 params.flags = params.flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -333,9 +414,24 @@ class OverlayWindowHost(
             }
         }
 
+        val allowImeFocus = cfg.inlineReplyFocused &&
+            !hideImmediate &&
+            !isSleeping &&
+            (cfg.stage == IslandStage.INTERACTIVE_EXPANDED || cfg.stage == IslandStage.FULL_PANEL)
+        if (allowImeFocus) {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        } else {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            if (cfg.inlineReplyFocused) {
+                app.setInlineReplyFocused(false)
+            }
+        }
+
         var nativeBlurActive = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blurEnabled = !shouldHide &&
+            val blurEnabled = !hideImmediate &&
+                !isSleeping &&
                 cfg.stage != IslandStage.COMPACT &&
                 cfg.transparencyAlpha < 0.98f &&
                 runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
@@ -395,6 +491,9 @@ class OverlayWindowHost(
             }
         } else {
             runCatching { windowManager.updateViewLayout(view, params) }
+        }
+        if (allowImeFocus && view.isAttachedToWindow) {
+            view.requestFocus()
         }
     }
 

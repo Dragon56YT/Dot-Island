@@ -1,5 +1,6 @@
 package com.example.core.system
 
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
@@ -7,10 +8,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.display.DisplayManager
 import android.hardware.usb.UsbManager
 import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.view.Display
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.BluetoothDeviceKind
 import com.example.domain.model.IslandEvent
@@ -20,11 +26,33 @@ class SystemBroadcastMonitor(
     private val context: Context,
     private val eventManager: IslandEventManager,
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+
     private var registered = false
+    private var displayListenerRegistered = false
     private var lastChargingState: Boolean? = null
     private var lastReportedFullLevel: Boolean = false
     private var lastRingerMode: Int? = null
     private val connectedBtAddresses = mutableSetOf<String>()
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY) return
+            val state = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: return
+            if (state != Display.STATE_ON) {
+                eventManager.onDeviceLockTransition(screenInteractive = false, deviceLocked = true)
+            } else {
+                val interactive = powerManager?.isInteractive ?: true
+                val locked = keyguardManager?.isKeyguardLocked ?: false
+                eventManager.setScreenAndLockState(screenInteractive = interactive, deviceLocked = locked)
+            }
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -37,8 +65,16 @@ class SystemBroadcastMonitor(
                 ACTION_BT_BATTERY_LEVEL_CHANGED -> handleBluetoothBatteryUpdate(intent)
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> handleRingerModeChanged(intent)
                 NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> handleDndChanged()
-                Intent.ACTION_SCREEN_ON -> eventManager.setScreenInteractive(true)
-                Intent.ACTION_SCREEN_OFF -> eventManager.setScreenInteractive(false)
+                Intent.ACTION_SCREEN_ON -> {
+                    val locked = keyguardManager?.isKeyguardLocked ?: false
+                    eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = locked)
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    eventManager.onDeviceLockTransition(screenInteractive = false, deviceLocked = true)
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
+                }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                     eventManager.upsertEvent(
                         IslandEvent.SystemExtraEvent(
@@ -72,6 +108,7 @@ class SystemBroadcastMonitor(
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
@@ -82,10 +119,25 @@ class SystemBroadcastMonitor(
             context.registerReceiver(receiver, filter)
         }
         stickyBattery?.let { handleBatteryChanged(it) }
+
+        val initialInteractive = powerManager?.isInteractive ?: true
+        val initialLocked = keyguardManager?.isKeyguardLocked ?: false
+        eventManager.setScreenAndLockState(screenInteractive = initialInteractive, deviceLocked = initialLocked)
+
+        if (!displayListenerRegistered) {
+            runCatching {
+                displayManager?.registerDisplayListener(displayListener, mainHandler)
+                displayListenerRegistered = true
+            }
+        }
         registered = true
     }
 
     fun stop() {
+        if (displayListenerRegistered) {
+            runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+            displayListenerRegistered = false
+        }
         if (!registered) return
         runCatching { context.unregisterReceiver(receiver) }
         connectedBtAddresses.clear()

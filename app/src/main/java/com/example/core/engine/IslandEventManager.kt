@@ -1,23 +1,29 @@
 package com.example.core.engine
 
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import com.example.MainActivity
 import com.example.core.system.DotNotificationListenerService
+import com.example.data.prefs.AppNotificationRule
 import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
 import com.example.data.prefs.MultiEventMode
 import com.example.data.prefs.PreferencesRepository
+import com.example.data.prefs.QueueBehaviorMode
+import com.example.domain.model.AdjustmentHudKind
+import com.example.domain.model.AdjustmentHudState
 import com.example.domain.model.BluetoothDeviceKind
 import com.example.domain.model.CallState
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
+import com.example.domain.model.NetworkSpeedSnapshot
 import com.example.domain.model.SystemExtraKind
 import com.example.domain.model.TurnDirection
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +44,9 @@ class IslandEventManager(
     private val preferencesRepository: PreferencesRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val keyguardManager by lazy {
+        context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    }
 
     private val _preferences = MutableStateFlow(IslandPreferences())
     val preferences: StateFlow<IslandPreferences> = _preferences.asStateFlow()
@@ -48,10 +57,15 @@ class IslandEventManager(
     private val transientExpiryJobs = ConcurrentHashMap<String, Job>()
     private var autoCollapseJob: Job? = null
     private var demoTickerJob: Job? = null
+    private var hudClearJob: Job? = null
+    private var glyphPulseJob: Job? = null
     private var lastAutoExpandAtMs: Long = -10_000L
+
+    var onGlyphAlertHook: ((IslandEventCategory) -> Unit)? = null
 
     private var lastPriorityOrder: List<IslandEventCategory> = IslandEventCategory.DEFAULT_PRIORITY
     private var lastMultiEventMode: MultiEventMode = MultiEventMode.SHOW_COUNT_BADGE
+    private var lastQueueBehaviorMode: QueueBehaviorMode = QueueBehaviorMode.LATEST_FIRST
     private var lastIslandEnabled: Boolean? = null
 
     init {
@@ -60,19 +74,20 @@ class IslandEventManager(
                 _preferences.value = prefs
                 val priorityChanged = prefs.priorityOrder != lastPriorityOrder
                 val modeChanged = prefs.multiEventMode != lastMultiEventMode
+                val queueChanged = prefs.queueBehaviorMode != lastQueueBehaviorMode
                 if (priorityChanged) {
                     lastPriorityOrder = prefs.priorityOrder
                     reSortEvents(prefs.priorityOrder, alignSelectionToTop = true)
-                } else if (modeChanged) {
-                    lastMultiEventMode = prefs.multiEventMode
-                    if (prefs.multiEventMode == MultiEventMode.PRIORITY_STACK) {
+                } else if (modeChanged || queueChanged) {
+                    if (prefs.multiEventMode == MultiEventMode.PRIORITY_STACK ||
+                        prefs.queueBehaviorMode == QueueBehaviorMode.CUSTOM_FALLBACK
+                    ) {
                         reSortEvents(prefs.priorityOrder, alignSelectionToTop = true)
                     }
                 }
                 lastMultiEventMode = prefs.multiEventMode
-                if (prefs.blockedNotificationPackages.isNotEmpty()) {
-                    purgeBlockedNotifications(prefs.blockedNotificationPackages)
-                }
+                lastQueueBehaviorMode = prefs.queueBehaviorMode
+                purgeBlockedNotifications(prefs)
                 if (lastIslandEnabled == true && !prefs.islandEnabled && _state.value.stage != IslandStage.COMPACT) {
                     collapseToCompact()
                 }
@@ -150,11 +165,22 @@ class IslandEventManager(
                 currentSelectedEvent == null -> topEvent?.id
                 normalizedEvent.category == IslandEventCategory.CALL && isIncomingAlert -> normalizedEvent.id
                 selectedIsActiveCall -> currentSelectedEvent.id
-                prefs.multiEventMode == MultiEventMode.PRIORITY_STACK -> {
+                prefs.multiEventMode == MultiEventMode.PRIORITY_STACK ||
+                    prefs.queueBehaviorMode == QueueBehaviorMode.CUSTOM_FALLBACK -> {
                     when {
                         pinnedEvent != null && current.stage != IslandStage.COMPACT -> pinnedEvent.id
                         incomingPriority <= currentPriority && isIncomingAlert -> normalizedEvent.id
                         else -> topEvent?.id
+                    }
+                }
+                prefs.queueBehaviorMode == QueueBehaviorMode.PIN_PERSISTENT -> {
+                    val selectedIsPinnedPersistent = currentSelectedEvent.category == IslandEventCategory.MEDIA ||
+                        currentSelectedEvent.category == IslandEventCategory.NAVIGATION
+                    when {
+                        pinnedEvent != null && current.stage != IslandStage.COMPACT -> pinnedEvent.id
+                        selectedIsPinnedPersistent && !(normalizedEvent.isDemo && autoExpandIfAllowed) -> currentSelectedEvent.id
+                        isIncomingAlert -> normalizedEvent.id
+                        else -> currentSelectedEvent.id
                     }
                 }
                 isIncomingAlert -> normalizedEvent.id
@@ -201,11 +227,15 @@ class IslandEventManager(
             }
         }
 
-        // Anti-flap auto-expansion logic
+        // Anti-flap auto-expansion logic (respects lockscreen notification privacy)
+        val lockedNow = isLockscreenActive()
+        val blockedByLockscreenPrivacy = lockedNow &&
+            prefs.privacyMaskOnLockscreen &&
+            normalizedEvent.category == IslandEventCategory.NOTIFICATION
         val now = SystemClock.elapsedRealtime()
         val becamePrimary = _state.value.primaryEvent?.id == normalizedEvent.id &&
             (previousPrimaryId != normalizedEvent.id || isIncomingAlert)
-        if (autoExpandIfAllowed && prefs.autoExpandOnEvent && becamePrimary) {
+        if (autoExpandIfAllowed && prefs.autoExpandOnEvent && becamePrimary && !blockedByLockscreenPrivacy) {
             val currentStage = _state.value.stage
             if (currentStage == IslandStage.COMPACT &&
                 (now - lastAutoExpandAtMs > 850L || normalizedEvent.category == IslandEventCategory.CALL || normalizedEvent.isDemo)
@@ -215,6 +245,10 @@ class IslandEventManager(
             } else if (currentStage == IslandStage.AUTO_EXPANDED) {
                 scheduleAutoCollapse()
             }
+        }
+
+        if (isIncomingAlert && prefs.enableGlyphSync && prefs.islandEnabled) {
+            onGlyphAlertHook?.invoke(normalizedEvent.category)
         }
 
         if (normalizedEvent.isDemo) {
@@ -298,15 +332,17 @@ class IslandEventManager(
         _state.update { it.copy(recentNotifications = emptyList()) }
     }
 
-    private fun purgeBlockedNotifications(blockedPackages: Set<String>) {
+    private fun purgeBlockedNotifications(prefs: IslandPreferences) {
         val blockedIds = _state.value.activeEvents
             .filterIsInstance<IslandEvent.NotificationEvent>()
-            .filter { !it.isDemo && it.packageName in blockedPackages }
+            .filter { !it.isDemo && prefs.notificationRuleFor(it.packageName) == AppNotificationRule.BLOCKED }
             .map { it.id }
         blockedIds.forEach { removeEvent(it) }
         _state.update { current ->
             current.copy(
-                recentNotifications = current.recentNotifications.filterNot { !it.isDemo && it.packageName in blockedPackages },
+                recentNotifications = current.recentNotifications.filterNot {
+                    !it.isDemo && prefs.notificationRuleFor(it.packageName) == AppNotificationRule.BLOCKED
+                },
             )
         }
     }
@@ -334,8 +370,138 @@ class IslandEventManager(
         _state.update { it.copy(isTorchOn = isOn) }
     }
 
+    fun updateNetworkSpeed(snapshot: NetworkSpeedSnapshot) {
+        _state.update { it.copy(networkSpeed = snapshot) }
+    }
+
+    fun showAdjustmentHud(kind: AdjustmentHudKind, levelPercent: Int, label: String) {
+        hudClearJob?.cancel()
+        _state.update {
+            it.copy(
+                adjustmentHud = AdjustmentHudState(
+                    kind = kind,
+                    levelPercent = levelPercent.coerceIn(0, 100),
+                    label = label,
+                ),
+            )
+        }
+        hudClearJob = scope.launch {
+            delay(1500L)
+            _state.update { it.copy(adjustmentHud = null) }
+        }
+    }
+
+    fun triggerFeedbackShake() {
+        _state.update { it.copy(feedbackShakeNonce = it.feedbackShakeNonce + 1) }
+    }
+
+    fun triggerGlyphVisualPulse(durationMs: Long = 900L) {
+        glyphPulseJob?.cancel()
+        _state.update { it.copy(isGlyphSyncPulsing = true) }
+        glyphPulseJob = scope.launch {
+            delay(durationMs.coerceIn(300L, 2500L))
+            _state.update { it.copy(isGlyphSyncPulsing = false) }
+        }
+    }
+
+    fun sendQuickReply(
+        event: IslandEvent.NotificationEvent,
+        text: String,
+        sendRealReply: () -> Boolean,
+    ): Boolean {
+        if (isLockscreenActive() && _preferences.value.privacyMaskOnLockscreen) {
+            triggerFeedbackShake()
+            collapseToCompact()
+            return false
+        }
+        val cleanText = text.trim()
+        if (cleanText.isBlank()) {
+            triggerFeedbackShake()
+            return false
+        }
+        val sentOk = if (event.isDemo) true else sendRealReply()
+        if (!sentOk) {
+            triggerFeedbackShake()
+            return false
+        }
+        val previewLabel = "Tú: $cleanText"
+        _state.update { current ->
+            current.copy(
+                activeEvents = current.activeEvents.map { ev ->
+                    if (ev is IslandEvent.NotificationEvent && ev.id == event.id) {
+                        ev.copy(replySentPreview = previewLabel)
+                    } else {
+                        ev
+                    }
+                },
+                recentNotifications = current.recentNotifications.map { rec ->
+                    if (rec.id == event.id) rec.copy(replySentPreview = previewLabel) else rec
+                },
+            )
+        }
+        scope.launch {
+            delay(1600L)
+            if (!event.isDemo && event.sbnKey != null) {
+                DotNotificationListenerService.dismissSystemNotification(event.sbnKey)
+            }
+            removeEvent(event.id)
+        }
+        return true
+    }
+
+    private fun isLockscreenActive(): Boolean {
+        val liveLocked = runCatching { keyguardManager?.isKeyguardLocked ?: false }.getOrDefault(false)
+        if (liveLocked && !_state.value.isDeviceLocked) {
+            _state.update { it.copy(isDeviceLocked = true) }
+        }
+        return _state.value.isDeviceLocked || liveLocked
+    }
+
     fun setScreenInteractive(interactive: Boolean) {
-        _state.update { it.copy(isScreenInteractive = interactive) }
+        if (!interactive) {
+            onDeviceLockTransition(screenInteractive = false, deviceLocked = _state.value.isDeviceLocked)
+        } else {
+            val liveLocked = runCatching { keyguardManager?.isKeyguardLocked ?: false }.getOrDefault(_state.value.isDeviceLocked)
+            _state.update { it.copy(isScreenInteractive = true, isDeviceLocked = liveLocked) }
+        }
+    }
+
+    fun setScreenAndLockState(screenInteractive: Boolean, deviceLocked: Boolean) {
+        if (!screenInteractive) {
+            onDeviceLockTransition(screenInteractive = false, deviceLocked = deviceLocked)
+            return
+        }
+        val wasLocked = _state.value.isDeviceLocked
+        if (deviceLocked && !wasLocked) {
+            onDeviceLockTransition(screenInteractive = true, deviceLocked = true)
+        } else {
+            _state.update {
+                it.copy(
+                    isScreenInteractive = true,
+                    isDeviceLocked = deviceLocked,
+                )
+            }
+        }
+    }
+
+    fun onDeviceLockTransition(screenInteractive: Boolean, deviceLocked: Boolean) {
+        autoCollapseJob?.cancel()
+        _state.update { current ->
+            val activeCall = current.activeEvents.firstOrNull { it.category == IslandEventCategory.CALL }
+            val alignedSelection = when {
+                activeCall != null -> activeCall.id
+                _preferences.value.multiEventMode == MultiEventMode.PRIORITY_STACK ->
+                    current.activeEvents.firstOrNull()?.id
+                else -> current.selectedEventId
+            }
+            current.copy(
+                stage = IslandStage.COMPACT,
+                userPinnedEventId = null,
+                selectedEventId = alignedSelection,
+                isScreenInteractive = screenInteractive,
+                isDeviceLocked = deviceLocked,
+            )
+        }
     }
 
     fun muteNotificationPackage(packageName: String) {
@@ -397,18 +563,32 @@ class IslandEventManager(
     }
 
     fun expandOneStep() {
+        val lockedPrivate = isLockscreenActive() && _preferences.value.privacyMaskOnLockscreen
         when (_state.value.stage) {
             IslandStage.COMPACT -> {
-                if (_state.value.activeEvents.isEmpty() && _state.value.recentNotifications.isEmpty()) {
-                    setStage(IslandStage.FULL_PANEL, scheduleCollapse = false)
-                } else if (_state.value.activeEvents.isEmpty()) {
+                val primary = _state.value.primaryEvent
+                if (lockedPrivate && (primary == null || primary.category == IslandEventCategory.NOTIFICATION)) {
+                    return
+                }
+                if (_state.value.activeEvents.isEmpty()) {
                     setStage(IslandStage.FULL_PANEL, scheduleCollapse = false)
                 } else {
                     setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
                 }
             }
-            IslandStage.AUTO_EXPANDED -> setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
-            IslandStage.INTERACTIVE_EXPANDED -> setStage(IslandStage.FULL_PANEL, scheduleCollapse = false)
+            IslandStage.AUTO_EXPANDED -> {
+                val primary = _state.value.primaryEvent
+                if (lockedPrivate && primary?.category == IslandEventCategory.NOTIFICATION) {
+                    collapseToCompact()
+                } else {
+                    setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
+                }
+            }
+            IslandStage.INTERACTIVE_EXPANDED -> {
+                if (!lockedPrivate) {
+                    setStage(IslandStage.FULL_PANEL, scheduleCollapse = false)
+                }
+            }
             IslandStage.FULL_PANEL -> Unit
         }
     }
@@ -416,8 +596,24 @@ class IslandEventManager(
     fun onIslandTap() {
         val current = _state.value
         val prefs = _preferences.value
+        val lockedPrivate = isLockscreenActive() && prefs.privacyMaskOnLockscreen
         when (current.stage) {
             IslandStage.COMPACT -> {
+                if (lockedPrivate) {
+                    val primary = current.primaryEvent
+                    if (primary == null || primary.category == IslandEventCategory.NOTIFICATION) {
+                        return
+                    }
+                    when (prefs.tapAction) {
+                        IslandTapAction.OPEN_FULL_PANEL ->
+                            setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
+                        IslandTapAction.EXPAND_INTERACTIVE ->
+                            setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
+                        IslandTapAction.OPEN_SOURCE_APP ->
+                            launchEventIntent(primary)
+                    }
+                    return
+                }
                 if (current.activeEvents.isEmpty()) {
                     setStage(IslandStage.FULL_PANEL, scheduleCollapse = false)
                 } else {
@@ -429,7 +625,11 @@ class IslandEventManager(
                 }
             }
             IslandStage.AUTO_EXPANDED -> {
-                setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
+                if (lockedPrivate && current.primaryEvent?.category == IslandEventCategory.NOTIFICATION) {
+                    setStage(IslandStage.COMPACT, scheduleCollapse = false)
+                } else {
+                    setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
+                }
             }
             IslandStage.INTERACTIVE_EXPANDED -> {
                 setStage(IslandStage.COMPACT, scheduleCollapse = false)
@@ -443,8 +643,20 @@ class IslandEventManager(
     fun onIslandLongPress() {
         val current = _state.value
         val prefs = _preferences.value
+        val lockedPrivate = isLockscreenActive() && prefs.privacyMaskOnLockscreen
         when (prefs.longPressAction) {
             IslandLongPressAction.OPEN_FULL_PANEL -> {
+                if (lockedPrivate) {
+                    if (current.stage != IslandStage.COMPACT) {
+                        setStage(IslandStage.COMPACT, scheduleCollapse = false)
+                    } else {
+                        val primary = current.primaryEvent
+                        if (primary != null && primary.category != IslandEventCategory.NOTIFICATION) {
+                            setStage(IslandStage.INTERACTIVE_EXPANDED, scheduleCollapse = true)
+                        }
+                    }
+                    return
+                }
                 val target = if (current.stage == IslandStage.FULL_PANEL) IslandStage.COMPACT else IslandStage.FULL_PANEL
                 setStage(target, scheduleCollapse = false)
             }
@@ -461,6 +673,7 @@ class IslandEventManager(
                 }
             }
             IslandLongPressAction.OPEN_DOT_ISLAND_APP -> {
+                if (lockedPrivate) return
                 openDotIslandApp()
                 setStage(IslandStage.COMPACT, scheduleCollapse = false)
             }
@@ -471,10 +684,12 @@ class IslandEventManager(
         autoCollapseJob?.cancel()
         _state.update { current ->
             val clearPin = stage == IslandStage.COMPACT
-            val alignedSelection = if (clearPin && _preferences.value.multiEventMode == MultiEventMode.PRIORITY_STACK) {
-                current.activeEvents.firstOrNull()?.id
-            } else {
-                current.selectedEventId
+            val activeCall = current.activeEvents.firstOrNull { it.category == IslandEventCategory.CALL }
+            val alignedSelection = when {
+                clearPin && activeCall != null -> activeCall.id
+                clearPin && _preferences.value.multiEventMode == MultiEventMode.PRIORITY_STACK ->
+                    current.activeEvents.firstOrNull()?.id
+                else -> current.selectedEventId
             }
             current.copy(
                 stage = stage,
@@ -492,6 +707,13 @@ class IslandEventManager(
     }
 
     fun launchEventIntent(event: IslandEvent?) {
+        if (event is IslandEvent.NotificationEvent &&
+            isLockscreenActive() &&
+            _preferences.value.privacyMaskOnLockscreen
+        ) {
+            collapseToCompact()
+            return
+        }
         var launched = false
         val pendingIntent = event?.contentIntent
         if (pendingIntent != null) {
@@ -566,10 +788,11 @@ class IslandEventManager(
     private fun reSortEvents(order: List<IslandEventCategory>, alignSelectionToTop: Boolean) {
         _state.update { current ->
             val sorted = sortByPriority(current.activeEvents, order)
-            val nextSelected = if (alignSelectionToTop && current.userPinnedEventId == null) {
-                sorted.firstOrNull()?.id
-            } else {
-                current.selectedEventId
+            val activeCall = sorted.firstOrNull { it.category == IslandEventCategory.CALL }
+            val nextSelected = when {
+                activeCall != null -> activeCall.id
+                alignSelectionToTop && current.userPinnedEventId == null -> sorted.firstOrNull()?.id
+                else -> current.selectedEventId
             }
             current.copy(
                 activeEvents = sorted,
@@ -714,6 +937,17 @@ class IslandEventManager(
                     isDemo = true,
                 ),
             )
+            DemoScenario.DOWNLOAD -> upsertEvent(
+                IslandEvent.SystemExtraEvent(
+                    id = "demo_download",
+                    kind = SystemExtraKind.NETWORK_SPEED,
+                    title = "Descarga activa • 14.8 MB/s",
+                    subtitle = "Wi-Fi 6 • ↑ 1.2 MB/s",
+                    progress = 0.72f,
+                    isPersistent = true,
+                    isDemo = true,
+                ),
+            )
         }
     }
 
@@ -850,4 +1084,5 @@ enum class DemoScenario(val label: String, val tag: String) {
     TIMER("Timer", "TIME"),
     RECORDING("Grabación", "REC"),
     POMODORO("Pomodoro", "FOCUS"),
+    DOWNLOAD("Descarga", "NET"),
 }

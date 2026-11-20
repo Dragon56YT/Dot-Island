@@ -4,8 +4,10 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -82,6 +88,9 @@ fun PermissionsScreen(
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
     var restartConfirmed by remember { mutableStateOf(false) }
+    var showRestrictedSteps by remember(permissions.corePermissionsReady) {
+        mutableStateOf(!permissions.corePermissionsReady)
+    }
 
     LaunchedEffect(restartConfirmed) {
         if (restartConfirmed) {
@@ -192,6 +201,93 @@ fun PermissionsScreen(
             item { NothingSectionHeader(title = "Permisos esenciales") }
 
             item {
+                NothingCard(
+                    containerColor = NothingSurfaceElevated,
+                    borderColor = accent.copy(alpha = if (showRestrictedSteps) 0.65f else 0.35f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showRestrictedSteps = !showRestrictedSteps }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = accent)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Permisos restringidos (Android 13–17)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = NothingWhite,
+                            )
+                            Text(
+                                text = if (permissions.corePermissionsReady) {
+                                    "Permisos esenciales activos • Toca para ver guía APK"
+                                } else {
+                                    "Necesario tras instalar mediante APK"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showRestrictedSteps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showRestrictedSteps) "Contraer guía" else "Expandir guía",
+                            tint = NothingGrayLight,
+                        )
+                    }
+                    AnimatedVisibility(visible = showRestrictedSteps) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Si Android muestra «Ajuste restringido» al activar Accesibilidad o Notificaciones, sigue estos pasos:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "1. Ve al menú de aplicaciones y mantén pulsado el icono de Dot Island.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingWhite,
+                                )
+                                Text(
+                                    text = "2. Pulsa el botón de información (ⓘ Info de la app) o usa el botón inferior.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingWhite,
+                                )
+                                Text(
+                                    text = "3. Toca los tres puntos (⋮) en la esquina superior derecha.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingWhite,
+                                )
+                                Text(
+                                    text = "4. Elige «Permitir ajustes restringidos» y vuelve aquí para activar los permisos.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingWhite,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { context.startActivity(PermissionsChecker.appDetailsSettingsIntent(context)) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                            ) {
+                                Text("Abrir Info de la app (ⓘ)", color = NothingWhite)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
                 PermissionAuditCard(
                     title = "Sobre barra de estado (Accesibilidad)",
                     description = "Recomendado para Nothing Phone (3a) y Android 14–17: dibuja encima de los iconos del sistema y recibe toques directamente sobre la cámara. Si aparece bloqueado por 'Ajuste restringido', abre Info de la app → ⋮ → Permitir ajustes restringidos.",
@@ -250,6 +346,17 @@ fun PermissionsScreen(
                         onAction = { btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                     )
                 }
+            }
+
+            item {
+                PermissionAuditCard(
+                    title = "Brillo del sistema (WRITE_SETTINGS)",
+                    description = "Permite ajustar el brillo de pantalla deslizando verticalmente sobre el borde derecho de la isla.",
+                    granted = permissions.writeSettingsGranted,
+                    icon = Icons.Rounded.Brightness6,
+                    actionLabel = "Conceder permiso",
+                    onAction = { context.startActivity(PermissionsChecker.writeSettingsIntent(context)) },
+                )
             }
 
             item {
@@ -328,7 +435,7 @@ fun PermissionsScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v0.1") }
+            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v0.2") }
 
             item {
                 NothingCard(borderColor = accent.copy(alpha = 0.45f)) {
@@ -346,7 +453,7 @@ fun PermissionsScreen(
                                 ),
                             )
                             Text(
-                                text = "Versión v0.1 • Nothing Phone (3a) & Nothing OS 5.0",
+                                text = "Versión v0.2 • Nothing Phone (3a) & Nothing OS 5.0",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     color = accent,
@@ -355,7 +462,7 @@ fun PermissionsScreen(
                         }
                     }
                     CreditRow(label = "Creador / Autor", value = "Alejandro Arbós Gómez")
-                    CreditRow(label = "Versión", value = "v0.1")
+                    CreditRow(label = "Versión", value = "v0.2")
                     CreditRow(label = "Arquitectura", value = "Kotlin • Jetpack Compose • Local DataStore")
                     CreditRow(label = "Diseño", value = "Nothing OS 5.0 Dot-Matrix Adaptive UI")
                 }

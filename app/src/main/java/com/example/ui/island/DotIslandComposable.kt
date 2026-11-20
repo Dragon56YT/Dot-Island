@@ -1,10 +1,14 @@
 package com.example.ui.island
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -13,12 +17,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -43,11 +48,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
@@ -66,6 +73,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Usb
@@ -89,6 +97,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -105,13 +114,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.os.SystemClock
 import com.example.R
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import com.example.core.system.InternalTimerEngine
 import com.example.data.prefs.AnimationProfile
+import com.example.data.prefs.EdgeSwipeControlMode
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.MultiEventMode
+import com.example.domain.model.AdjustmentHudKind
+import com.example.domain.model.AdjustmentHudState
 import com.example.domain.model.BluetoothDeviceKind
 import com.example.domain.model.CallState
 import com.example.domain.model.IslandEvent
@@ -161,6 +171,12 @@ interface IslandActionCallbacks {
     fun onToggleRecording()
     fun onStopRecording()
     fun onOpenAppSettings()
+    fun onSendQuickReply(event: IslandEvent.NotificationEvent, text: String): Boolean = false
+    fun onInlineReplyFocusChanged(focused: Boolean) = Unit
+    fun onEdgeAdjustVolume(raise: Boolean) = Unit
+    fun onEdgeAdjustBrightness(raise: Boolean) = Unit
+    fun onExecuteStandbyShortcut(shortcutId: String) = Unit
+    fun onFeedbackBlockedAction() = Unit
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -188,7 +204,12 @@ fun DotIslandCapsule(
     when (state.stage) {
         IslandStage.COMPACT -> {
             val hasEvent = primaryEvent != null
-            val rawW = if (hasEvent) (prefs.compactWidthDp + 48f).coerceAtLeast(172f) else prefs.compactWidthDp
+            val hasSplitDual = prefs.enableSplitPill && primaryEvent != null && state.secondaryEvent != null
+            val rawW = when {
+                hasSplitDual -> (prefs.compactWidthDp + 82f).coerceAtLeast(212f)
+                hasEvent -> (prefs.compactWidthDp + 48f).coerceAtLeast(172f)
+                else -> prefs.compactWidthDp
+            }
             targetWidth = rawW.coerceAtMost(clampedMaxW).dp
             targetHeight = prefs.compactHeightDp.coerceAtMost(clampedMaxH).dp
             targetRadius = (prefs.compactHeightDp / 2f).dp
@@ -200,11 +221,16 @@ fun DotIslandCapsule(
         }
         IslandStage.INTERACTIVE_EXPANDED -> {
             targetWidth = 358f.coerceAtMost(clampedMaxW).dp
+            val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
+            val hasQuickReplyRow = primaryEvent is IslandEvent.NotificationEvent &&
+                !redactLockscreen &&
+                prefs.enableQuickReplies &&
+                (primaryEvent.replyAction != null || primaryEvent.isMessaging || primaryEvent.isDemo)
             val rawH = when (primaryEvent) {
                 is IslandEvent.MediaEvent -> 208f
                 is IslandEvent.CallEvent -> 186f
                 is IslandEvent.NavigationEvent -> 184f
-                is IslandEvent.NotificationEvent -> 198f
+                is IslandEvent.NotificationEvent -> if (hasQuickReplyRow) 244f else 198f
                 is IslandEvent.TimerEvent -> 186f
                 is IslandEvent.RecordingEvent -> 188f
                 is IslandEvent.BatteryEvent -> 174f
@@ -215,7 +241,7 @@ fun DotIslandCapsule(
         }
         IslandStage.FULL_PANEL -> {
             targetWidth = 374f.coerceAtMost(clampedMaxW).dp
-            targetHeight = 352f.coerceAtMost(clampedMaxH).dp
+            targetHeight = 362f.coerceAtMost(clampedMaxH).dp
             targetRadius = (prefs.cornerRadiusDp + 8f).coerceIn(24f, 36f).dp
         }
     }
@@ -233,14 +259,57 @@ fun DotIslandCapsule(
     val animatedHeight by animateDpAsState(targetValue = targetHeight, animationSpec = dpSpec, label = "height")
     val animatedRadius by animateDpAsState(targetValue = targetRadius, animationSpec = dpSpec, label = "radius")
 
+    val shakeOffsetX = remember { Animatable(0f) }
+    LaunchedEffect(state.feedbackShakeNonce) {
+        if (state.feedbackShakeNonce > 0 && prefs.enableBounceFeedback) {
+            if (prefs.enableHaptics) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            listOf(-14f, 14f, -10f, 8f, -4f, 0f).forEach { target ->
+                shakeOffsetX.animateTo(target, animationSpec = tween(durationMillis = 36))
+            }
+        }
+    }
+
+    val isCapsuleVisible = state.isScreenInteractive && !(prefs.hideOnLockscreen && state.isDeviceLocked)
+    val sleepAlpha by animateFloatAsState(
+        targetValue = if (isCapsuleVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (isCapsuleVisible) 200 else 160,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "sleep_alpha",
+    )
+    val sleepScale by animateFloatAsState(
+        targetValue = if (isCapsuleVisible) 1f else 0.86f,
+        animationSpec = tween(
+            durationMillis = if (isCapsuleVisible) 210 else 160,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "sleep_scale",
+    )
+
+    val dynamicMediaAccent = remember(primaryEvent, prefs.enableAlbumArtTinting, accentColor) {
+        if (primaryEvent is IslandEvent.MediaEvent &&
+            prefs.enableAlbumArtTinting &&
+            primaryEvent.albumAccentArgb != null
+        ) {
+            Color(primaryEvent.albumAccentArgb)
+        } else {
+            accentColor
+        }
+    }
+
+    val glyphPulsingNow = state.isGlyphSyncPulsing && prefs.enableGlyphSync
     val borderAlpha by animateFloatAsState(
-        targetValue = if (state.stage == IslandStage.COMPACT) 0.55f else 0.9f,
+        targetValue = if (glyphPulsingNow) 1f else if (state.stage == IslandStage.COMPACT) 0.55f else 0.9f,
         animationSpec = floatSpec,
         label = "border_alpha",
     )
     val glowTint by animateColorAsState(
         targetValue = when (primaryEvent) {
             is IslandEvent.CallEvent -> if (primaryEvent.callState == CallState.RINGING) NothingEmerald else accentColor
+            is IslandEvent.MediaEvent -> dynamicMediaAccent
             is IslandEvent.BatteryEvent -> NothingEmerald
             is IslandEvent.RecordingEvent -> NothingRed
             else -> accentColor
@@ -249,8 +318,11 @@ fun DotIslandCapsule(
     )
     val borderColor by animateColorAsState(
         targetValue = when {
+            glyphPulsingNow -> NothingWhite.copy(alpha = 0.95f)
             primaryEvent is IslandEvent.CallEvent && primaryEvent.callState == CallState.RINGING -> NothingEmerald
             primaryEvent is IslandEvent.RecordingEvent && primaryEvent.isRecording -> accentColor
+            primaryEvent is IslandEvent.MediaEvent && prefs.enableAlbumArtTinting && primaryEvent.albumAccentArgb != null && state.stage != IslandStage.COMPACT ->
+                dynamicMediaAccent.copy(alpha = 0.65f)
             state.stage != IslandStage.COMPACT -> NothingBorder
             else -> NothingBorder.copy(alpha = borderAlpha)
         },
@@ -322,6 +394,12 @@ fun DotIslandCapsule(
         modifier = modifier
             .testTag("dot_island_capsule")
             .semantics { contentDescription = cdText }
+            .graphicsLayer {
+                alpha = sleepAlpha
+                scaleX = sleepScale
+                scaleY = sleepScale
+                translationX = shakeOffsetX.value
+            }
             .width(animatedWidth)
             .height(animatedHeight)
             .clip(shape)
@@ -353,17 +431,60 @@ fun DotIslandCapsule(
                     },
                 )
             }
-            .pointerInput(state.stage) {
+            .pointerInput(state.stage, prefs.edgeSwipeControl) {
                 val collapseThresholdPx = 20.dp.toPx()
                 val expandThresholdPx = 18.dp.toPx()
+                val edgeStepPx = 18.dp.toPx()
+                val minWidthForEdgesPx = 120.dp.toPx()
                 var dragSumY = 0f
+                var edgeStepAccumulator = 0f
                 var handledVertical = false
+                var activeEdgeSide = 0 // -1 = left edge, 1 = right edge, 0 = center stage gesture
                 detectVerticalDragGestures(
-                    onDragStart = {
+                    onDragStart = { startOffset ->
                         dragSumY = 0f
+                        edgeStepAccumulator = 0f
                         handledVertical = false
+                        activeEdgeSide = if (
+                            prefs.edgeSwipeControl != EdgeSwipeControlMode.OFF &&
+                            size.width >= minWidthForEdgesPx
+                        ) {
+                            when {
+                                startOffset.x < size.width * 0.18f -> -1
+                                startOffset.x > size.width * 0.82f -> 1
+                                else -> 0
+                            }
+                        } else {
+                            0
+                        }
                     },
                     onVerticalDrag = { _, dragAmount ->
+                        if (activeEdgeSide != 0) {
+                            edgeStepAccumulator += dragAmount
+                            while (edgeStepAccumulator <= -edgeStepPx) {
+                                edgeStepAccumulator += edgeStepPx
+                                if (prefs.enableHaptics) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                if (activeEdgeSide == 1 && prefs.edgeSwipeControl == EdgeSwipeControlMode.VOL_LEFT_BRIGHT_RIGHT) {
+                                    callbacks.onEdgeAdjustBrightness(raise = true)
+                                } else {
+                                    callbacks.onEdgeAdjustVolume(raise = true)
+                                }
+                            }
+                            while (edgeStepAccumulator >= edgeStepPx) {
+                                edgeStepAccumulator -= edgeStepPx
+                                if (prefs.enableHaptics) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                if (activeEdgeSide == 1 && prefs.edgeSwipeControl == EdgeSwipeControlMode.VOL_LEFT_BRIGHT_RIGHT) {
+                                    callbacks.onEdgeAdjustBrightness(raise = false)
+                                } else {
+                                    callbacks.onEdgeAdjustVolume(raise = false)
+                                }
+                            }
+                            return@detectVerticalDragGestures
+                        }
                         if (handledVertical) return@detectVerticalDragGestures
                         dragSumY += dragAmount
                         if (dragSumY < -collapseThresholdPx && state.stage != IslandStage.COMPACT) {
@@ -399,7 +520,11 @@ fun DotIslandCapsule(
         shape = shape,
         color = NothingPitchBlack.copy(alpha = surfaceAlpha),
         border = BorderStroke(
-            width = if (prefs.animationProfile == AnimationProfile.ULTRA && state.stage != IslandStage.COMPACT) 1.2.dp else 1.dp,
+            width = when {
+                glyphPulsingNow -> 2.dp
+                prefs.animationProfile == AnimationProfile.ULTRA && state.stage != IslandStage.COMPACT -> 1.2.dp
+                else -> 1.dp
+            },
             color = borderColor,
         ),
         shadowElevation = if (state.stage == IslandStage.COMPACT) 4.dp else 14.dp,
@@ -494,6 +619,19 @@ fun DotIslandCapsule(
                     )
                 }
             }
+
+            AnimatedVisibility(
+                visible = state.adjustmentHud != null,
+                enter = fadeIn(tween(130)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                state.adjustmentHud?.let { hud ->
+                    AdjustmentHudOverlayPill(hud = hud, accentColor = accentColor)
+                }
+            }
         }
     }
 }
@@ -506,6 +644,18 @@ private fun CompactIslandContent(
     showCameraCutoutHole: Boolean,
 ) {
     val event = state.primaryEvent
+    val secondary = state.secondaryEvent
+    if (prefs.enableSplitPill && event != null && secondary != null) {
+        CompactSplitCapsuleContent(
+            primary = event,
+            secondary = secondary,
+            state = state,
+            prefs = prefs,
+            accentColor = accentColor,
+            showCameraCutoutHole = showCameraCutoutHole,
+        )
+        return
+    }
     val animateMicro = prefs.enableMicroInteractions && state.isScreenInteractive
     val showUltraHalo = prefs.animationProfile == AnimationProfile.ULTRA && animateMicro
 
@@ -552,7 +702,7 @@ private fun CompactIslandContent(
                 is IslandEvent.CallEvent -> {
                     DotMatrixLedPulse(
                         color = if (event.callState == CallState.RINGING) NothingEmerald else accentColor,
-                        isPulsing = true,
+                        isPulsing = animateMicro,
                         showHalo = true,
                         modifier = Modifier.size(16.dp),
                     )
@@ -575,7 +725,7 @@ private fun CompactIslandContent(
                 is IslandEvent.RecordingEvent -> {
                     DotMatrixLedPulse(
                         color = NothingRed,
-                        isPulsing = !event.isPaused,
+                        isPulsing = !event.isPaused && animateMicro,
                         showHalo = true,
                         modifier = Modifier.size(15.dp),
                     )
@@ -729,7 +879,7 @@ private fun CompactIslandContent(
                     else -> {
                         DotMatrixLedPulse(
                             color = accentColor,
-                            isPulsing = true,
+                            isPulsing = animateMicro,
                             showHalo = showUltraHalo,
                             modifier = Modifier.size(12.dp),
                         )
@@ -747,7 +897,7 @@ private fun CompactIslandContent(
                             text = "+${state.secondaryEventsCount}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 8.sp,
-                                color = NothingWhite,
+                                color = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
                             ),
                         )
                     }
@@ -786,7 +936,9 @@ private fun AutoExpandedContent(
                             style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .conditionalMarquee(prefs.enableMarqueeText && state.isScreenInteractive),
                         )
                         if (event.isDemo) DemoChip()
                     }
@@ -795,6 +947,7 @@ private fun AutoExpandedContent(
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.conditionalMarquee(prefs.enableMarqueeText && state.isScreenInteractive),
                     )
                 }
                 DotMatrixEqualizer(
@@ -839,7 +992,7 @@ private fun AutoExpandedContent(
                     amplitude = 0.7f,
                     isActive = true,
                     accentColor = NothingEmerald,
-                    enableAnimation = state.isScreenInteractive,
+                    enableAnimation = prefs.enableMicroInteractions && state.isScreenInteractive,
                     modifier = Modifier.size(width = 36.dp, height = 22.dp),
                 )
             }
@@ -871,6 +1024,7 @@ private fun AutoExpandedContent(
             }
 
             is IslandEvent.NotificationEvent -> {
+                val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
                 if (event.appIcon != null) {
                     Image(
                         bitmap = event.appIcon.asImageBitmap(),
@@ -893,16 +1047,28 @@ private fun AutoExpandedContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = event.sender,
+                            text = if (redactLockscreen) event.appName else event.sender,
                             style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (redactLockscreen) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Contenido privado en pantalla de bloqueo",
+                                tint = accentColor,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
                         if (event.isDemo) DemoChip()
                     }
                     Text(
-                        text = event.message.ifBlank { event.appName },
+                        text = if (redactLockscreen) {
+                            "Notificación privada • Desbloquea para leer"
+                        } else {
+                            event.message.ifBlank { event.appName }
+                        },
                         style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -910,7 +1076,7 @@ private fun AutoExpandedContent(
                 }
                 DotMatrixLedPulse(
                     color = accentColor,
-                    isPulsing = state.isScreenInteractive,
+                    isPulsing = prefs.enableMicroInteractions && state.isScreenInteractive,
                     showHalo = true,
                     modifier = Modifier.size(14.dp),
                 )
@@ -947,7 +1113,7 @@ private fun AutoExpandedContent(
             is IslandEvent.RecordingEvent -> {
                 DotMatrixLedPulse(
                     color = NothingRed,
-                    isPulsing = !event.isPaused && state.isScreenInteractive,
+                    isPulsing = !event.isPaused && prefs.enableMicroInteractions && state.isScreenInteractive,
                     showHalo = true,
                     modifier = Modifier.size(22.dp),
                 )
@@ -971,7 +1137,7 @@ private fun AutoExpandedContent(
                     amplitude = event.amplitude,
                     isActive = !event.isPaused,
                     accentColor = NothingRed,
-                    enableAnimation = state.isScreenInteractive,
+                    enableAnimation = prefs.enableMicroInteractions && state.isScreenInteractive,
                     modifier = Modifier.size(width = 56.dp, height = 26.dp),
                 )
             }
@@ -1128,7 +1294,9 @@ private fun InteractiveExpandedContent(
                                 style = MaterialTheme.typography.titleLarge.copy(color = NothingWhite),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .conditionalMarquee(prefs.enableMarqueeText && state.isScreenInteractive),
                             )
                             if (event.isDemo) DemoChip()
                         }
@@ -1137,6 +1305,7 @@ private fun InteractiveExpandedContent(
                             style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.conditionalMarquee(prefs.enableMarqueeText && state.isScreenInteractive),
                         )
                     }
                     DotMatrixEqualizer(
@@ -1245,7 +1414,7 @@ private fun InteractiveExpandedContent(
                         amplitude = 0.85f,
                         isActive = true,
                         accentColor = NothingEmerald,
-                        enableAnimation = state.isScreenInteractive,
+                        enableAnimation = prefs.enableMicroInteractions && state.isScreenInteractive,
                         modifier = Modifier.size(width = 48.dp, height = 26.dp),
                     )
                 }
@@ -1338,11 +1507,18 @@ private fun InteractiveExpandedContent(
             }
 
             is IslandEvent.NotificationEvent -> {
+                val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { callbacks.onOpenEventApp(event) }
+                        .then(
+                            if (redactLockscreen) {
+                                Modifier
+                            } else {
+                                Modifier.clickable { callbacks.onOpenEventApp(event) }
+                            },
+                        )
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1361,13 +1537,13 @@ private fun InteractiveExpandedContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = event.sender,
+                                text = if (redactLockscreen) event.appName else event.sender,
                                 style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
-                            if (prefs.privacyMaskNotifications) {
+                            if (redactLockscreen || prefs.privacyMaskNotifications) {
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
                                     contentDescription = "Modo privacidad",
@@ -1378,13 +1554,17 @@ private fun InteractiveExpandedContent(
                             if (event.isDemo) DemoChip()
                         }
                         Text(
-                            text = if (event.isLocallySuppressed) "${event.appName.uppercase()} • SOLO ISLA" else event.appName.uppercase(),
+                            text = when {
+                                redactLockscreen -> "PANTALLA BLOQUEADA • PRIVADO"
+                                event.isLocallySuppressed -> "${event.appName.uppercase()} • SOLO ISLA"
+                                else -> event.appName.uppercase()
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(color = accentColor),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (!event.isDemo) {
+                    if (!event.isDemo && !redactLockscreen) {
                         IslandRoundControlButton(
                             icon = Icons.Rounded.NotificationsOff,
                             contentDescription = "Silenciar notificaciones de ${event.appName}",
@@ -1394,14 +1574,47 @@ private fun InteractiveExpandedContent(
                     }
                 }
                 Text(
-                    text = event.message.ifBlank { "Nueva notificación recibida" },
+                    text = if (redactLockscreen) {
+                        "Notificación privada. Desbloquea el teléfono para leer el contenido."
+                    } else {
+                        event.message.ifBlank { "Nueva notificación recibida" }
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingWhite.copy(alpha = 0.9f)),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (event.actions.size >= 2) {
-                        event.actions.take(2).forEach { act ->
+                QuickReplySection(
+                    event = event,
+                    prefs = prefs,
+                    accentColor = accentColor,
+                    redactLockscreen = redactLockscreen,
+                    onSendQuickReply = { replyText -> callbacks.onSendQuickReply(event, replyText) },
+                    onInlineFocusChanged = callbacks::onInlineReplyFocusChanged,
+                )
+                if (redactLockscreen) {
+                    IslandPillActionButton(
+                        label = "Contraer",
+                        icon = Icons.Rounded.Lock,
+                        backgroundColor = NothingCharcoal,
+                        contentColor = NothingWhite,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = callbacks::onCollapse,
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (event.actions.size >= 2) {
+                            event.actions.take(2).forEach { act ->
+                                IslandPillActionButton(
+                                    label = act.label,
+                                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    backgroundColor = NothingSurfaceElevated,
+                                    contentColor = NothingWhite,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { callbacks.onTriggerNotificationAction(event.id, act) },
+                                )
+                            }
+                        } else if (event.actions.size == 1) {
+                            val act = event.actions.first()
                             IslandPillActionButton(
                                 label = act.label,
                                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -1410,43 +1623,33 @@ private fun InteractiveExpandedContent(
                                 modifier = Modifier.weight(1f),
                                 onClick = { callbacks.onTriggerNotificationAction(event.id, act) },
                             )
+                            IslandPillActionButton(
+                                label = "Abrir",
+                                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                backgroundColor = accentColor,
+                                contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                modifier = Modifier.weight(0.85f),
+                                onClick = { callbacks.onOpenEventApp(event) },
+                            )
+                        } else {
+                            IslandPillActionButton(
+                                label = "Abrir",
+                                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                backgroundColor = accentColor,
+                                contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                modifier = Modifier.weight(1f),
+                                onClick = { callbacks.onOpenEventApp(event) },
+                            )
                         }
-                    } else if (event.actions.size == 1) {
-                        val act = event.actions.first()
                         IslandPillActionButton(
-                            label = act.label,
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            backgroundColor = NothingSurfaceElevated,
+                            label = "Descartar",
+                            icon = Icons.Rounded.Close,
+                            backgroundColor = NothingCharcoal,
                             contentColor = NothingWhite,
-                            modifier = Modifier.weight(1f),
-                            onClick = { callbacks.onTriggerNotificationAction(event.id, act) },
-                        )
-                        IslandPillActionButton(
-                            label = "Abrir",
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            backgroundColor = accentColor,
-                            contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                            modifier = Modifier.weight(0.85f),
-                            onClick = { callbacks.onOpenEventApp(event) },
-                        )
-                    } else {
-                        IslandPillActionButton(
-                            label = "Abrir",
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            backgroundColor = accentColor,
-                            contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                            modifier = Modifier.weight(1f),
-                            onClick = { callbacks.onOpenEventApp(event) },
+                            modifier = Modifier.weight(0.9f),
+                            onClick = { callbacks.onDismissEvent(event.id) },
                         )
                     }
-                    IslandPillActionButton(
-                        label = "Descartar",
-                        icon = Icons.Rounded.Close,
-                        backgroundColor = NothingCharcoal,
-                        contentColor = NothingWhite,
-                        modifier = Modifier.weight(0.9f),
-                        onClick = { callbacks.onDismissEvent(event.id) },
-                    )
                 }
             }
 
@@ -1539,7 +1742,7 @@ private fun InteractiveExpandedContent(
                         amplitude = event.amplitude,
                         isActive = !event.isPaused,
                         accentColor = NothingRed,
-                        enableAnimation = state.isScreenInteractive,
+                        enableAnimation = prefs.enableMicroInteractions && state.isScreenInteractive,
                         modifier = Modifier.size(width = 96.dp, height = 38.dp),
                     )
                 }
@@ -1688,6 +1891,11 @@ private fun FullPanelContent(
     callbacks: IslandActionCallbacks,
 ) {
     var showHistory by remember { mutableStateOf(false) }
+    val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
+
+    LaunchedEffect(redactLockscreen) {
+        if (redactLockscreen) showHistory = false
+    }
 
     Column(
         modifier = Modifier
@@ -1704,7 +1912,7 @@ private fun FullPanelContent(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DotMatrixLedPulse(
                     color = accentColor,
-                    isPulsing = state.isScreenInteractive,
+                    isPulsing = prefs.enableMicroInteractions && state.isScreenInteractive,
                     showHalo = true,
                     modifier = Modifier.size(14.dp),
                 )
@@ -1736,7 +1944,7 @@ private fun FullPanelContent(
                 if (state.hasDemoEvents) DemoChip()
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (state.recentNotifications.isNotEmpty()) {
+                if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
@@ -1831,10 +2039,11 @@ private fun FullPanelContent(
             border = BorderStroke(1.dp, NothingBorder),
         ) {
             val primary = state.primaryEvent
-            if (showHistory && state.recentNotifications.isNotEmpty()) {
+            if (showHistory && !redactLockscreen && state.recentNotifications.isNotEmpty()) {
                 RecentNotificationsHistoryCard(
                     notifications = state.recentNotifications,
                     accentColor = accentColor,
+                    redactLockscreen = false,
                     callbacks = callbacks,
                     onDone = { showHistory = false },
                 )
@@ -1859,8 +2068,14 @@ private fun FullPanelContent(
             } else {
                 StandbyTelemetryCard(
                     state = state,
+                    prefs = prefs,
                     accentColor = accentColor,
-                    onShowHistory = if (state.recentNotifications.isNotEmpty()) { { showHistory = true } } else null,
+                    onExecuteShortcut = callbacks::onExecuteStandbyShortcut,
+                    onShowHistory = if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
+                        { showHistory = true }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -1993,94 +2208,67 @@ private fun ExpandedHeaderHandleStrip(
 }
 
 @Composable
-private fun StandbyTelemetryCard(
-    state: IslandState,
+private fun AdjustmentHudOverlayPill(
+    hud: AdjustmentHudState,
     accentColor: Color,
-    onShowHistory: (() -> Unit)? = null,
 ) {
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(state.isScreenInteractive) {
-        if (!state.isScreenInteractive) return@LaunchedEffect
-        while (true) {
-            nowMillis = System.currentTimeMillis()
-            delay(15_000L)
-        }
-    }
-    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val dateFormatter = remember { SimpleDateFormat("EEE, d MMM", Locale.forLanguageTag("es-ES")) }
-    val timeText = remember(nowMillis) { timeFormatter.format(Date(nowMillis)) }
-    val dateText = remember(nowMillis) { dateFormatter.format(Date(nowMillis)).uppercase() }
-
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = NothingObsidian.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
+        modifier = Modifier.testTag("island_adjustment_hud"),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = timeText,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontFamily = DotoFontFamily,
-                    color = NothingWhite,
-                    fontSize = 40.sp,
-                ),
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (hud.kind == AdjustmentHudKind.VOLUME) {
+                    Icons.AutoMirrored.Rounded.VolumeUp
+                } else {
+                    Icons.Rounded.BrightnessHigh
+                },
+                contentDescription = hud.label,
+                tint = accentColor,
+                modifier = Modifier.size(14.dp),
             )
             Text(
-                text = dateText,
+                text = hud.label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
-                    color = accentColor,
+                    color = NothingWhite,
+                    fontSize = 9.sp,
                 ),
             )
-            Text(
-                text = if (state.isCharging) "Sistema en espera • Cargando" else "Nothing OS • En espera",
-                style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
-            )
-            if (onShowHistory != null) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Ver ${state.recentNotifications.size} avisos recientes →",
-                    style = MaterialTheme.typography.labelSmall.copy(color = accentColor),
+            Box(
+                modifier = Modifier
+                    .width(48.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(NothingSurfaceElevated),
+            ) {
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onShowHistory)
-                        .padding(vertical = 2.dp),
-                )
-            }
-        }
-        Box(contentAlignment = Alignment.Center) {
-            DotMatrixCircularRing(
-                progress = state.batteryLevel / 100f,
-                accentColor = if (state.isCharging) NothingEmerald else accentColor,
-                modifier = Modifier.size(64.dp),
-            )
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (state.isCharging) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = "Cargando",
-                        tint = NothingEmerald,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-                Text(
-                    text = "${state.batteryLevel}%",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = DotoFontFamily,
-                        color = NothingWhite,
-                    ),
+                        .fillMaxWidth(hud.levelPercent.coerceIn(0, 100) / 100f)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(accentColor),
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.conditionalMarquee(enabled: Boolean): Modifier =
+    if (enabled) this.basicMarquee(iterations = Int.MAX_VALUE) else this
+
 @Composable
 private fun RecentNotificationsHistoryCard(
     notifications: List<IslandEvent.NotificationEvent>,
     accentColor: Color,
+    redactLockscreen: Boolean,
     callbacks: IslandActionCallbacks,
     onDone: () -> Unit,
 ) {
@@ -2103,17 +2291,19 @@ private fun RecentNotificationsHistoryCard(
                     color = accentColor,
                 ),
             )
-            Text(
-                text = "Limpiar todo",
-                style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable {
-                        callbacks.onClearRecentNotifications()
-                        onDone()
-                    }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            if (!redactLockscreen) {
+                Text(
+                    text = "Limpiar todo",
+                    style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            callbacks.onClearRecentNotifications()
+                            onDone()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
         notifications.forEach { item ->
             Row(
@@ -2121,37 +2311,49 @@ private fun RecentNotificationsHistoryCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(NothingSurfaceElevated.copy(alpha = 0.85f))
-                    .clickable { callbacks.onOpenEventApp(item) }
+                    .then(
+                        if (redactLockscreen) {
+                            Modifier
+                        } else {
+                            Modifier.clickable { callbacks.onOpenEventApp(item) }
+                        },
+                    )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Notifications,
+                    imageVector = if (redactLockscreen) Icons.Rounded.Lock else Icons.Rounded.Notifications,
                     contentDescription = null,
                     tint = accentColor,
                     modifier = Modifier.size(16.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${item.sender} • ${item.appName}",
+                        text = if (redactLockscreen) item.appName else "${item.sender} • ${item.appName}",
                         style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = item.message.ifBlank { "Toca para abrir" },
+                        text = if (redactLockscreen) {
+                            "Notificación privada • Desbloquea para leer"
+                        } else {
+                            item.message.ifBlank { "Toca para abrir" }
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = "Abrir",
-                    tint = NothingGrayLight,
-                    modifier = Modifier.size(15.dp),
-                )
+                if (!redactLockscreen) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Abrir",
+                        tint = NothingGrayLight,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
         }
     }
@@ -2364,5 +2566,6 @@ private fun systemExtraIcon(kind: SystemExtraKind): ImageVector = when (kind) {
     SystemExtraKind.USB -> Icons.Rounded.Usb
     SystemExtraKind.RINGER_MODE -> Icons.Rounded.NotificationsOff
     SystemExtraKind.FLASHLIGHT -> Icons.Rounded.FlashlightOn
+    SystemExtraKind.NETWORK_SPEED -> Icons.Rounded.Speed
     else -> Icons.Rounded.Bolt
 }

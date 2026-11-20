@@ -37,6 +37,7 @@ import com.example.ui.theme.DotIslandTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -66,6 +67,13 @@ class IslandHardeningAndGesturesTest {
         app.eventManager.clearDemoEvents()
         app.eventManager.collapseToCompact()
         app.eventManager.setScreenInteractive(false)
+    }
+
+    @After
+    fun tearDown() {
+        app.eventManager.clearDemoEvents()
+        app.eventManager.collapseToCompact()
+        app.eventManager.setScreenInteractive(true)
     }
 
     @Test

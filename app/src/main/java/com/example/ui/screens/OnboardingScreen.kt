@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Button
@@ -177,6 +178,36 @@ fun OnboardingScreen(
                                 text = "Para flotar sobre tus aplicaciones y detectar música o avisos automáticamente, concede estos accesos en Android.",
                                 style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
                             )
+
+                            NothingCard(
+                                containerColor = NothingSurfaceElevated,
+                                borderColor = accent.copy(alpha = 0.6f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = accent)
+                                    Text(
+                                        text = "¿Bloqueo de permisos restringidos?",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = NothingWhite,
+                                    )
+                                }
+                                Text(
+                                    text = "Si instalas por APK y Android bloquea Accesibilidad o Notificaciones:\n1. En el cajón de apps, mantén pulsado Dot Island.\n2. Pulsa Info (ⓘ) → tres puntos (⋮) arriba a la derecha.\n3. Selecciona «Permitir ajustes restringidos».",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingGrayLight,
+                                )
+                                OutlinedButton(
+                                    onClick = { context.startActivity(PermissionsChecker.appDetailsSettingsIntent(context)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                                ) {
+                                    Text("Abrir Info de la app (ⓘ)", color = NothingWhite)
+                                }
+                            }
 
                             OnboardingPermissionTile(
                                 title = "Sobre barra de estado (Recomendado)",

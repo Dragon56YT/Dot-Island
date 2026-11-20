@@ -4,10 +4,12 @@ import android.app.Application
 import android.content.Intent
 import android.os.Build
 import com.example.core.engine.IslandEventManager
+import com.example.core.system.GlyphSyncController
 import com.example.core.system.InstalledAppsRepository
 import com.example.core.system.InternalAudioRecorder
 import com.example.core.system.InternalTimerEngine
 import com.example.core.system.MediaSessionMonitor
+import com.example.core.system.NetworkSpeedMonitor
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.SystemBroadcastMonitor
 import com.example.core.system.SystemHardwareController
@@ -18,6 +20,9 @@ import com.example.overlay.DotIslandOverlayService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -42,6 +47,17 @@ class DotIslandApplication : Application() {
         private set
     lateinit var systemHardwareController: SystemHardwareController
         private set
+    lateinit var networkSpeedMonitor: NetworkSpeedMonitor
+        private set
+    lateinit var glyphSyncController: GlyphSyncController
+        private set
+
+    private val _inlineReplyFocused = MutableStateFlow(false)
+    val inlineReplyFocused: StateFlow<Boolean> = _inlineReplyFocused.asStateFlow()
+
+    fun setInlineReplyFocused(focused: Boolean) {
+        _inlineReplyFocused.value = focused
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -53,10 +69,26 @@ class DotIslandApplication : Application() {
         audioRecorder = InternalAudioRecorder(this, eventManager)
         installedAppsRepository = InstalledAppsRepository(this)
         systemHardwareController = SystemHardwareController(this, eventManager)
+        networkSpeedMonitor = NetworkSpeedMonitor(this, eventManager)
+        glyphSyncController = GlyphSyncController(this)
+
+        eventManager.onGlyphAlertHook = { category ->
+            val currentPrefs = eventManager.preferences.value
+            val currentState = eventManager.state.value
+            if (currentPrefs.enableGlyphSync && currentPrefs.islandEnabled) {
+                glyphSyncController.syncOnEvent(
+                    category = category,
+                    hapticsEnabled = currentPrefs.enableHaptics,
+                    visualState = currentState,
+                    onVisualPulse = { eventManager.triggerGlyphVisualPulse() },
+                )
+            }
+        }
 
         systemBroadcastMonitor.start()
         mediaSessionMonitor.start()
         systemHardwareController.start()
+        networkSpeedMonitor.start()
 
         appScope.launch {
             preferencesRepository.preferencesFlow

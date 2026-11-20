@@ -4,15 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -31,8 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,22 +41,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.system.InstalledAppInfo
+import com.example.data.prefs.AppNotificationRule
+import com.example.data.prefs.IslandPreferences
 import com.example.ui.components.NothingOptionChips
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
+import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
+import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 
 private enum class AppFilterTab(val label: String) {
     ALL("Todas"),
+    ISLAND_ONLY("Solo Isla"),
     ACTIVE("Activas"),
     MUTED("Silenciadas"),
 }
@@ -68,9 +73,9 @@ private enum class AppFilterTab(val label: String) {
 fun AppsScreen(
     apps: List<InstalledAppInfo>,
     isLoading: Boolean,
-    blockedPackages: Set<String>,
-    onToggleApp: (String, Boolean) -> Unit,
-    onClearBlockedApps: () -> Unit,
+    prefs: IslandPreferences,
+    onSetAppRule: (String, AppNotificationRule) -> Unit,
+    onClearCustomRules: () -> Unit,
     onBack: () -> Unit,
     contentPadding: PaddingValues,
 ) {
@@ -80,16 +85,23 @@ fun AppsScreen(
     var query by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
 
-    val filtered = remember(apps, query, filterTab, blockedPackages) {
+    val customRuleCount = remember(prefs.appNotificationRules, prefs.blockedNotificationPackages) {
+        val explicitNonDefault = prefs.appNotificationRules.count { it.value != AppNotificationRule.FOLLOW_GLOBAL }
+        val legacyBlockedOnly = prefs.blockedNotificationPackages.count { it !in prefs.appNotificationRules }
+        explicitNonDefault + legacyBlockedOnly
+    }
+
+    val filtered = remember(apps, query, filterTab, prefs.appNotificationRules, prefs.blockedNotificationPackages) {
         apps.filter { app ->
             val matchesQuery = query.isBlank() ||
                 app.appName.contains(query, ignoreCase = true) ||
                 app.packageName.contains(query, ignoreCase = true)
-            val isMuted = app.packageName in blockedPackages
+            val rule = prefs.notificationRuleFor(app.packageName)
             val matchesTab = when (filterTab) {
                 AppFilterTab.ALL -> true
-                AppFilterTab.ACTIVE -> !isMuted
-                AppFilterTab.MUTED -> isMuted
+                AppFilterTab.ISLAND_ONLY -> rule == AppNotificationRule.ISLAND_ONLY
+                AppFilterTab.ACTIVE -> rule != AppNotificationRule.BLOCKED
+                AppFilterTab.MUTED -> rule == AppNotificationRule.BLOCKED
             }
             matchesQuery && matchesTab
         }
@@ -122,14 +134,14 @@ fun AppsScreen(
                 }
                 Column {
                     Text(
-                        text = "APLICACIONES",
+                        text = "REGLAS POR APP",
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
                         ),
                     )
                     Text(
-                        text = "${filtered.size} de ${apps.size} aplicaciones mostradas",
+                        text = "${filtered.size} de ${apps.size} aplicaciones • Solo Isla o Silencio por app",
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -173,9 +185,9 @@ fun AppsScreen(
                     onSelect = { filterTab = it },
                     modifier = Modifier.weight(1f),
                 )
-                if (blockedPackages.isNotEmpty()) {
-                    TextButton(onClick = onClearBlockedApps) {
-                        Text("Restaurar (${blockedPackages.size})", color = accent, maxLines = 1)
+                if (customRuleCount > 0) {
+                    TextButton(onClick = onClearCustomRules) {
+                        Text("Reset ($customRuleCount)", color = accent, maxLines = 1)
                     }
                 }
             }
@@ -191,67 +203,119 @@ fun AppsScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
                     items(filtered, key = { it.packageName }) { app ->
-                        val enabled = app.packageName !in blockedPackages
+                        val rule = prefs.notificationRuleFor(app.packageName)
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = NothingCharcoal,
-                            border = BorderStroke(1.dp, NothingBorder),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = when (rule) {
+                                    AppNotificationRule.ISLAND_ONLY -> accent.copy(alpha = 0.6f)
+                                    AppNotificationRule.BLOCKED -> NothingRed.copy(alpha = 0.45f)
+                                    AppNotificationRule.SYSTEM_AND_ISLAND -> NothingEmerald.copy(alpha = 0.45f)
+                                    else -> NothingBorder
+                                },
+                            ),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (app.icon != null) {
-                                    Image(
-                                        bitmap = app.icon.asImageBitmap(),
-                                        contentDescription = app.appName,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(10.dp)),
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(NothingSurfaceElevated),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(Icons.Rounded.Apps, contentDescription = null, tint = NothingGrayLight)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    if (app.icon != null) {
+                                        Image(
+                                            bitmap = app.icon.asImageBitmap(),
+                                            contentDescription = app.appName,
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp)),
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(NothingSurfaceElevated),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Rounded.Apps, contentDescription = null, tint = NothingGrayLight)
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = app.appName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = NothingWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = rule.description,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NothingGrayLight,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = app.appName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = NothingWhite,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = app.packageName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = NothingGray,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    AppNotificationRule.entries.forEach { option ->
+                                        val selected = rule == option
+                                        val pillColor = when {
+                                            !selected -> NothingSurfaceElevated
+                                            option == AppNotificationRule.BLOCKED -> NothingRed
+                                            option == AppNotificationRule.SYSTEM_AND_ISLAND -> NothingEmerald
+                                            else -> accent
+                                        }
+                                        val textColor = when {
+                                            !selected -> NothingGrayLight
+                                            option == AppNotificationRule.SYSTEM_AND_ISLAND -> NothingObsidian
+                                            pillColor == NothingWhite -> NothingObsidian
+                                            else -> NothingWhite
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable { onSetAppRule(app.packageName, option) }
+                                                .testTag("app_rule_${app.packageName}_${option.name.lowercase()}"),
+                                            shape = RoundedCornerShape(50),
+                                            color = pillColor,
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (selected) pillColor else NothingBorder,
+                                            ),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = option.shortLabel,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = textColor,
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                                Switch(
-                                    checked = enabled,
-                                    onCheckedChange = { onToggleApp(app.packageName, it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = NothingWhite,
-                                        checkedTrackColor = accent,
-                                        uncheckedThumbColor = NothingGrayLight,
-                                        uncheckedTrackColor = NothingSurfaceElevated,
-                                    ),
-                                )
                             }
                         }
                     }

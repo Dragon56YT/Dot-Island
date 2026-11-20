@@ -3,6 +3,7 @@ package com.example.core.system
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -35,6 +36,7 @@ class MediaSessionMonitor(
     private var isStarted = false
     private var cachedArtKey: String? = null
     private var cachedScaledArt: Bitmap? = null
+    private var cachedArtAccentArgb: Int? = null
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -50,6 +52,7 @@ class MediaSessionMonitor(
             activeController = null
             cachedArtKey = null
             cachedScaledArt = null
+            cachedArtAccentArgb = null
             progressTickerJob?.cancel()
             eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
         }
@@ -96,6 +99,7 @@ class MediaSessionMonitor(
         activeController = null
         cachedArtKey = null
         cachedScaledArt = null
+        cachedArtAccentArgb = null
         progressTickerJob?.cancel()
         isStarted = false
         eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
@@ -115,6 +119,7 @@ class MediaSessionMonitor(
             activeController = null
             cachedArtKey = null
             cachedScaledArt = null
+            cachedArtAccentArgb = null
             progressTickerJob?.cancel()
             eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
             return
@@ -160,12 +165,14 @@ class MediaSessionMonitor(
             rawArt == null || rawArt.isRecycled -> {
                 cachedArtKey = null
                 cachedScaledArt = null
+                cachedArtAccentArgb = null
                 null
             }
             artKey == cachedArtKey && cachedScaledArt?.isRecycled == false -> cachedScaledArt
             else -> scaleArt(rawArt).also {
                 cachedArtKey = artKey
                 cachedScaledArt = it
+                cachedArtAccentArgb = extractDominantAccentArgb(it)
             }
         }
 
@@ -183,6 +190,7 @@ class MediaSessionMonitor(
                 durationMs = durationMs,
                 packageName = controller.packageName,
                 albumArt = scaledArt,
+                albumAccentArgb = cachedArtAccentArgb,
                 contentIntent = controller.sessionActivity,
                 isPersistent = true,
                 isDemo = false,
@@ -230,6 +238,40 @@ class MediaSessionMonitor(
         val target = 128
         return if (src.width <= target && src.height <= target) src
         else Bitmap.createScaledBitmap(src, target, target, true)
+    }
+
+    private fun extractDominantAccentArgb(bitmap: Bitmap): Int? {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        val stepX = (bitmap.width / 8).coerceAtLeast(1)
+        val stepY = (bitmap.height / 8).coerceAtLeast(1)
+        var bestScore = -1f
+        var bestHsv: FloatArray? = null
+        val hsv = FloatArray(3)
+        var x = 0
+        while (x < bitmap.width) {
+            var y = 0
+            while (y < bitmap.height) {
+                val px = bitmap.getPixel(x, y)
+                if (AndroidColor.alpha(px) >= 160) {
+                    AndroidColor.colorToHSV(px, hsv)
+                    val sat = hsv[1]
+                    val valLuma = hsv[2]
+                    if (valLuma > 0.2f && sat > 0.18f) {
+                        val score = sat * 1.4f + valLuma * 0.6f
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestHsv = hsv.clone()
+                        }
+                    }
+                }
+                y += stepY
+            }
+            x += stepX
+        }
+        val chosen = bestHsv ?: return null
+        chosen[1] = chosen[1].coerceIn(0.45f, 0.92f)
+        chosen[2] = chosen[2].coerceIn(0.62f, 0.96f)
+        return AndroidColor.HSVToColor(255, chosen)
     }
 
     fun togglePlayPause() {

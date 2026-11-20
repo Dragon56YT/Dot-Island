@@ -83,7 +83,7 @@ jobs:
         run: |
           gradle :app:assembleDebug --no-daemon --stacktrace
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/DotIsland-v0.1-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/DotIsland-v0.2-debug.apk
 
       - name: Build Signed Release APK (if secrets configured)
         env:
@@ -95,7 +95,7 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="$PWD/my-upload-key.jks"
             gradle :app:assembleRelease --no-daemon --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk dist/DotIsland-v0.1-release.apk
+            cp app/build/outputs/apk/release/app-release.apk dist/DotIsland-v0.2-release.apk
             rm -f my-upload-key.jks
           else
             echo "No release keystore secrets configured; skipping release APK."
@@ -115,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG_NAME="latest-apk"
-          RELEASE_TITLE="Dot Island v0.1 (APK)"
+          RELEASE_TITLE="Dot Island v0.2 (APK)"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             RELEASE_TITLE="Dot Island ${TAG_NAME}"

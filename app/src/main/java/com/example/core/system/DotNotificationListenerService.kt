@@ -1,12 +1,16 @@
 package com.example.core.system
 
+import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.RemoteInput
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
@@ -14,9 +18,11 @@ import android.service.notification.StatusBarNotification
 import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import com.example.DotIslandApplication
+import com.example.data.prefs.AppNotificationRule
 import com.example.data.prefs.NotificationSuppressionMode
 import com.example.domain.model.CallState
 import com.example.domain.model.IslandEvent
+import com.example.domain.model.NotificationReplyAction
 import com.example.domain.model.SystemExtraKind
 import com.example.domain.model.TurnDirection
 import java.util.concurrent.ConcurrentHashMap
@@ -114,7 +120,8 @@ class DotNotificationListenerService : NotificationListenerService() {
 
         val prefs = eventManager.preferences.value
         if (!prefs.islandEnabled) return
-        if (pkg in prefs.blockedNotificationPackages) {
+        val appRule = prefs.notificationRuleFor(pkg)
+        if (appRule == AppNotificationRule.BLOCKED) {
             clearAllEventsForKey(sbn.key)
             return
         }
@@ -327,17 +334,52 @@ class DotNotificationListenerService : NotificationListenerService() {
         val nowMs = SystemClock.elapsedRealtime()
         val prevFingerprint = recentFingerprints[sbn.key]
         val onlyAlertOnce = (notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0
-        val alreadyExistsInIsland = eventManager.state.value.activeEvents.any { it.id == "notif_${sbn.key}" }
+        val existingNotif = eventManager.state.value.activeEvents
+            .firstOrNull { it.id == "notif_${sbn.key}" } as? IslandEvent.NotificationEvent
+        val alreadyExistsInIsland = existingNotif != null
         val isIdenticalRapidRepeat = prevFingerprint != null &&
             prevFingerprint.contentHash == fingerprint &&
             (nowMs - prevFingerprint.postedAtElapsedMs) < DUPLICATE_WINDOW_MS
 
         if (onlyAlertOnce && alreadyExistsInIsland && prevFingerprint?.contentHash == fingerprint) {
+            if (existingNotif?.isLocallySuppressed == true && computeShouldSuppressSystem(
+                    autoExpand = autoExpand,
+                    sbn = sbn,
+                    notification = notification,
+                    ranking = if (hasRanking) ranking else null,
+                    mode = prefs.notificationSuppressionMode,
+                    appRule = appRule,
+                )
+            ) {
+                suppressedKeys[sbn.key] = nowMs
+                cancelSystemNotificationSafely(sbn.key)
+            }
             return
         }
         recentFingerprints[sbn.key] = PostedFingerprint(fingerprint, nowMs)
 
-        // 6. Standard / Messaging App Notification
+        // 6. Standard / Messaging App Notification + RemoteInput Quick Reply Extraction
+        val replyAction = notification.actions
+            ?.firstOrNull { action ->
+                action.actionIntent != null && !action.remoteInputs.isNullOrEmpty()
+            }
+            ?.let { action ->
+                val inputs = action.remoteInputs.orEmpty().toList()
+                val primaryInput = inputs.firstOrNull { it.allowFreeFormInput } ?: inputs.firstOrNull()
+                if (primaryInput != null) {
+                    NotificationReplyAction(
+                        label = action.title?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: "Responder",
+                        actionIntent = action.actionIntent,
+                        resultKey = primaryInput.resultKey,
+                        remoteInputs = inputs,
+                        choices = primaryInput.choices?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }.orEmpty(),
+                        allowFreeFormInput = primaryInput.allowFreeFormInput,
+                    )
+                } else {
+                    null
+                }
+            }
+
         val quickActions = notification.actions
             ?.filter { action ->
                 action.actionIntent != null &&
@@ -365,6 +407,7 @@ class DotNotificationListenerService : NotificationListenerService() {
             notification = notification,
             ranking = if (hasRanking) ranking else null,
             mode = prefs.notificationSuppressionMode,
+            appRule = appRule,
         )
 
         if (shouldSuppressSystemHeadsUp) {
@@ -382,6 +425,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                 isMessaging = isMessaging,
                 appIcon = appIcon,
                 actions = quickActions,
+                replyAction = replyAction,
                 sbnKey = sbn.key,
                 isLocallySuppressed = shouldSuppressSystemHeadsUp,
                 contentIntent = notification.contentIntent,
@@ -401,9 +445,11 @@ class DotNotificationListenerService : NotificationListenerService() {
         notification: Notification,
         ranking: Ranking?,
         mode: NotificationSuppressionMode,
+        appRule: AppNotificationRule = AppNotificationRule.FOLLOW_GLOBAL,
     ): Boolean {
         if (!autoExpand) return false
-        if (mode == NotificationSuppressionMode.OFF) return false
+        if (appRule == AppNotificationRule.SYSTEM_AND_ISLAND) return false
+        if (appRule == AppNotificationRule.FOLLOW_GLOBAL && mode == NotificationSuppressionMode.OFF) return false
         if (!sbn.isClearable) return false
         if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return false
         if ((notification.flags and Notification.FLAG_NO_CLEAR) != 0) return false
@@ -415,6 +461,7 @@ class DotNotificationListenerService : NotificationListenerService() {
             !(keyguardManager?.isKeyguardLocked ?: false)
         if (!isAwakeAndUnlocked) return false
 
+        if (appRule == AppNotificationRule.ISLAND_ONLY) return true
         if (mode == NotificationSuppressionMode.ALL_STANDARD) return true
 
         // HEADS_UP_ONLY: intercept notifications likely to trigger a floating banner
@@ -538,6 +585,37 @@ class DotNotificationListenerService : NotificationListenerService() {
 
         fun dismissSystemNotification(sbnKey: String?) {
             instance?.cancelSystemNotificationSafely(sbnKey)
+        }
+
+        fun sendRemoteInputReply(
+            context: Context,
+            replyAction: NotificationReplyAction,
+            replyText: String,
+        ): Boolean {
+            if (replyText.isBlank()) return false
+            return runCatching {
+                val resultsBundle = Bundle().apply {
+                    putCharSequence(replyAction.resultKey, replyText)
+                }
+                val replyIntent = Intent()
+                val inputs = replyAction.remoteInputs.toTypedArray()
+                if (inputs.isNotEmpty()) {
+                    RemoteInput.addResultsToIntent(inputs, replyIntent, resultsBundle)
+                } else {
+                    val synthetic = RemoteInput.Builder(replyAction.resultKey).build()
+                    RemoteInput.addResultsToIntent(arrayOf(synthetic), replyIntent, resultsBundle)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val options = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                        )
+                    replyAction.actionIntent.send(context, 0, replyIntent, null, null, null, options.toBundle())
+                } else {
+                    replyAction.actionIntent.send(context, 0, replyIntent)
+                }
+                true
+            }.getOrDefault(false)
         }
 
         private const val SUPPRESSION_GRACE_MS = 10_000L

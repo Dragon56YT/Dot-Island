@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +73,11 @@ fun AppearanceScreen(
     onAccentChange: (String) -> Unit,
     onShowCameraCutoutChange: (Boolean) -> Unit,
     onExpandBelowCameraChange: (Boolean) -> Unit,
+    onEnableSplitPillChange: (Boolean) -> Unit,
+    onEnableAlbumArtTintingChange: (Boolean) -> Unit,
+    onEnableMarqueeTextChange: (Boolean) -> Unit,
+    onEnableBounceFeedbackChange: (Boolean) -> Unit,
+    onOpenCalibrator: () -> Unit,
     onApplyPreset: (String) -> Unit,
     onReset: () -> Unit,
     contentPadding: PaddingValues,
@@ -116,6 +123,43 @@ fun AppearanceScreen(
                     callbacks = callbacks,
                     onSelectStage = onSelectStage,
                 )
+            }
+
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenCalibrator),
+                    shape = RoundedCornerShape(22.dp),
+                    color = NothingSurfaceElevated,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = accent)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Abrir Calibrador Visual guiado", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(
+                                text = "Arrastra la cápsula sobre la retícula de la cámara del Phone (3a)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = NothingGrayLight)
+                    }
+                }
             }
 
             item { NothingSectionHeader(title = "Preajustes rápidos", trailing = "1 TOQUE") }
@@ -267,6 +311,37 @@ fun AppearanceScreen(
                             }
                         }
                     }
+                }
+            }
+
+            item { NothingSectionHeader(title = "Pulido visual UI/UX", trailing = "v0.2") }
+
+            item {
+                NothingCard {
+                    NothingSwitchRow(
+                        title = "Gota líquida dividida (Split Pill)",
+                        subtitle = "Con 2+ eventos activos, divide la cápsula compacta mostrando el principal a la izquierda y el secundario a la derecha",
+                        checked = prefs.enableSplitPill,
+                        onCheckedChange = onEnableSplitPillChange,
+                    )
+                    NothingSwitchRow(
+                        title = "Color adaptativo por carátula",
+                        subtitle = "Tiñe sutilmente el brillo y el borde de la cápsula con el color dominante del álbum en reproducción",
+                        checked = prefs.enableAlbumArtTinting,
+                        onCheckedChange = onEnableAlbumArtTintingChange,
+                    )
+                    NothingSwitchRow(
+                        title = "Texto deslizante (Marquee)",
+                        subtitle = "Desplaza suavemente títulos largos de canciones o artistas sin cortarlos",
+                        checked = prefs.enableMarqueeText,
+                        onCheckedChange = onEnableMarqueeTextChange,
+                    )
+                    NothingSwitchRow(
+                        title = "Rebote / shake de feedback",
+                        subtitle = "Efecto elástico de aviso cuando una acción está bloqueada en pantalla de bloqueo",
+                        checked = prefs.enableBounceFeedback,
+                        onCheckedChange = onEnableBounceFeedbackChange,
+                    )
                 }
             }
 

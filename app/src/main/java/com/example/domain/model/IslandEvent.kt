@@ -1,6 +1,7 @@
 package com.example.domain.model
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.graphics.Bitmap
 
 enum class IslandEventCategory(
@@ -70,11 +71,40 @@ enum class SystemExtraKind {
     REMINDER,
     RINGER_MODE,
     FLASHLIGHT,
+    NETWORK_SPEED,
 }
+
+enum class AdjustmentHudKind {
+    VOLUME,
+    BRIGHTNESS,
+}
+
+data class AdjustmentHudState(
+    val kind: AdjustmentHudKind,
+    val levelPercent: Int,
+    val label: String,
+    val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+data class NetworkSpeedSnapshot(
+    val rxBytesPerSec: Long = 0L,
+    val txBytesPerSec: Long = 0L,
+    val isConnected: Boolean = false,
+    val networkTypeLabel: String = "Sin red",
+)
 
 data class NotificationActionItem(
     val label: String,
     val actionIntent: PendingIntent,
+)
+
+data class NotificationReplyAction(
+    val label: String,
+    val actionIntent: PendingIntent,
+    val resultKey: String,
+    val remoteInputs: List<RemoteInput> = emptyList(),
+    val choices: List<String> = emptyList(),
+    val allowFreeFormInput: Boolean = true,
 )
 
 sealed interface IslandEvent {
@@ -129,6 +159,7 @@ sealed interface IslandEvent {
         val durationMs: Long,
         val packageName: String,
         val albumArt: Bitmap? = null,
+        val albumAccentArgb: Int? = null,
         override val contentIntent: PendingIntent? = null,
         override val timestampMs: Long = System.currentTimeMillis(),
         override val isPersistent: Boolean = true,
@@ -146,6 +177,8 @@ sealed interface IslandEvent {
         val isMessaging: Boolean = false,
         val appIcon: Bitmap? = null,
         val actions: List<NotificationActionItem> = emptyList(),
+        val replyAction: NotificationReplyAction? = null,
+        val replySentPreview: String? = null,
         val sbnKey: String? = null,
         val isLocallySuppressed: Boolean = false,
         override val contentIntent: PendingIntent? = null,
@@ -245,9 +278,20 @@ data class IslandState(
     val isCharging: Boolean = false,
     val isTorchOn: Boolean = false,
     val isScreenInteractive: Boolean = true,
+    val isDeviceLocked: Boolean = false,
+    val networkSpeed: NetworkSpeedSnapshot = NetworkSpeedSnapshot(),
+    val adjustmentHud: AdjustmentHudState? = null,
+    val isGlyphSyncPulsing: Boolean = false,
+    val feedbackShakeNonce: Int = 0,
 ) {
     val primaryEvent: IslandEvent?
         get() = activeEvents.firstOrNull { it.id == selectedEventId } ?: activeEvents.firstOrNull()
+
+    val secondaryEvent: IslandEvent?
+        get() {
+            val primaryId = primaryEvent?.id ?: return null
+            return activeEvents.firstOrNull { it.id != primaryId }
+        }
 
     val secondaryEventsCount: Int
         get() = (activeEvents.size - 1).coerceAtLeast(0)

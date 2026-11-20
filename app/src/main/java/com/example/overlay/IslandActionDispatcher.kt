@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.os.Build
 import com.example.DotIslandApplication
 import com.example.core.system.DotNotificationListenerService
+import com.example.data.prefs.StandbyShortcutCatalog
+import com.example.domain.model.AdjustmentHudKind
 import com.example.domain.model.IslandEvent
 import com.example.ui.island.IslandActionCallbacks
 
@@ -153,6 +155,67 @@ class IslandActionDispatcher(
     override fun onOpenAppSettings() {
         app.eventManager.openDotIslandApp()
         app.eventManager.collapseToCompact()
+    }
+
+    override fun onSendQuickReply(event: IslandEvent.NotificationEvent, text: String): Boolean {
+        val sent = app.eventManager.sendQuickReply(event, text) {
+            val replyAction = event.replyAction ?: return@sendQuickReply false
+            DotNotificationListenerService.sendRemoteInputReply(app, replyAction, text)
+        }
+        app.setInlineReplyFocused(false)
+        return sent
+    }
+
+    override fun onInlineReplyFocusChanged(focused: Boolean) {
+        app.setInlineReplyFocused(focused)
+    }
+
+    override fun onEdgeAdjustVolume(raise: Boolean) {
+        val pct = app.systemHardwareController.adjustMediaVolume(if (raise) 1 else -1)
+        app.eventManager.showAdjustmentHud(
+            kind = AdjustmentHudKind.VOLUME,
+            levelPercent = pct,
+            label = "VOL $pct%",
+        )
+    }
+
+    override fun onEdgeAdjustBrightness(raise: Boolean) {
+        val pct = app.systemHardwareController.adjustScreenBrightness(if (raise) 1 else -1)
+        if (pct != null) {
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.BRIGHTNESS,
+                levelPercent = pct,
+                label = "BRILLO $pct%",
+            )
+        } else {
+            app.eventManager.triggerFeedbackShake()
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.BRIGHTNESS,
+                levelPercent = app.systemHardwareController.currentBrightnessPercent(),
+                label = "ACTIVA PERMISO BRILLO",
+            )
+        }
+    }
+
+    override fun onExecuteStandbyShortcut(shortcutId: String) {
+        app.systemHardwareController.executeStandbyShortcut(
+            shortcutId = shortcutId,
+            onStartQuickTimer = {
+                app.timerEngine.startCountdown(300L, "Timer 5m")
+            },
+            onToggleRecording = { onToggleRecording() },
+            onOpenSettings = { onOpenAppSettings() },
+        )
+        if (shortcutId != StandbyShortcutCatalog.TOOL_TIMER &&
+            shortcutId != StandbyShortcutCatalog.TOOL_RECORDER &&
+            shortcutId != StandbyShortcutCatalog.TOOL_FLASHLIGHT
+        ) {
+            app.eventManager.collapseToCompact()
+        }
+    }
+
+    override fun onFeedbackBlockedAction() {
+        app.eventManager.triggerFeedbackShake()
     }
 
     private fun sendPendingIntentSafely(intent: PendingIntent): Boolean {

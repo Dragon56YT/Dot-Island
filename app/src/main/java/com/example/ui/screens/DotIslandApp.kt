@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.data.prefs.AppNotificationRule
 import com.example.ui.island.DotMatrixGridBackdrop
 import com.example.ui.theme.DotIslandTheme
 import com.example.ui.theme.IslandAccentPreset
@@ -70,9 +72,10 @@ import com.example.ui.viewmodel.DotIslandViewModel
 object NavRoutes {
     const val HOME = "home"
     const val APPEARANCE = "appearance"
+    const val CALIBRATOR = "calibrator"
     const val BEHAVIOR = "behavior"
     const val APPS = "apps"
-    const val ANIMATIONS = "animations"
+    const val LAB = "lab"
     const val PERMISSIONS = "permissions"
 }
 
@@ -88,7 +91,7 @@ private val TopTabs = listOf(
     NavTabItem(NavRoutes.HOME, R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "tab_home"),
     NavTabItem(NavRoutes.APPEARANCE, R.string.nav_appearance, Icons.Rounded.Palette, Icons.Outlined.Palette, "tab_appearance"),
     NavTabItem(NavRoutes.BEHAVIOR, R.string.nav_behavior, Icons.Rounded.Tune, Icons.Outlined.Tune, "tab_behavior"),
-    NavTabItem(NavRoutes.ANIMATIONS, R.string.nav_motion, Icons.Rounded.AutoAwesomeMotion, Icons.Outlined.AutoAwesomeMotion, "tab_animations"),
+    NavTabItem(NavRoutes.LAB, R.string.nav_motion, Icons.Rounded.AutoAwesomeMotion, Icons.Outlined.AutoAwesomeMotion, "tab_animations"),
     NavTabItem(NavRoutes.PERMISSIONS, R.string.nav_system, Icons.Rounded.Security, Icons.Outlined.Security, "tab_permissions"),
 )
 
@@ -122,6 +125,21 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route ?: NavRoutes.HOME
 
+        val customRulesCount = remember(prefs.appNotificationRules, prefs.blockedNotificationPackages) {
+            (prefs.appNotificationRules.filterValues { it != AppNotificationRule.FOLLOW_GLOBAL }.keys +
+                prefs.blockedNotificationPackages).distinct().size
+        }
+
+        val navigateTopTab: (String) -> Unit = { route ->
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -132,18 +150,10 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
             Scaffold(
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 bottomBar = {
-                    if (currentRoute != NavRoutes.APPS) {
+                    if (currentRoute !in setOf(NavRoutes.APPS, NavRoutes.CALIBRATOR)) {
                         NothingBottomNavigationBar(
                             currentRoute = currentRoute,
-                            onSelectRoute = { route ->
-                                navController.navigate(route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onSelectRoute = navigateTopTab,
                         )
                     }
                 },
@@ -159,26 +169,12 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             prefs = prefs,
                             islandState = islandState,
                             permissions = permissions,
-                            timerSnapshot = timerSnapshot,
-                            recorderSnapshot = recorderSnapshot,
                             callbacks = viewModel.actionDispatcher,
                             onToggleMaster = viewModel::setIslandEnabled,
                             onSelectStage = viewModel::setPreviewStage,
-                            onNavigatePermissions = { navController.navigate(NavRoutes.PERMISSIONS) },
-                            onStartTimer = viewModel::startCountdown,
-                            onStartStopwatch = viewModel::startStopwatch,
-                            onToggleTimerPause = viewModel::toggleTimerPause,
-                            onAddTimerMinute = viewModel::addTimerMinute,
-                            onStopTimer = viewModel::stopTimer,
-                            onStartRecording = viewModel::startRecording,
-                            onToggleRecordingPause = viewModel::toggleRecordingPause,
-                            onStopRecording = viewModel::stopRecording,
-                            onTogglePlayback = viewModel::toggleRecordingPlayback,
-                            onDeleteRecording = viewModel::deleteRecording,
-                            onTriggerDemo = viewModel::triggerDemo,
-                            onTriggerComboDemo = viewModel::triggerMusicPlusNotifDemo,
-                            onClearDemos = viewModel::clearDemoEvents,
-                            onRefreshPermissions = viewModel::refreshPermissions,
+                            onNavigatePermissions = { navigateTopTab(NavRoutes.PERMISSIONS) },
+                            onNavigateCalibrator = { navController.navigate(NavRoutes.CALIBRATOR) },
+                            onNavigateLab = { navigateTopTab(NavRoutes.LAB) },
                             contentPadding = innerPadding,
                         )
                     }
@@ -198,8 +194,28 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onAccentChange = viewModel::updateAccentColor,
                             onShowCameraCutoutChange = viewModel::setShowCameraCutout,
                             onExpandBelowCameraChange = viewModel::setExpandBelowCamera,
+                            onEnableSplitPillChange = viewModel::setEnableSplitPill,
+                            onEnableAlbumArtTintingChange = viewModel::setEnableAlbumArtTinting,
+                            onEnableMarqueeTextChange = viewModel::setEnableMarqueeText,
+                            onEnableBounceFeedbackChange = viewModel::setEnableBounceFeedback,
+                            onOpenCalibrator = { navController.navigate(NavRoutes.CALIBRATOR) },
                             onApplyPreset = viewModel::applyAppearancePreset,
                             onReset = viewModel::resetAppearance,
+                            contentPadding = innerPadding,
+                        )
+                    }
+
+                    composable(NavRoutes.CALIBRATOR) {
+                        CalibratorScreen(
+                            prefs = prefs,
+                            onWidthChange = viewModel::updateCompactWidth,
+                            onHeightChange = viewModel::updateCompactHeight,
+                            onVerticalOffsetChange = viewModel::updateVerticalOffset,
+                            onHorizontalOffsetChange = viewModel::updateHorizontalOffset,
+                            onCornerRadiusChange = viewModel::updateCornerRadius,
+                            onShowCameraCutoutChange = viewModel::setShowCameraCutout,
+                            onExpandBelowCameraChange = viewModel::setExpandBelowCamera,
+                            onBack = { navController.popBackStack() },
                             contentPadding = innerPadding,
                         )
                     }
@@ -207,19 +223,31 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                     composable(NavRoutes.BEHAVIOR) {
                         BehaviorScreen(
                             prefs = prefs,
-                            blockedCount = prefs.blockedNotificationPackages.size,
+                            permissions = permissions,
+                            isGlyphHardwareAvailable = viewModel.isGlyphHardwareAvailable,
+                            customRulesCount = customRulesCount,
                             onAutoExpandChange = viewModel::setAutoExpand,
                             onNotificationDurationChange = viewModel::setNotificationDuration,
                             onAutoCollapseChange = viewModel::setAutoCollapse,
                             onTapActionChange = viewModel::setTapAction,
                             onLongPressActionChange = viewModel::setLongPressAction,
                             onMultiEventModeChange = viewModel::setMultiEventMode,
+                            onQueueBehaviorModeChange = viewModel::setQueueBehaviorMode,
                             onNotificationSuppressionModeChange = viewModel::setNotificationSuppressionMode,
                             onOverlayRenderModeChange = viewModel::setOverlayRenderMode,
                             onHideLandscapeChange = viewModel::setHideLandscape,
                             onHideWhenIdleChange = viewModel::setHideWhenIdle,
                             onPrivacyMaskChange = viewModel::setPrivacyMaskNotifications,
+                            onPrivacyMaskLockscreenChange = viewModel::setPrivacyMaskOnLockscreen,
+                            onHideOnLockscreenChange = viewModel::setHideOnLockscreen,
                             onSystemModeAlertsChange = viewModel::setShowSystemModeAlerts,
+                            onEnableQuickRepliesChange = viewModel::setEnableQuickReplies,
+                            onUpdateQuickReplyPresets = viewModel::updateQuickReplyPresets,
+                            onEdgeSwipeControlChange = viewModel::setEdgeSwipeControl,
+                            onToggleStandbyShortcut = viewModel::toggleStandbyShortcut,
+                            onEnableGlyphSyncChange = viewModel::setEnableGlyphSync,
+                            onTestGlyphPulse = viewModel::testGlyphSyncPulse,
+                            onEnableNetworkSpeedMonitorChange = viewModel::setEnableNetworkSpeedMonitor,
                             onMovePriorityUp = viewModel::movePriorityUp,
                             onMovePriorityDown = viewModel::movePriorityDown,
                             onOpenAppsFilter = {
@@ -234,23 +262,43 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                         AppsScreen(
                             apps = installedApps,
                             isLoading = appsLoading,
-                            blockedPackages = prefs.blockedNotificationPackages,
-                            onToggleApp = viewModel::toggleAppNotification,
-                            onClearBlockedApps = viewModel::clearBlockedApps,
+                            prefs = prefs,
+                            onSetAppRule = viewModel::setAppNotificationRule,
+                            onClearCustomRules = viewModel::clearBlockedApps,
                             onBack = { navController.popBackStack() },
                             contentPadding = innerPadding,
                         )
                     }
 
-                    composable(NavRoutes.ANIMATIONS) {
-                        AnimationsScreen(
+                    composable(NavRoutes.LAB) {
+                        LabToolsScreen(
                             prefs = prefs,
+                            islandState = islandState,
+                            permissions = permissions,
+                            timerSnapshot = timerSnapshot,
+                            recorderSnapshot = recorderSnapshot,
+                            onStartTimer = viewModel::startCountdown,
+                            onStartStopwatch = viewModel::startStopwatch,
+                            onToggleTimerPause = viewModel::toggleTimerPause,
+                            onAddTimerMinute = viewModel::addTimerMinute,
+                            onStopTimer = viewModel::stopTimer,
+                            onStartRecording = viewModel::startRecording,
+                            onToggleRecordingPause = viewModel::toggleRecordingPause,
+                            onStopRecording = viewModel::stopRecording,
+                            onTogglePlayback = viewModel::toggleRecordingPlayback,
+                            onDeleteRecording = viewModel::deleteRecording,
+                            onTriggerDemo = viewModel::triggerDemo,
+                            onTriggerComboDemo = viewModel::triggerMusicPlusNotifDemo,
+                            onTestGlyphPulse = viewModel::testGlyphSyncPulse,
+                            onClearDemos = viewModel::clearDemoEvents,
+                            onRefreshPermissions = viewModel::refreshPermissions,
                             onProfileChange = viewModel::updateAnimationProfile,
                             onSpeedChange = viewModel::updateAnimationSpeed,
                             onIntensityChange = viewModel::updateAnimationIntensity,
                             onDotMatrixChange = viewModel::setDotMatrixEffects,
                             onMicroInteractionsChange = viewModel::setMicroInteractions,
                             onHapticsChange = viewModel::setHapticsEnabled,
+                            onBounceFeedbackChange = viewModel::setEnableBounceFeedback,
                             contentPadding = innerPadding,
                         )
                     }

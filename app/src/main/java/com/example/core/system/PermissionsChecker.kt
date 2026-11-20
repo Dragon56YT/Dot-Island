@@ -19,6 +19,7 @@ data class PermissionStatusSnapshot(
     val postNotificationsGranted: Boolean,
     val bluetoothConnectGranted: Boolean,
     val recordAudioGranted: Boolean,
+    val writeSettingsGranted: Boolean = false,
 ) {
     val anyOverlayReady: Boolean
         get() = accessibilityGranted || overlayGranted
@@ -59,6 +60,8 @@ object PermissionsChecker {
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
 
+        val writeSettings = runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
+
         return PermissionStatusSnapshot(
             overlayGranted = overlay,
             accessibilityGranted = accessibility,
@@ -66,6 +69,7 @@ object PermissionsChecker {
             postNotificationsGranted = postNotif,
             bluetoothConnectGranted = btConnect,
             recordAudioGranted = audio,
+            writeSettingsGranted = writeSettings,
         )
     }
 
@@ -93,6 +97,12 @@ object PermissionsChecker {
     fun overlaySettingsIntent(context: Context): Intent =
         Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun writeSettingsIntent(context: Context): Intent =
+        Intent(
+            Settings.ACTION_MANAGE_WRITE_SETTINGS,
             Uri.parse("package:${context.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 

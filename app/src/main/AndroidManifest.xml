@@ -20,6 +20,12 @@
     <!-- Haptic Microinteractions -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Live Network Speed Monitor & Optional Brightness Edge Swipe -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- Least-privilege app queries for per-app notification filtering -->
     <queries>
         <intent>

@@ -11,12 +11,16 @@ import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.RecorderSnapshot
 import com.example.data.prefs.AnimationProfile
+import com.example.data.prefs.AppNotificationRule
+import com.example.data.prefs.EdgeSwipeControlMode
 import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
 import com.example.data.prefs.MultiEventMode
 import com.example.data.prefs.NotificationSuppressionMode
 import com.example.data.prefs.OverlayRenderMode
+import com.example.data.prefs.QueueBehaviorMode
+import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
@@ -57,6 +61,9 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _appsLoading = MutableStateFlow(false)
     val appsLoading: StateFlow<Boolean> = _appsLoading.asStateFlow()
+
+    val isGlyphHardwareAvailable: Boolean =
+        app.glyphSyncController.isNothingGlyphRuntimeSupported()
 
     init {
         refreshApps()
@@ -118,6 +125,10 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateAccentColor(id: String) = updatePrefs { it.copy(accentColorId = id) }
     fun setShowCameraCutout(show: Boolean) = updatePrefs { it.copy(showCameraCutoutHole = show) }
     fun setExpandBelowCamera(expand: Boolean) = updatePrefs { it.copy(expandBelowCamera = expand) }
+    fun setEnableSplitPill(enabled: Boolean) = updatePrefs { it.copy(enableSplitPill = enabled) }
+    fun setEnableAlbumArtTinting(enabled: Boolean) = updatePrefs { it.copy(enableAlbumArtTinting = enabled) }
+    fun setEnableMarqueeText(enabled: Boolean) = updatePrefs { it.copy(enableMarqueeText = enabled) }
+    fun setEnableBounceFeedback(enabled: Boolean) = updatePrefs { it.copy(enableBounceFeedback = enabled) }
     fun applyAppearancePreset(presetId: String) = updatePrefs { prefs ->
         when (presetId) {
             "stealth" -> prefs.copy(
@@ -181,25 +192,70 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setMicroInteractions(enabled: Boolean) = updatePrefs { it.copy(enableMicroInteractions = enabled) }
     fun setHapticsEnabled(enabled: Boolean) = updatePrefs { it.copy(enableHaptics = enabled) }
 
-    // --- Behavior Updates ---
+    // --- Behavior & v0.2 Feature Updates ---
     fun setAutoExpand(enabled: Boolean) = updatePrefs { it.copy(autoExpandOnEvent = enabled) }
     fun setNotificationDuration(sec: Int) = updatePrefs { it.copy(notificationDurationSec = sec) }
     fun setAutoCollapse(sec: Int) = updatePrefs { it.copy(autoCollapseSec = sec) }
     fun setTapAction(action: IslandTapAction) = updatePrefs { it.copy(tapAction = action) }
     fun setLongPressAction(action: IslandLongPressAction) = updatePrefs { it.copy(longPressAction = action) }
     fun setMultiEventMode(mode: MultiEventMode) = updatePrefs { it.copy(multiEventMode = mode) }
+    fun setQueueBehaviorMode(mode: QueueBehaviorMode) = updatePrefs { prefs ->
+        val syncedMulti = if (mode == QueueBehaviorMode.CUSTOM_FALLBACK) {
+            MultiEventMode.PRIORITY_STACK
+        } else if (prefs.multiEventMode == MultiEventMode.PRIORITY_STACK) {
+            MultiEventMode.SHOW_COUNT_BADGE
+        } else {
+            prefs.multiEventMode
+        }
+        prefs.copy(queueBehaviorMode = mode, multiEventMode = syncedMulti)
+    }
     fun setNotificationSuppressionMode(mode: NotificationSuppressionMode) =
         updatePrefs { it.copy(notificationSuppressionMode = mode) }
     fun setHideLandscape(hide: Boolean) = updatePrefs { it.copy(hideInLandscapeFullscreen = hide) }
     fun setHideWhenIdle(hide: Boolean) = updatePrefs { it.copy(hideWhenIdle = hide) }
     fun setPrivacyMaskNotifications(mask: Boolean) = updatePrefs { it.copy(privacyMaskNotifications = mask) }
+    fun setPrivacyMaskOnLockscreen(mask: Boolean) = updatePrefs { it.copy(privacyMaskOnLockscreen = mask) }
+    fun setHideOnLockscreen(hide: Boolean) = updatePrefs { it.copy(hideOnLockscreen = hide) }
     fun setShowSystemModeAlerts(show: Boolean) = updatePrefs { it.copy(showSystemModeAlerts = show) }
     fun setOverlayRenderMode(mode: OverlayRenderMode) = updatePrefs { it.copy(overlayRenderMode = mode) }
+    fun setEnableQuickReplies(enabled: Boolean) = updatePrefs { it.copy(enableQuickReplies = enabled) }
+    fun updateQuickReplyPresets(presets: List<String>) = updatePrefs {
+        val cleaned = presets.map { s -> s.trim() }.filter { s -> s.isNotBlank() }.distinct().take(3)
+        it.copy(quickReplyPresets = if (cleaned.isEmpty()) StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES else cleaned)
+    }
+    fun setEdgeSwipeControl(mode: EdgeSwipeControlMode) = updatePrefs { it.copy(edgeSwipeControl = mode) }
+    fun toggleStandbyShortcut(shortcutId: String) = updatePrefs { prefs ->
+        val current = prefs.standbyShortcuts.toMutableList()
+        if (shortcutId in current) {
+            if (current.size > 1) {
+                current.remove(shortcutId)
+            }
+        } else {
+            if (current.size >= 4) {
+                current.removeAt(0)
+            }
+            current.add(shortcutId)
+        }
+        prefs.copy(standbyShortcuts = current)
+    }
+    fun setEnableGlyphSync(enabled: Boolean) = updatePrefs { it.copy(enableGlyphSync = enabled) }
+    fun testGlyphSyncPulse() {
+        val currentPrefs = preferences.value
+        app.glyphSyncController.syncOnEvent(
+            category = IslandEventCategory.NOTIFICATION,
+            hapticsEnabled = currentPrefs.enableHaptics,
+            visualState = islandState.value,
+            onVisualPulse = { eventManager.triggerGlyphVisualPulse() },
+        )
+    }
+    fun setEnableNetworkSpeedMonitor(enabled: Boolean) = updatePrefs { it.copy(enableNetworkSpeedMonitor = enabled) }
 
     fun movePriorityUp(category: IslandEventCategory) = updatePrefs { prefs ->
+        if (category == IslandEventCategory.CALL) return@updatePrefs prefs
         val list = prefs.priorityOrder.toMutableList()
         val idx = list.indexOf(category)
-        if (idx > 0) {
+        val minIndex = if (list.firstOrNull() == IslandEventCategory.CALL) 1 else 0
+        if (idx > minIndex) {
             list.removeAt(idx)
             list.add(idx - 1, category)
         }
@@ -207,6 +263,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun movePriorityDown(category: IslandEventCategory) = updatePrefs { prefs ->
+        if (category == IslandEventCategory.CALL) return@updatePrefs prefs
         val list = prefs.priorityOrder.toMutableList()
         val idx = list.indexOf(category)
         if (idx in 0 until list.lastIndex) {
@@ -222,8 +279,19 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setAppNotificationRule(packageName: String, rule: AppNotificationRule) {
+        viewModelScope.launch {
+            prefsRepo.setAppNotificationRule(packageName, rule)
+        }
+    }
+
     fun clearBlockedApps() {
-        updatePrefs { it.copy(blockedNotificationPackages = emptySet()) }
+        updatePrefs {
+            it.copy(
+                blockedNotificationPackages = emptySet(),
+                appNotificationRules = emptyMap(),
+            )
+        }
     }
 
     // --- Tools & Demo Mode ---
