@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
 class MediaSessionMonitor(
     private val context: Context,
     private val eventManager: IslandEventManager,
+    private val outputInfoProvider: (() -> Pair<String?, Int?>)? = null,
+    private val onPlaybackActiveChanged: ((Boolean) -> Unit)? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mediaSessionManager =
@@ -54,6 +56,7 @@ class MediaSessionMonitor(
             cachedScaledArt = null
             cachedArtAccentArgb = null
             progressTickerJob?.cancel()
+            onPlaybackActiveChanged?.invoke(false)
             eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
         }
     }
@@ -101,6 +104,7 @@ class MediaSessionMonitor(
         cachedScaledArt = null
         cachedArtAccentArgb = null
         progressTickerJob?.cancel()
+        onPlaybackActiveChanged?.invoke(false)
         isStarted = false
         eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
     }
@@ -121,6 +125,7 @@ class MediaSessionMonitor(
             cachedScaledArt = null
             cachedArtAccentArgb = null
             progressTickerJob?.cancel()
+            onPlaybackActiveChanged?.invoke(false)
             eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
             return
         }
@@ -144,6 +149,7 @@ class MediaSessionMonitor(
             stateCode == PlaybackState.STATE_ERROR
         ) {
             progressTickerJob?.cancel()
+            onPlaybackActiveChanged?.invoke(false)
             eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
             return
         }
@@ -177,7 +183,13 @@ class MediaSessionMonitor(
         }
 
         val isPlaying = stateCode == PlaybackState.STATE_PLAYING || stateCode == PlaybackState.STATE_BUFFERING
+        onPlaybackActiveChanged?.invoke(isPlaying)
         val positionMs = computeEstimatedPosition(playback, durationMs)
+        val (outputName, outputBat) = if (eventManager.preferences.value.showBluetoothAudioBattery) {
+            outputInfoProvider?.invoke() ?: (null to null)
+        } else {
+            null to null
+        }
 
         eventManager.upsertEvent(
             IslandEvent.MediaEvent(
@@ -191,6 +203,8 @@ class MediaSessionMonitor(
                 packageName = controller.packageName,
                 albumArt = scaledArt,
                 albumAccentArgb = cachedArtAccentArgb,
+                outputDeviceName = outputName,
+                outputBatteryPercent = outputBat,
                 contentIntent = controller.sessionActivity,
                 isPersistent = true,
                 isDemo = false,
@@ -208,12 +222,24 @@ class MediaSessionMonitor(
                     val pb = ctrl.playbackState ?: break
                     if (pb.state != PlaybackState.STATE_PLAYING) break
                     val currentPos = computeEstimatedPosition(pb, durationMs)
+                    val (liveOutName, liveOutBat) = if (eventManager.preferences.value.showBluetoothAudioBattery) {
+                        outputInfoProvider?.invoke() ?: (null to null)
+                    } else {
+                        null to null
+                    }
                     val existing = eventManager.state.value.activeEvents
                         .firstOrNull { it.id == REAL_MEDIA_EVENT_ID } as? IslandEvent.MediaEvent
                         ?: break
-                    if (kotlin.math.abs(currentPos - existing.positionMs) >= 500L) {
+                    if (kotlin.math.abs(currentPos - existing.positionMs) >= 500L ||
+                        liveOutName != existing.outputDeviceName ||
+                        liveOutBat != existing.outputBatteryPercent
+                    ) {
                         eventManager.upsertEvent(
-                            existing.copy(positionMs = currentPos),
+                            existing.copy(
+                                positionMs = currentPos,
+                                outputDeviceName = liveOutName,
+                                outputBatteryPercent = liveOutBat,
+                            ),
                             autoExpandIfAllowed = false,
                         )
                     }

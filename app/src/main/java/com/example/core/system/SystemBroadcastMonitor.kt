@@ -25,6 +25,7 @@ import com.example.domain.model.SystemExtraKind
 class SystemBroadcastMonitor(
     private val context: Context,
     private val eventManager: IslandEventManager,
+    private val onBluetoothBatteryChanged: ((deviceName: String, batteryPercent: Int?) -> Unit)? = null,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -124,6 +125,8 @@ class SystemBroadcastMonitor(
         val initialLocked = keyguardManager?.isKeyguardLocked ?: false
         eventManager.setScreenAndLockState(screenInteractive = initialInteractive, deviceLocked = initialLocked)
 
+        syncInitialAudioProfile()
+
         if (!displayListenerRegistered) {
             runCatching {
                 displayManager?.registerDisplayListener(displayListener, mainHandler)
@@ -142,6 +145,19 @@ class SystemBroadcastMonitor(
         runCatching { context.unregisterReceiver(receiver) }
         connectedBtAddresses.clear()
         registered = false
+    }
+
+    private fun syncInitialAudioProfile() {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val ringer = runCatching { am?.ringerMode }.getOrNull() ?: AudioManager.RINGER_MODE_NORMAL
+        lastRingerMode = ringer
+        val dndActive = runCatching {
+            val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+            filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+                filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        }.getOrDefault(false)
+        eventManager.updateAudioProfileState(ringer, dndActive)
     }
 
     private fun handleBatteryChanged(intent: Intent) {
@@ -222,14 +238,15 @@ class SystemBroadcastMonitor(
         val devType = runCatching { device.type }.getOrDefault(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
         if (devType == BluetoothDevice.DEVICE_TYPE_LE) return
 
+        val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Dispositivo Bluetooth"
         if (connected) {
             connectedBtAddresses.add(address)
         } else {
             val wasTracked = connectedBtAddresses.remove(address)
+            onBluetoothBatteryChanged?.invoke(name, null)
             if (!wasTracked) return
         }
 
-        val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Dispositivo Bluetooth"
         val kind = classifyBluetoothDevice(device)
         eventManager.upsertEvent(
             IslandEvent.BluetoothEvent(
@@ -253,6 +270,7 @@ class SystemBroadcastMonitor(
         if (battery !in 0..100) return
         val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
         connectedBtAddresses.add(address)
+        onBluetoothBatteryChanged?.invoke(name, battery)
         eventManager.upsertEvent(
             IslandEvent.BluetoothEvent(
                 id = "real_bt_$address",
@@ -290,9 +308,11 @@ class SystemBroadcastMonitor(
     }
 
     private fun handleRingerModeChanged(intent: Intent) {
-        if (!eventManager.preferences.value.showSystemModeAlerts) return
         val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
         if (mode == -1) return
+        eventManager.updateAudioProfileState(ringerMode = mode, isDndActive = eventManager.state.value.isDndActive)
+
+        if (!eventManager.preferences.value.showSystemModeAlerts) return
         val previous = lastRingerMode
         lastRingerMode = mode
         if (previous == null || previous == mode) return
@@ -316,11 +336,16 @@ class SystemBroadcastMonitor(
     }
 
     private fun handleDndChanged() {
-        if (!eventManager.preferences.value.showSystemModeAlerts) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val filter = nm.currentInterruptionFilter
         val active = filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
             filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        eventManager.updateAudioProfileState(
+            ringerMode = eventManager.state.value.audioRingerMode,
+            isDndActive = active,
+        )
+
+        if (!eventManager.preferences.value.showSystemModeAlerts) return
         if (active) {
             eventManager.upsertEvent(
                 IslandEvent.SystemExtraEvent(

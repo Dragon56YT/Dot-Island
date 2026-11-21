@@ -1,5 +1,7 @@
 package com.example.overlay
 
+import android.view.Gravity
+import com.example.data.prefs.LandscapeBehavior
 import kotlin.math.roundToInt
 
 data class OverlayPositionResult(
@@ -7,6 +9,7 @@ data class OverlayPositionResult(
     val yPx: Int,
     val maxAvailableWidthDp: Float,
     val maxAvailableHeightDp: Float,
+    val gravity: Int = Gravity.TOP or Gravity.CENTER_HORIZONTAL,
 )
 
 object OverlayPositionCalculator {
@@ -29,6 +32,10 @@ object OverlayPositionCalculator {
         anchorBelowStatusBar: Boolean = false,
         isExpanded: Boolean = false,
         expandBelowCamera: Boolean = true,
+        landscapeBehavior: LandscapeBehavior = LandscapeBehavior.HIDE,
+        cutoutLeftWidth: Int = 0,
+        cutoutRightWidth: Int = 0,
+        cutoutSideCenterY: Int? = null,
     ): OverlayPositionResult {
         val safeDensity = density.coerceAtLeast(1f)
         val safeWidthPx = displayWidthPx.coerceAtLeast((320f * safeDensity).roundToInt())
@@ -38,6 +45,41 @@ object OverlayPositionCalculator {
         val manualOffsetYPx = (verticalOffsetDp * safeDensity).roundToInt()
         val manualOffsetXPx = (horizontalOffsetDp * safeDensity).roundToInt()
         val minTopMarginPx = (4f * safeDensity).roundToInt()
+
+        // Landscape side-cutout docking mode
+        if (isLandscape && landscapeBehavior == LandscapeBehavior.MOVE_SIDE_CUTOUT) {
+            val sideInset = maxOf(cutoutLeftWidth, cutoutRightWidth)
+            val dockPaddingPx = (8f * safeDensity).roundToInt()
+            @Suppress("RtlHardcoded")
+            val dockGravity = when {
+                cutoutRightWidth > 0 -> Gravity.TOP or Gravity.RIGHT
+                else -> Gravity.TOP or Gravity.LEFT
+            }
+            val sideBaseY = if (!isExpanded && cutoutSideCenterY != null && cutoutSideCenterY > 0) {
+                (cutoutSideCenterY - pillHeightPx / 2).coerceAtLeast(minTopMarginPx)
+            } else if (statusBarTopInset > 0) {
+                statusBarTopInset + minTopMarginPx
+            } else {
+                (10f * safeDensity).roundToInt()
+            }
+            val maxDockY = (safeHeightPx / 3).coerceAtLeast(sideBaseY)
+            val finalDockY = (sideBaseY + manualOffsetYPx).coerceIn(minTopMarginPx, maxDockY)
+            val baseDockX = if (sideInset > 0) sideInset + dockPaddingPx else (12f * safeDensity).roundToInt()
+            val maxDockX = (safeWidthPx / 4).coerceAtLeast(baseDockX)
+            val finalDockX = (baseDockX + manualOffsetXPx).coerceIn(dockPaddingPx, maxDockX)
+
+            val usableHeightPx = (safeHeightPx - finalDockY - navigationBarBottomInset - (12f * safeDensity).roundToInt())
+                .coerceAtLeast((140f * safeDensity).roundToInt())
+            val maxWidthDp = ((safeWidthPx - sideInset) / safeDensity - 24f).coerceIn(220f, 380f)
+            val maxHeightDp = (usableHeightPx / safeDensity).coerceIn(140f, 340f)
+            return OverlayPositionResult(
+                xPx = finalDockX,
+                yPx = finalDockY,
+                maxAvailableWidthDp = maxWidthDp,
+                maxAvailableHeightDp = maxHeightDp,
+                gravity = dockGravity,
+            )
+        }
 
         val statusBarClearancePx = (
             statusBarTopInset.takeIf { it > 0 }
@@ -54,11 +96,7 @@ object OverlayPositionCalculator {
                 val centeredInInset = safeInsetTop / 2 - pillHeightPx / 2
                 if (centeredInInset >= minTopMarginPx) centeredInInset else (safeInsetTop + minTopMarginPx)
             }
-            statusBarTopInset > 0 -> {
-                // On devices without a top cutout (tablets, bezel phones, or landscape),
-                // place the capsule cleanly below the status bar to avoid covering system icons.
-                statusBarTopInset + minTopMarginPx
-            }
+            statusBarTopInset > 0 -> statusBarTopInset + minTopMarginPx
             else -> (8f * safeDensity).roundToInt()
         }
 
@@ -89,8 +127,6 @@ object OverlayPositionCalculator {
         val maxTopYPx = (safeHeightPx / 3).coerceAtLeast(minTopYPx.coerceAtLeast(minTopMarginPx))
         val finalYPx = (baseTopPx + manualOffsetYPx).coerceIn(minTopYPx, maxTopYPx)
 
-        // Align horizontally with the front camera cutout center in portrait when slightly off-center,
-        // while keeping within safe screen boundaries.
         val cutoutCenterOffsetPx = if (!isLandscape && cutoutTopRectHeight > 0 && cutoutTopRectCenterX != null) {
             cutoutTopRectCenterX - (safeWidthPx / 2)
         } else {
@@ -110,6 +146,7 @@ object OverlayPositionCalculator {
             yPx = finalYPx,
             maxAvailableWidthDp = maxWidthDp,
             maxAvailableHeightDp = maxHeightDp,
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL,
         )
     }
 }

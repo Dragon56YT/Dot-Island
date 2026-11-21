@@ -8,20 +8,25 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Bluetooth Device Detection -->
+    <!-- Bluetooth Device & Audio Battery Detection -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Explicit User-Triggered Audio Recorder -->
+    <!-- Explicit User-Triggered Audio Recorder & Real Spectrum Visualizer -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Haptic Microinteractions -->
+    <!-- Haptic Microinteractions & Do Not Disturb Policy Access (Pomodoro Auto-DND) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
-    <!-- Live Network Speed Monitor & Optional Brightness Edge Swipe -->
+    <!-- Nothing Phone (3a) Glyph Interface SDK -->
+    <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
+
+    <!-- Live Network Speed Monitor, GitHub Release Check & Brightness Edge Swipe -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -56,6 +61,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Translucent Voice Quick Reply Activity -->
+        <activity
+            android:name=".overlay.VoiceReplyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Real Floating Dynamic Island Overlay Service -->
         <service

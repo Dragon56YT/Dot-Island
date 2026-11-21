@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,8 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import com.example.core.system.InstalledAppInfo
 import com.example.data.prefs.AppNotificationRule
 import com.example.data.prefs.IslandPreferences
+import com.example.data.prefs.StandbyShortcutCatalog
+import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingOptionChips
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.LocalIslandAccent
@@ -69,12 +75,15 @@ private enum class AppFilterTab(val label: String) {
     MUTED("Silenciadas"),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppsScreen(
     apps: List<InstalledAppInfo>,
     isLoading: Boolean,
     prefs: IslandPreferences,
     onSetAppRule: (String, AppNotificationRule) -> Unit,
+    onAddKeywordFilter: (String) -> Unit = {},
+    onRemoveKeywordFilter: (String) -> Unit = {},
     onClearCustomRules: () -> Unit,
     onBack: () -> Unit,
     contentPadding: PaddingValues,
@@ -83,6 +92,7 @@ fun AppsScreen(
 
     val accent = LocalIslandAccent.current
     var query by remember { mutableStateOf("") }
+    var keywordDraft by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
 
     val customRuleCount = remember(prefs.appNotificationRules, prefs.blockedNotificationPackages) {
@@ -196,17 +206,134 @@ fun AppsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = accent)
                 }
-            } else if (filtered.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No se encontraron aplicaciones", color = NothingGrayLight)
-                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    items(filtered, key = { it.packageName }) { app ->
+                    item(key = "keyword_filter_card") {
+                        NothingCard(borderColor = accent.copy(alpha = 0.35f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.FilterAlt, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Filtro por palabras clave", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    Text(
+                                        text = "Silencia en la isla avisos que contengan estas frases (ej. escribiendo, copia de seguridad)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NothingGrayLight,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = keywordDraft,
+                                    onValueChange = { keywordDraft = it },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("keyword_filter_input"),
+                                    singleLine = true,
+                                    placeholder = { Text("Ej: escribiendo...", color = NothingGray) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = accent,
+                                        unfocusedBorderColor = NothingBorder,
+                                        focusedContainerColor = NothingSurfaceElevated,
+                                        unfocusedContainerColor = NothingSurfaceElevated,
+                                        focusedTextColor = NothingWhite,
+                                        unfocusedTextColor = NothingWhite,
+                                    ),
+                                )
+                                Surface(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            if (keywordDraft.isNotBlank()) {
+                                                onAddKeywordFilter(keywordDraft)
+                                                keywordDraft = ""
+                                            }
+                                        }
+                                        .testTag("keyword_filter_add_button"),
+                                    shape = RoundedCornerShape(50),
+                                    color = accent,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = "Añadir palabra",
+                                            tint = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                                        )
+                                    }
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                prefs.notificationKeywordFilters.forEach { kw ->
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { onRemoveKeywordFilter(kw) }
+                                            .testTag("keyword_filter_chip_$kw"),
+                                        shape = RoundedCornerShape(50),
+                                        color = accent.copy(alpha = 0.2f),
+                                        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(kw, style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                                            Icon(Icons.Rounded.Close, contentDescription = "Eliminar", tint = accent, modifier = Modifier.size(12.dp))
+                                        }
+                                    }
+                                }
+                                StandbyShortcutCatalog.KEYWORD_FILTER_PRESETS
+                                    .filterNot { preset -> prefs.notificationKeywordFilters.any { it.equals(preset, ignoreCase = true) } }
+                                    .forEach { preset ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable { onAddKeywordFilter(preset) },
+                                            shape = RoundedCornerShape(50),
+                                            color = NothingSurfaceElevated,
+                                            border = BorderStroke(1.dp, NothingBorder),
+                                        ) {
+                                            Text(
+                                                text = "+ $preset",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = NothingGrayLight,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                    }
+                            }
+                        }
+                    }
+
+                    if (filtered.isEmpty()) {
+                        item(key = "apps_empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("No se encontraron aplicaciones", color = NothingGrayLight)
+                            }
+                        }
+                    } else {
+                        items(filtered, key = { it.packageName }) { app ->
                         val rule = prefs.notificationRuleFor(app.packageName)
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -319,6 +446,7 @@ fun AppsScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

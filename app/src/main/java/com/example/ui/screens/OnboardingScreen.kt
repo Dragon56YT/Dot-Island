@@ -137,7 +137,7 @@ fun OnboardingScreen(
                                 color = NothingCharcoal,
                             ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.img_onboarding_hero_1794900467360),
+                                    painter = painterResource(id = R.drawable.img_onboarding_hero),
                                     contentDescription = stringResource(R.string.cd_onboarding_hero),
                                     modifier = Modifier
                                         .fillMaxWidth()

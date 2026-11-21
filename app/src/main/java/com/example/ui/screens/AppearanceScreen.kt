@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,24 +25,34 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.prefs.CapsuleDensity
 import com.example.data.prefs.IslandPreferences
+import com.example.data.prefs.NothingThemePreset
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import com.example.ui.components.LiveIslandPhoneBezelPreview
 import com.example.ui.components.NothingCard
+import com.example.ui.components.NothingOptionChips
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSliderRow
 import com.example.ui.components.NothingSwitchRow
@@ -49,21 +61,21 @@ import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.IslandAccentPreset
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
-import com.example.ui.theme.NothingMatrixCyan
-import com.example.ui.theme.NothingEmerald
+import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
-import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppearanceScreen(
     prefs: IslandPreferences,
     islandState: IslandState,
     callbacks: IslandActionCallbacks,
     onSelectStage: (IslandStage) -> Unit,
+    onCapsuleDensityChange: (CapsuleDensity) -> Unit,
     onWidthChange: (Float) -> Unit,
     onHeightChange: (Float) -> Unit,
     onVerticalOffsetChange: (Float) -> Unit,
@@ -74,15 +86,18 @@ fun AppearanceScreen(
     onShowCameraCutoutChange: (Boolean) -> Unit,
     onExpandBelowCameraChange: (Boolean) -> Unit,
     onEnableSplitPillChange: (Boolean) -> Unit,
+    onEnableLiquidMetaballChange: (Boolean) -> Unit,
+    onEnableRealAudioVisualizerChange: (Boolean) -> Unit,
     onEnableAlbumArtTintingChange: (Boolean) -> Unit,
     onEnableMarqueeTextChange: (Boolean) -> Unit,
     onEnableBounceFeedbackChange: (Boolean) -> Unit,
     onOpenCalibrator: () -> Unit,
-    onApplyPreset: (String) -> Unit,
+    onApplyThemePreset: (NothingThemePreset) -> Unit,
     onReset: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val accent = LocalIslandAccent.current
+    var previewExpanded by remember { mutableStateOf(true) }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -101,28 +116,70 @@ fun AppearanceScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
-                Column {
-                    Text(
-                        text = "APARIENCIA",
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontFamily = DotoFontFamily,
-                            color = NothingWhite,
-                        ),
-                    )
-                    Text(
-                        text = "Calibra geometría, despeje de cámara al expandir y acabado vítreo",
-                        style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "APARIENCIA",
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontFamily = DotoFontFamily,
+                                color = NothingWhite,
+                            ),
+                        )
+                        Text(
+                            text = "Temas, densidad, física líquida y despeje frontal",
+                            style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { previewExpanded = !previewExpanded }
+                            .testTag("toggle_sticky_preview"),
+                        shape = RoundedCornerShape(50),
+                        color = NothingCharcoal,
+                        border = BorderStroke(1.dp, NothingBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (previewExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (previewExpanded) "Ocultar vista previa" else "Mostrar vista previa",
+                                tint = accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (previewExpanded) "Ocultar" else "Preview",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NothingWhite,
+                            )
+                        }
+                    }
                 }
             }
 
-            item {
-                LiveIslandPhoneBezelPreview(
-                    state = islandState,
-                    prefs = prefs,
-                    callbacks = callbacks,
-                    onSelectStage = onSelectStage,
-                )
+            stickyHeader(key = "sticky_preview") {
+                AnimatedVisibility(visible = previewExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(NothingObsidian.copy(alpha = 0.92f))
+                            .padding(bottom = 6.dp),
+                    ) {
+                        LiveIslandPhoneBezelPreview(
+                            state = islandState,
+                            prefs = prefs,
+                            callbacks = callbacks,
+                            onSelectStage = onSelectStage,
+                        )
+                    }
+                }
             }
 
             item {
@@ -162,7 +219,7 @@ fun AppearanceScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Preajustes rápidos", trailing = "1 TOQUE") }
+            item { NothingSectionHeader(title = "Temas y preajustes visuales", trailing = "5 TEMAS") }
 
             item {
                 Row(
@@ -171,30 +228,38 @@ fun AppearanceScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PresetPill("Phone (3a)", NothingRed, prefs.accentColorId == "nothing_red" && prefs.showCameraCutoutHole) {
-                        onApplyPreset("native")
-                    }
-                    PresetPill("Stealth", NothingWhite, prefs.accentColorId == "pure_white" && !prefs.showCameraCutoutHole) {
-                        onApplyPreset("stealth")
-                    }
-                    PresetPill("Cristal", NothingRed.copy(alpha = 0.7f), prefs.transparencyAlpha <= 0.82f) {
-                        onApplyPreset("glass")
-                    }
-                    PresetPill("Cyber", NothingMatrixCyan, prefs.accentColorId == "matrix_cyan") {
-                        onApplyPreset("cyber")
-                    }
-                    PresetPill("Emerald", NothingEmerald, prefs.accentColorId == "emerald_pulse") {
-                        onApplyPreset("emerald")
+                    NothingThemePreset.entries.forEach { preset ->
+                        val presetColor = IslandAccentPreset.fromId(preset.accentColorId).color
+                        val isActive = prefs.accentColorId == preset.accentColorId &&
+                            prefs.capsuleDensity == preset.density &&
+                            prefs.showCameraCutoutHole == preset.showCameraCutoutHole
+                        PresetPill(
+                            label = preset.label,
+                            dotColor = presetColor,
+                            isActive = isActive,
+                            modifier = Modifier.testTag("theme_preset_${preset.id}"),
+                        ) {
+                            onApplyThemePreset(preset)
+                        }
                     }
                 }
             }
 
-            item {
-                NothingSectionHeader(title = "Geometría y cámara")
-            }
+            item { NothingSectionHeader(title = "Densidad y geometría") }
 
             item {
                 NothingCard {
+                    Text(
+                        text = "Densidad de cápsula",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NothingWhite,
+                    )
+                    NothingOptionChips(
+                        options = CapsuleDensity.entries,
+                        selected = prefs.capsuleDensity,
+                        labelOf = { it.label },
+                        onSelect = onCapsuleDensityChange,
+                    )
                     NothingSwitchRow(
                         title = "Desplegar bajo la cámara",
                         subtitle = "Al expandir la isla, desliza el panel debajo del recorte frontal para que la cámara nunca tape el texto",
@@ -245,9 +310,7 @@ fun AppearanceScreen(
                 }
             }
 
-            item {
-                NothingSectionHeader(title = "Cristal y color de acento")
-            }
+            item { NothingSectionHeader(title = "Cristal y color de acento") }
 
             item {
                 NothingCard {
@@ -314,7 +377,7 @@ fun AppearanceScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Pulido visual UI/UX", trailing = "v0.2") }
+            item { NothingSectionHeader(title = "Pulido visual y metaball", trailing = "v0.3") }
 
             item {
                 NothingCard {
@@ -325,8 +388,22 @@ fun AppearanceScreen(
                         onCheckedChange = onEnableSplitPillChange,
                     )
                     NothingSwitchRow(
+                        title = "Puente líquido orgánico (Metaball)",
+                        subtitle = "Une ambos nodos en Split Pill con una estela fluida alrededor de la cámara",
+                        checked = prefs.enableLiquidMetaball,
+                        onCheckedChange = onEnableLiquidMetaballChange,
+                        testTag = "switch_liquid_metaball",
+                    )
+                    NothingSwitchRow(
+                        title = "Espectro FFT de audio real",
+                        subtitle = "Las 6 columnas del ecualizador dot-matrix bailan al ritmo del audio en tiempo real",
+                        checked = prefs.enableRealAudioVisualizer,
+                        onCheckedChange = onEnableRealAudioVisualizerChange,
+                        testTag = "switch_real_visualizer",
+                    )
+                    NothingSwitchRow(
                         title = "Color adaptativo por carátula",
-                        subtitle = "Tiñe sutilmente el brillo y el borde de la cápsula con el color dominante del álbum en reproducción",
+                        subtitle = "Tiñe sutilmente el brillo y el borde de la cápsula con el color dominante del álbum",
                         checked = prefs.enableAlbumArtTinting,
                         onCheckedChange = onEnableAlbumArtTintingChange,
                     )
@@ -364,10 +441,11 @@ private fun PresetPill(
     label: String,
     dotColor: Color,
     isActive: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(50),

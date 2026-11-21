@@ -1,5 +1,6 @@
 package com.example.core.system
 
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -8,11 +9,12 @@ import android.os.VibratorManager
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
+import java.lang.reflect.Proxy
 
 /**
- * Sincronizador ligero con la Glyph Interface de Nothing Phone (3a).
- * Utiliza reflexión segura sobre el SDK oficial de Nothing (com.nothing.ketchum) si está disponible
- * en la ROM del sistema, junto con patrones hápticos sincronizados y feedback LED visual en la cápsula.
+ * Integración con la Glyph Interface oficial de Nothing Phone (3a) ("24111") mediante
+ * reflexión segura sobre com.nothing.ketchum (GlyphManager, Common.is24111, Glyph.Code_24111,
+ * buildChannelA/B/C y displayProgress), con degradación segura en dispositivos sin ROM Nothing.
  */
 class GlyphSyncController(private val context: Context) {
 
@@ -40,12 +42,26 @@ class GlyphSyncController(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    @Volatile
+    private var glyphManagerInstance: Any? = null
+
+    @Volatile
+    private var sessionOpened: Boolean = false
+
     fun isNothingGlyphRuntimeSupported(): Boolean {
+        val isPhone3aBySdk = runCatching {
+            val commonClass = Class.forName("com.nothing.ketchum.Common")
+            commonClass.getMethod("is24111").invoke(null) as? Boolean ?: false
+        }.getOrDefault(false)
         val brand = Build.BRAND.orEmpty()
         val manufacturer = Build.MANUFACTURER.orEmpty()
-        return ketchumAvailable ||
+        val model = Build.MODEL.orEmpty()
+        return isPhone3aBySdk ||
+            ketchumAvailable ||
             brand.contains("nothing", ignoreCase = true) ||
-            manufacturer.contains("nothing", ignoreCase = true)
+            manufacturer.contains("nothing", ignoreCase = true) ||
+            model.contains("A059", ignoreCase = true) ||
+            model.contains("24111", ignoreCase = true)
     }
 
     fun syncOnEvent(
@@ -64,20 +80,50 @@ class GlyphSyncController(private val context: Context) {
             else -> GlyphPattern.SYSTEM_CHIME
         }
 
-        // Visual Glyph halo on the island capsule
         if (visualState.stage != IslandStage.FULL_PANEL || category == IslandEventCategory.CALL) {
             onVisualPulse()
         }
 
-        // Optional proprietary Nothing Ketchum hook (no crash on standard devices/emulators)
         if (ketchumAvailable) {
             runCatching { triggerKetchumReflectionPulse(pattern) }
         }
 
-        // Coordinated tactile dot-matrix pulse
         if (hapticsEnabled) {
             vibratePattern(pattern)
         }
+    }
+
+    fun syncProgress(progressFraction: Float) {
+        if (!ketchumAvailable) return
+        val pct = (progressFraction.coerceIn(0f, 1f) * 100f).toInt()
+        runCatching {
+            val manager = ensureInitializedAndOpened() ?: return
+            val builder = manager.javaClass.methods
+                .firstOrNull { it.name == "getGlyphFrameBuilder" }
+                ?.invoke(manager) ?: return
+            builder.javaClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
+            val frame = builder.javaClass.getMethod("build").invoke(builder) ?: return
+            val displayProgress = manager.javaClass.methods.firstOrNull {
+                it.name == "displayProgress" && it.parameterTypes.size >= 2
+            } ?: return
+            if (displayProgress.parameterTypes.size == 2) {
+                displayProgress.invoke(manager, frame, pct)
+            } else {
+                displayProgress.invoke(manager, frame, pct, false)
+            }
+        }
+    }
+
+    fun release() {
+        if (!ketchumAvailable || !sessionOpened) return
+        runCatching {
+            val manager = glyphManagerInstance ?: return
+            manager.javaClass.methods.firstOrNull { it.name == "turnOff" }?.invoke(manager)
+            manager.javaClass.methods.firstOrNull { it.name == "closeSession" }?.invoke(manager)
+            manager.javaClass.methods.firstOrNull { it.name == "unInit" }?.invoke(manager)
+        }
+        sessionOpened = false
+        glyphManagerInstance = null
     }
 
     private fun vibratePattern(pattern: GlyphPattern) {
@@ -107,20 +153,86 @@ class GlyphSyncController(private val context: Context) {
         }
     }
 
-    private fun triggerKetchumReflectionPulse(pattern: GlyphPattern) {
+    private fun ensureInitializedAndOpened(): Any? {
         val managerClass = Class.forName("com.nothing.ketchum.GlyphManager")
-        val getInstance = managerClass.getMethod("getInstance", Context::class.java)
-        val manager = getInstance.invoke(null, context) ?: return
+        val manager = glyphManagerInstance ?: managerClass
+            .getMethod("getInstance", Context::class.java)
+            .invoke(null, context.applicationContext)
+            ?.also { glyphManagerInstance = it }
+            ?: return null
+
+        if (!sessionOpened) {
+            val code24111 = runCatching {
+                val glyphConstClass = Class.forName("com.nothing.ketchum.Glyph")
+                glyphConstClass.getField("Code_24111").get(null)?.toString()
+            }.getOrNull() ?: PHONE_3A_DEVICE_CODE
+
+            val callbackClass = runCatching {
+                Class.forName("com.nothing.ketchum.GlyphManager\$Callback")
+            }.getOrNull()
+
+            if (callbackClass != null) {
+                val proxy = Proxy.newProxyInstance(
+                    callbackClass.classLoader,
+                    arrayOf(callbackClass),
+                ) { _, method, args ->
+                    if (method.name == "onServiceConnected" && args?.firstOrNull() is ComponentName) {
+                        runCatching {
+                            managerClass.methods.firstOrNull { it.name == "register" }?.invoke(manager, code24111)
+                            managerClass.methods.firstOrNull { it.name == "openSession" }?.invoke(manager)
+                            sessionOpened = true
+                        }
+                    } else if (method.name == "onServiceDisconnected") {
+                        sessionOpened = false
+                    }
+                    null
+                }
+                managerClass.methods.firstOrNull { it.name == "init" }?.invoke(manager, proxy)
+            } else {
+                runCatching {
+                    managerClass.methods.firstOrNull { it.name == "register" }?.invoke(manager, code24111)
+                    managerClass.methods.firstOrNull { it.name == "openSession" }?.invoke(manager)
+                    sessionOpened = true
+                }
+            }
+        }
+        return manager
+    }
+
+    private fun triggerKetchumReflectionPulse(pattern: GlyphPattern) {
+        val manager = ensureInitializedAndOpened() ?: return
+        val managerClass = manager.javaClass
         val buildMethod = managerClass.methods.firstOrNull { it.name == "getGlyphFrameBuilder" } ?: return
         val builder = buildMethod.invoke(manager) ?: return
-        val channelMethod = builder.javaClass.methods.firstOrNull { it.name == "buildChannelC" }
-            ?: builder.javaClass.methods.firstOrNull { it.name == "buildChannelA" }
-        channelMethod?.invoke(builder)
-        val buildFrame = builder.javaClass.getMethod("build")
-        val frame = buildFrame.invoke(builder) ?: return
+
+        val builderClass = builder.javaClass
+        when (pattern) {
+            GlyphPattern.CALL_RING -> {
+                builderClass.methods.firstOrNull { it.name == "buildChannelA" }?.invoke(builder)
+                builderClass.methods.firstOrNull { it.name == "buildChannelB" }?.invoke(builder)
+                builderClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
+            }
+            GlyphPattern.MESSAGE_PULSE -> {
+                builderClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
+                    ?: builderClass.methods.firstOrNull { it.name == "buildChannelA" }?.invoke(builder)
+            }
+            GlyphPattern.TIMER_TICK -> {
+                builderClass.methods.firstOrNull { it.name == "buildChannelB" }?.invoke(builder)
+                builderClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
+            }
+            else -> {
+                builderClass.methods.firstOrNull { it.name == "buildChannelA" }?.invoke(builder)
+            }
+        }
+
+        val frame = builderClass.getMethod("build").invoke(builder) ?: return
         val animateMethod = managerClass.methods.firstOrNull {
             it.name == if (pattern == GlyphPattern.CALL_RING) "animate" else "toggle"
-        }
+        } ?: managerClass.methods.firstOrNull { it.name == "toggle" }
         animateMethod?.invoke(manager, frame)
+    }
+
+    companion object {
+        private const val PHONE_3A_DEVICE_CODE = "24111"
     }
 }

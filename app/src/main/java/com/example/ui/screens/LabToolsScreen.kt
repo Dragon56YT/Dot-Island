@@ -100,6 +100,8 @@ fun LabToolsScreen(
     recorderSnapshot: RecorderSnapshot,
     onStartTimer: (Long, String) -> Unit,
     onStartStopwatch: () -> Unit,
+    onStartPomodoro: () -> Unit = {},
+    onSkipPomodoroPhase: () -> Unit = {},
     onToggleTimerPause: () -> Unit,
     onAddTimerMinute: () -> Unit,
     onStopTimer: () -> Unit,
@@ -251,13 +253,16 @@ fun LabToolsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                LabQuickActionChip("Pomodoro 25/5", Modifier.weight(1f).testTag("btn_start_pomodoro")) {
+                                    onStartPomodoro()
+                                }
                                 LabQuickActionChip("15 min", Modifier.weight(1f)) { onStartTimer(900L, "Timer 15m") }
-                                LabQuickActionChip("Focus 25m", Modifier.weight(1f)) { onStartTimer(1500L, "Pomodoro 25m") }
                                 LabQuickActionChip("Crono", Modifier.weight(1f)) { onStartStopwatch() }
                             }
                         }
                     } else {
                         val buttonContentTint = if (accent == NothingWhite) NothingObsidian else NothingWhite
+                        val isPomodoro = timerSnapshot.label.startsWith("Focus ") || timerSnapshot.label.startsWith("Descanso ")
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -278,7 +283,14 @@ fun LabToolsScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (timerSnapshot.isRunning) "Pausar" else "Reanudar")
                             }
-                            if (!timerSnapshot.isStopwatch) {
+                            if (isPomodoro) {
+                                OutlinedButton(
+                                    onClick = onSkipPomodoroPhase,
+                                    shape = RoundedCornerShape(50),
+                                ) {
+                                    Text("Saltar", color = NothingWhite)
+                                }
+                            } else if (!timerSnapshot.isStopwatch) {
                                 OutlinedButton(
                                     onClick = onAddTimerMinute,
                                     shape = RoundedCornerShape(50),
@@ -756,19 +768,19 @@ fun LabToolsScreen(
             item {
                 NothingSectionHeader(
                     title = "Guía rápida de uso",
-                    trailing = "GESTOS v0.2",
+                    trailing = "GESTOS v0.3",
                 )
             }
 
             item {
                 NothingCard {
-                    LabGuideRow("TOQUE", "Expande controles táctiles del evento activo o abre tus atajos en Standby.")
+                    LabGuideRow("TOQUE", "Expande controles táctiles del evento activo o abre tus atajos y perfiles de sonido en Standby.")
                     LabGuideRow("MANTENER", "Abre el Panel Completo con selector múltiple, atajos fijados, red en vivo e historial.")
                     LabGuideRow("BORDES ↕", "Desliza verticalmente en el borde izquierdo (Volumen) o derecho (Brillo) de la cápsula.")
-                    LabGuideRow("CENTRO ↕", "Desliza en el centro hacia abajo para expandir o hacia arriba para contraer.")
-                    LabGuideRow("DESLIZAR ↔", "Alterna adelante o atrás entre múltiples eventos simultáneos (o en modo Split Pill).")
-                    LabGuideRow("RESPUESTA", "Usa los chips de 1 toque o el teclado inline en avisos de WhatsApp/Telegram desbloqueados.")
-                    LabGuideRow("TOQUE FUERA", "Toca fuera de la isla expandida para contraerla automáticamente.")
+                    LabGuideRow("OTP 2FA", "Detecta códigos bancarios/SMS automáticamente para copiarlos en 1 toque.")
+                    LabGuideRow("POMODORO", "Lanza ciclos 25/5 desde Lab y activa No Molestar automático durante el foco.")
+                    LabGuideRow("RESPUESTA", "Usa los chips de 1 toque, voz o teclado inline cuando el móvil está desbloqueado.")
+                    LabGuideRow("HORIZONTAL", "Elige en Reglas si la isla se oculta, se mueve junto a la cámara o permanece arriba.")
                     LabGuideRow("TILE RÁPIDO", "Añade el mosaico Dot Island en Ajustes Rápidos para activar o pausar en 1 toque.")
                 }
             }

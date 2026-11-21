@@ -1,6 +1,7 @@
 package com.example.core.system
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ data class PermissionStatusSnapshot(
     val bluetoothConnectGranted: Boolean,
     val recordAudioGranted: Boolean,
     val writeSettingsGranted: Boolean = false,
+    val dndPolicyGranted: Boolean = false,
 ) {
     val anyOverlayReady: Boolean
         get() = accessibilityGranted || overlayGranted
@@ -62,6 +64,11 @@ object PermissionsChecker {
 
         val writeSettings = runCatching { Settings.System.canWrite(context) }.getOrDefault(false)
 
+        val dndPolicy = runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.isNotificationPolicyAccessGranted ?: false
+        }.getOrDefault(false)
+
         return PermissionStatusSnapshot(
             overlayGranted = overlay,
             accessibilityGranted = accessibility,
@@ -70,6 +77,7 @@ object PermissionsChecker {
             bluetoothConnectGranted = btConnect,
             recordAudioGranted = audio,
             writeSettingsGranted = writeSettings,
+            dndPolicyGranted = dndPolicy,
         )
     }
 
@@ -105,6 +113,10 @@ object PermissionsChecker {
             Settings.ACTION_MANAGE_WRITE_SETTINGS,
             Uri.parse("package:${context.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun dndPolicySettingsIntent(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     fun accessibilitySettingsIntent(): Intent =
         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

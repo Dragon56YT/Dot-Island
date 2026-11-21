@@ -29,8 +29,10 @@ fun DotMatrixEqualizer(
     accentColor: Color,
     modifier: Modifier = Modifier,
     enableAnimation: Boolean = true,
+    spectrumBands: List<Float> = emptyList(),
 ) {
-    val active = isPlaying && enableAnimation
+    val hasRealBands = isPlaying && spectrumBands.isNotEmpty()
+    val active = isPlaying && enableAnimation && !hasRealBands
     val phase = if (active) {
         val transition = rememberInfiniteTransition(label = "eq")
         val animated by transition.animateFloat(
@@ -55,20 +57,26 @@ fun DotMatrixEqualizer(
         val radius = (minOf(stepX, stepY) * 0.30f).coerceAtLeast(1.25f)
 
         for (c in 0 until cols) {
-            val activeRows = if (!active) {
-                if (c % 2 == 0) 2 else 1
-            } else {
-                val primaryWave = sin(phase + c * 1.12f) * 0.5f + 0.5f
-                val secondaryHarmonic = sin(phase * 2f - c * 0.7f) * 0.25f + 0.25f
-                val combined = (primaryWave * 0.72f + secondaryHarmonic * 0.28f).coerceIn(0f, 1f)
-                (1 + (combined * (rows - 1))).toInt().coerceIn(1, rows)
+            val activeRows = when {
+                hasRealBands -> {
+                    val level = spectrumBands.getOrElse(c) { 0.15f }.coerceIn(0.08f, 1f)
+                    (1 + (level * (rows - 1))).toInt().coerceIn(1, rows)
+                }
+                !isPlaying -> if (c % 2 == 0) 2 else 1
+                !active -> if (c % 2 == 0) 3 else 2
+                else -> {
+                    val primaryWave = sin(phase + c * 1.12f) * 0.5f + 0.5f
+                    val secondaryHarmonic = sin(phase * 2f - c * 0.7f) * 0.25f + 0.25f
+                    val combined = (primaryWave * 0.72f + secondaryHarmonic * 0.28f).coerceIn(0f, 1f)
+                    (1 + (combined * (rows - 1))).toInt().coerceIn(1, rows)
+                }
             }
             for (r in 0 until rows) {
                 val rowFromBottom = rows - 1 - r
                 val isLit = rowFromBottom < activeRows
                 val isPeakTip = isLit && rowFromBottom == activeRows - 1 && activeRows >= 3
                 val center = Offset(stepX * (c + 0.5f), stepY * (r + 0.5f))
-                if (isPeakTip && active) {
+                if (isPeakTip && (active || hasRealBands)) {
                     drawCircle(
                         color = accentColor.copy(alpha = 0.26f),
                         radius = radius * 1.85f,

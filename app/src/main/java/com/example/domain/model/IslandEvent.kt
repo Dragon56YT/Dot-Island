@@ -3,6 +3,7 @@ package com.example.domain.model
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.graphics.Bitmap
+import android.media.AudioManager
 
 enum class IslandEventCategory(
     val displayName: String,
@@ -160,6 +161,8 @@ sealed interface IslandEvent {
         val packageName: String,
         val albumArt: Bitmap? = null,
         val albumAccentArgb: Int? = null,
+        val outputDeviceName: String? = null,
+        val outputBatteryPercent: Int? = null,
         override val contentIntent: PendingIntent? = null,
         override val timestampMs: Long = System.currentTimeMillis(),
         override val isPersistent: Boolean = true,
@@ -179,6 +182,9 @@ sealed interface IslandEvent {
         val actions: List<NotificationActionItem> = emptyList(),
         val replyAction: NotificationReplyAction? = null,
         val replySentPreview: String? = null,
+        val detectedOtpCode: String? = null,
+        val groupedCount: Int = 1,
+        val groupedMessages: List<String> = emptyList(),
         val sbnKey: String? = null,
         val isLocallySuppressed: Boolean = false,
         override val contentIntent: PendingIntent? = null,
@@ -283,6 +289,9 @@ data class IslandState(
     val adjustmentHud: AdjustmentHudState? = null,
     val isGlyphSyncPulsing: Boolean = false,
     val feedbackShakeNonce: Int = 0,
+    val audioVisualizerBands: List<Float> = emptyList(),
+    val audioRingerMode: Int = AudioManager.RINGER_MODE_NORMAL,
+    val isDndActive: Boolean = false,
 ) {
     val primaryEvent: IslandEvent?
         get() = activeEvents.firstOrNull { it.id == selectedEventId } ?: activeEvents.firstOrNull()

@@ -1,5 +1,6 @@
 package com.example.ui.island
 
+import android.media.AudioManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,14 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,6 +76,8 @@ fun StandbyTelemetryCard(
     accentColor: Color,
     onExecuteShortcut: (String) -> Unit,
     onShowHistory: (() -> Unit)? = null,
+    onSelectRingerProfile: (Int) -> Unit = {},
+    onToggleDnd: () -> Unit = {},
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.isScreenInteractive) {
@@ -171,6 +178,55 @@ fun StandbyTelemetryCard(
             }
         }
 
+        // Compact Sound / Vibrate / Silent / DND quick switcher (v0.3)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("standby_audio_profile_bar"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AudioProfileChip(
+                label = "Sonido",
+                icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                selected = !state.isDndActive && state.audioRingerMode == AudioManager.RINGER_MODE_NORMAL,
+                accentColor = accentColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("standby_profile_normal"),
+                onClick = { onSelectRingerProfile(AudioManager.RINGER_MODE_NORMAL) },
+            )
+            AudioProfileChip(
+                label = "Vibr",
+                icon = Icons.Rounded.Vibration,
+                selected = !state.isDndActive && state.audioRingerMode == AudioManager.RINGER_MODE_VIBRATE,
+                accentColor = accentColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("standby_profile_vibrate"),
+                onClick = { onSelectRingerProfile(AudioManager.RINGER_MODE_VIBRATE) },
+            )
+            AudioProfileChip(
+                label = "Sil",
+                icon = Icons.AutoMirrored.Rounded.VolumeOff,
+                selected = !state.isDndActive && state.audioRingerMode == AudioManager.RINGER_MODE_SILENT,
+                accentColor = accentColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("standby_profile_silent"),
+                onClick = { onSelectRingerProfile(AudioManager.RINGER_MODE_SILENT) },
+            )
+            AudioProfileChip(
+                label = "DND",
+                icon = Icons.Rounded.DoNotDisturbOn,
+                selected = state.isDndActive,
+                accentColor = accentColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("standby_profile_dnd"),
+                onClick = onToggleDnd,
+            )
+        }
+
         // Pinned Standby Shortcuts Row
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
@@ -247,6 +303,53 @@ fun StandbyTelemetryCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AudioProfileChip(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor = if (selected) accentColor.copy(alpha = 0.22f) else NothingSurfaceElevated
+    val contentColor = if (selected) accentColor else NothingGrayLight
+    Surface(
+        modifier = modifier
+            .height(26.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = bgColor,
+        border = BorderStroke(0.8.dp, if (selected) accentColor else NothingBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(modifier = Modifier.size(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 8.sp,
+                    color = if (selected) NothingWhite else NothingGrayLight,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -1,13 +1,17 @@
 package com.example
 
 import android.app.Application
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.example.core.engine.IslandEventManager
+import com.example.core.system.DotNotificationListenerService
 import com.example.core.system.GlyphSyncController
 import com.example.core.system.InstalledAppsRepository
 import com.example.core.system.InternalAudioRecorder
 import com.example.core.system.InternalTimerEngine
+import com.example.core.system.MediaAudioVisualizerMonitor
 import com.example.core.system.MediaSessionMonitor
 import com.example.core.system.NetworkSpeedMonitor
 import com.example.core.system.PermissionsChecker
@@ -15,6 +19,7 @@ import com.example.core.system.SystemBroadcastMonitor
 import com.example.core.system.SystemHardwareController
 import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
+import com.example.domain.model.IslandEvent
 import com.example.overlay.DotIslandAccessibilityService
 import com.example.overlay.DotIslandOverlayService
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -36,6 +42,8 @@ class DotIslandApplication : Application() {
     lateinit var eventManager: IslandEventManager
         private set
     lateinit var mediaSessionMonitor: MediaSessionMonitor
+        private set
+    lateinit var audioVisualizerMonitor: MediaAudioVisualizerMonitor
         private set
     lateinit var systemBroadcastMonitor: SystemBroadcastMonitor
         private set
@@ -59,16 +67,64 @@ class DotIslandApplication : Application() {
         _inlineReplyFocused.value = focused
     }
 
+    fun submitVoiceQuickReply(eventId: String, transcript: String): Boolean {
+        val kg = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val locked = eventManager.state.value.isDeviceLocked || (kg?.isKeyguardLocked == true)
+        if (locked && eventManager.preferences.value.privacyMaskOnLockscreen) {
+            eventManager.triggerFeedbackShake()
+            eventManager.collapseToCompact()
+            return false
+        }
+        val target = eventManager.state.value.activeEvents
+            .filterIsInstance<IslandEvent.NotificationEvent>()
+            .firstOrNull { it.id == eventId }
+            ?: eventManager.state.value.recentNotifications.firstOrNull { it.id == eventId }
+            ?: return false
+
+        return eventManager.sendQuickReply(target, transcript) {
+            val replyAction = target.replyAction ?: return@sendQuickReply false
+            DotNotificationListenerService.sendRemoteInputReply(this, replyAction, transcript)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         preferencesRepository = PreferencesRepository(this)
         eventManager = IslandEventManager(this, preferencesRepository)
-        mediaSessionMonitor = MediaSessionMonitor(this, eventManager)
-        systemBroadcastMonitor = SystemBroadcastMonitor(this, eventManager)
-        timerEngine = InternalTimerEngine(eventManager)
+        systemHardwareController = SystemHardwareController(this, eventManager)
+        audioVisualizerMonitor = MediaAudioVisualizerMonitor(this, eventManager)
+        mediaSessionMonitor = MediaSessionMonitor(
+            context = this,
+            eventManager = eventManager,
+            outputInfoProvider = { systemHardwareController.queryActiveMediaOutput() },
+            onPlaybackActiveChanged = { isPlaying ->
+                audioVisualizerMonitor.syncPlaybackState(
+                    isPlaying = isPlaying,
+                    isScreenInteractive = eventManager.state.value.isScreenInteractive,
+                    enabledInPrefs = eventManager.preferences.value.enableRealAudioVisualizer,
+                )
+            },
+        )
+        systemBroadcastMonitor = SystemBroadcastMonitor(
+            context = this,
+            eventManager = eventManager,
+            onBluetoothBatteryChanged = { deviceName, batteryPercent ->
+                if (batteryPercent != null) {
+                    systemHardwareController.recordBluetoothBattery(deviceName, batteryPercent)
+                } else {
+                    systemHardwareController.clearBluetoothBattery(deviceName)
+                }
+            },
+        )
+        timerEngine = InternalTimerEngine(eventManager).apply {
+            onAutoDndChanged = { active ->
+                if (!active || eventManager.preferences.value.autoDndOnPomodoro) {
+                    systemHardwareController.setPomodoroAutoDnd(active)
+                }
+            }
+        }
         audioRecorder = InternalAudioRecorder(this, eventManager)
         installedAppsRepository = InstalledAppsRepository(this)
-        systemHardwareController = SystemHardwareController(this, eventManager)
         networkSpeedMonitor = NetworkSpeedMonitor(this, eventManager)
         glyphSyncController = GlyphSyncController(this)
 
@@ -97,6 +153,24 @@ class DotIslandApplication : Application() {
                 .collect { (enabled, mode) ->
                     syncOverlayHosts(enabled, mode)
                 }
+        }
+
+        appScope.launch {
+            combine(
+                eventManager.state.map { state ->
+                    val mediaPlaying = state.activeEvents.filterIsInstance<IslandEvent.MediaEvent>().any { it.isPlaying }
+                    mediaPlaying to state.isScreenInteractive
+                }.distinctUntilChanged(),
+                eventManager.preferences.map { it.enableRealAudioVisualizer }.distinctUntilChanged(),
+            ) { (mediaPlaying, interactive), enabled ->
+                Triple(mediaPlaying, interactive, enabled)
+            }.collect { (playing, interactive, enabled) ->
+                audioVisualizerMonitor.syncPlaybackState(
+                    isPlaying = playing,
+                    isScreenInteractive = interactive,
+                    enabledInPrefs = enabled,
+                )
+            }
         }
     }
 

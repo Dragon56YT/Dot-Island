@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -70,6 +71,7 @@ fun QuickReplySection(
     redactLockscreen: Boolean,
     onSendQuickReply: (String) -> Boolean,
     onInlineFocusChanged: (Boolean) -> Unit,
+    onStartVoiceReply: (() -> Unit)? = null,
 ) {
     if (redactLockscreen || !prefs.enableQuickReplies) return
     val supportsReply = event.replyAction != null || event.isMessaging || event.isDemo
@@ -246,6 +248,27 @@ fun QuickReplySection(
                                 fontWeight = FontWeight.SemiBold,
                             ),
                         )
+                    }
+                }
+                if (prefs.enableVoiceQuickReply && onStartVoiceReply != null) {
+                    Surface(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onStartVoiceReply)
+                            .testTag("quick_reply_voice_button"),
+                        shape = CircleShape,
+                        color = NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = "Responder por voz",
+                                tint = accentColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
                 chipSuggestions.forEachIndexed { idx, chip ->

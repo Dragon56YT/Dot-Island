@@ -335,7 +335,16 @@ class IslandEventManager(
     private fun purgeBlockedNotifications(prefs: IslandPreferences) {
         val blockedIds = _state.value.activeEvents
             .filterIsInstance<IslandEvent.NotificationEvent>()
-            .filter { !it.isDemo && prefs.notificationRuleFor(it.packageName) == AppNotificationRule.BLOCKED }
+            .filter {
+                !it.isDemo && (
+                    prefs.notificationRuleFor(it.packageName) == AppNotificationRule.BLOCKED ||
+                        DotNotificationListenerService.matchesKeywordFilter(
+                            it.sender,
+                            it.message,
+                            prefs.notificationKeywordFilters,
+                        )
+                    )
+            }
             .map { it.id }
         blockedIds.forEach { removeEvent(it) }
         _state.update { current ->
@@ -372,6 +381,14 @@ class IslandEventManager(
 
     fun updateNetworkSpeed(snapshot: NetworkSpeedSnapshot) {
         _state.update { it.copy(networkSpeed = snapshot) }
+    }
+
+    fun updateAudioVisualizerBands(bands: List<Float>) {
+        _state.update { it.copy(audioVisualizerBands = bands) }
+    }
+
+    fun updateAudioProfileState(ringerMode: Int, isDndActive: Boolean) {
+        _state.update { it.copy(audioRingerMode = ringerMode, isDndActive = isDndActive) }
     }
 
     fun showAdjustmentHud(kind: AdjustmentHudKind, levelPercent: Int, label: String) {

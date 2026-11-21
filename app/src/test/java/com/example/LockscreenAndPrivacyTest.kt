@@ -61,9 +61,10 @@ class LockscreenAndPrivacyTest {
     fun setUp() {
         runBlocking {
             app = ApplicationProvider.getApplicationContext<Application>() as DotIslandApplication
-            PreferencesRepository(app).update { IslandPreferences(islandEnabled = true) }
+            ShadowSettings.setCanDrawOverlays(false)
+            PreferencesRepository(app).update { IslandPreferences(islandEnabled = false) }
             withTimeout(10_000L) {
-                app.eventManager.preferences.first { it.islandEnabled && it.privacyMaskOnLockscreen && !it.hideOnLockscreen }
+                app.eventManager.preferences.first { !it.islandEnabled && it.privacyMaskOnLockscreen && !it.hideOnLockscreen }
             }
             app.eventManager.clearDemoEvents()
             app.eventManager.clearRecentNotifications()
@@ -74,16 +75,21 @@ class LockscreenAndPrivacyTest {
             app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
             app.eventManager.collapseToCompact()
         }
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @After
     fun tearDown() {
+        ShadowSettings.setCanDrawOverlays(false)
         runBlocking {
             app.eventManager.clearDemoEvents()
             app.eventManager.clearRecentNotifications()
             app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
             app.eventManager.collapseToCompact()
             PreferencesRepository(app).update { IslandPreferences() }
+            withTimeout(10_000L) {
+                app.eventManager.preferences.first { !it.islandEnabled }
+            }
         }
         shadowOf(Looper.getMainLooper()).idle()
     }
@@ -293,6 +299,12 @@ class LockscreenAndPrivacyTest {
         try {
             val service = controller.get()
 
+            PreferencesRepository(app).update {
+                it.copy(
+                    islandEnabled = true,
+                    notificationSuppressionMode = NotificationSuppressionMode.HEADS_UP_ONLY,
+                )
+            }
             withTimeout(10_000L) {
                 app.eventManager.preferences.first {
                     it.islandEnabled && it.notificationSuppressionMode == NotificationSuppressionMode.HEADS_UP_ONLY

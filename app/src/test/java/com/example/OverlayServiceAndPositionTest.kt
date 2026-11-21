@@ -52,9 +52,14 @@ class OverlayServiceAndPositionTest {
 
     @After
     fun tearDown() {
+        ShadowSettings.setCanDrawOverlays(false)
         runBlocking {
             app.preferencesRepository.update { IslandPreferences() }
+            withTimeout(10_000L) {
+                app.eventManager.preferences.first { !it.islandEnabled }
+            }
         }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 
     @Test

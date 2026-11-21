@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.os.Build
 import com.example.DotIslandApplication
 import com.example.core.system.DotNotificationListenerService
+import com.example.data.prefs.DismissSwipeBehavior
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.AdjustmentHudKind
 import com.example.domain.model.IslandEvent
@@ -33,7 +34,13 @@ class IslandActionDispatcher(
     override fun onDismissEvent(eventId: String) {
         val target = app.eventManager.state.value.activeEvents.firstOrNull { it.id == eventId }
         if (target is IslandEvent.NotificationEvent && target.sbnKey != null) {
-            DotNotificationListenerService.dismissSystemNotification(target.sbnKey)
+            when (app.eventManager.preferences.value.dismissSwipeBehavior) {
+                DismissSwipeBehavior.DISMISS_BOTH ->
+                    DotNotificationListenerService.dismissSystemNotification(target.sbnKey)
+                DismissSwipeBehavior.SNOOZE_10M ->
+                    DotNotificationListenerService.snoozeSystemNotification(target.sbnKey, 600_000L)
+                DismissSwipeBehavior.ISLAND_ONLY -> Unit
+            }
         }
         app.eventManager.removeEvent(eventId)
     }
@@ -120,6 +127,19 @@ class IslandActionDispatcher(
         }
     }
 
+    override fun onSkipPomodoroPhase() {
+        app.timerEngine.skipPomodoroPhase()
+    }
+
+    override fun onStartPomodoro() {
+        app.timerEngine.startPomodoro(
+            focusMinutes = 25,
+            breakMinutes = 5,
+            cycles = 4,
+            autoDnd = app.eventManager.preferences.value.autoDndOnPomodoro,
+        )
+    }
+
     override fun onStartQuickTimer(seconds: Long, label: String) {
         app.timerEngine.startCountdown(seconds, label)
     }
@@ -164,6 +184,75 @@ class IslandActionDispatcher(
         }
         app.setInlineReplyFocused(false)
         return sent
+    }
+
+    override fun onStartVoiceQuickReply(event: IslandEvent.NotificationEvent) {
+        val state = app.eventManager.state.value
+        val prefs = app.eventManager.preferences.value
+        if (state.isDeviceLocked && prefs.privacyMaskOnLockscreen) {
+            app.eventManager.triggerFeedbackShake()
+            app.eventManager.collapseToCompact()
+            return
+        }
+        runCatching {
+            app.startActivity(VoiceReplyActivity.createIntent(app, event.id, event.sender))
+        }.onFailure {
+            app.eventManager.triggerFeedbackShake()
+        }
+    }
+
+    override fun onCopyOtpCode(event: IslandEvent.NotificationEvent) {
+        val state = app.eventManager.state.value
+        val prefs = app.eventManager.preferences.value
+        if (state.isDeviceLocked && prefs.privacyMaskOnLockscreen) {
+            app.eventManager.triggerFeedbackShake()
+            app.eventManager.collapseToCompact()
+            return
+        }
+        val code = event.detectedOtpCode ?: return
+        val copied = app.systemHardwareController.copyToClipboard("Código Dot Island", code)
+        if (copied) {
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.VOLUME,
+                levelPercent = 100,
+                label = "OTP $code COPIADO",
+            )
+            if (!event.isDemo && event.sbnKey != null) {
+                DotNotificationListenerService.dismissSystemNotification(event.sbnKey)
+            }
+            app.eventManager.removeEvent(event.id)
+        } else {
+            app.eventManager.triggerFeedbackShake()
+        }
+    }
+
+    override fun onOpenMediaOutputSwitcher() {
+        app.systemHardwareController.openMediaOutputSwitcher()
+        app.eventManager.collapseToCompact()
+    }
+
+    override fun onSelectRingerProfile(mode: Int) {
+        val ok = app.systemHardwareController.setRingerProfile(mode)
+        if (!ok) {
+            app.eventManager.triggerFeedbackShake()
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.VOLUME,
+                levelPercent = 50,
+                label = "ACTIVA ACCESO DND",
+            )
+        }
+    }
+
+    override fun onToggleDnd() {
+        val ok = app.systemHardwareController.toggleDnd()
+        if (!ok) {
+            app.eventManager.triggerFeedbackShake()
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.VOLUME,
+                levelPercent = 50,
+                label = "ACTIVA ACCESO DND",
+            )
+        }
     }
 
     override fun onInlineReplyFocusChanged(focused: Boolean) {

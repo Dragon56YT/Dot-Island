@@ -63,6 +63,19 @@ class NotificationLogicAndPriorityTest {
         shadowOf(keyguardManager).setinRestrictedInputMode(false)
     }
 
+    @org.junit.After
+    fun tearDown() = runBlocking {
+        ShadowSettings.setCanDrawOverlays(false)
+        app.eventManager.clearDemoEvents()
+        app.eventManager.clearRecentNotifications()
+        app.eventManager.collapseToCompact()
+        PreferencesRepository(app).update { IslandPreferences() }
+        withTimeout(10_000L) {
+            app.eventManager.preferences.first { !it.islandEnabled }
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
     private fun buildStatusBarNotification(
         pkg: String = "com.whatsapp",
         id: Int = 101,

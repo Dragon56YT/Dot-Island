@@ -39,6 +39,7 @@ class DotNotificationListenerService : NotificationListenerService() {
     private val appNameCache = LruCache<String, String>(48)
     private val appIconCache = LruCache<String, Bitmap>(48)
     private val suppressedKeys = ConcurrentHashMap<String, Long>()
+    private val snoozedKeysUntilElapsed = ConcurrentHashMap<String, Long>()
     private val recentFingerprints = ConcurrentHashMap<String, PostedFingerprint>()
 
     override fun onListenerConnected() {
@@ -62,6 +63,7 @@ class DotNotificationListenerService : NotificationListenerService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         suppressedKeys.clear()
+        snoozedKeysUntilElapsed.clear()
         recentFingerprints.clear()
         super.onDestroy()
     }
@@ -76,6 +78,11 @@ class DotNotificationListenerService : NotificationListenerService() {
         val now = SystemClock.elapsedRealtime()
         pruneStaleSuppressedKeys(now)
         val suppressedAt = suppressedKeys.remove(sbn.key)
+        val snoozedUntil = snoozedKeysUntilElapsed[sbn.key]
+        if (snoozedUntil != null && now < snoozedUntil) {
+            clearAllEventsForKey(sbn.key)
+            return
+        }
         val isOurSuppression = reason == REASON_LISTENER_CANCEL ||
             (suppressedAt != null && now - suppressedAt < SUPPRESSION_GRACE_MS)
         if (isOurSuppression) {
@@ -91,6 +98,16 @@ class DotNotificationListenerService : NotificationListenerService() {
         runCatching { cancelNotification(sbnKey) }
     }
 
+    private fun snoozeSystemNotificationSafely(sbnKey: String?, durationMs: Long) {
+        if (sbnKey.isNullOrBlank()) return
+        snoozedKeysUntilElapsed[sbnKey] = SystemClock.elapsedRealtime() + durationMs.coerceIn(60_000L, 1_800_000L)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { snoozeNotification(sbnKey, durationMs) }
+        } else {
+            cancelSystemNotificationSafely(sbnKey)
+        }
+    }
+
     private fun clearAllEventsForKey(key: String, exceptPrefix: String? = null) {
         CATEGORY_PREFIXES.forEach { prefix ->
             if (prefix != exceptPrefix) {
@@ -100,12 +117,22 @@ class DotNotificationListenerService : NotificationListenerService() {
     }
 
     private fun pruneStaleSuppressedKeys(nowMs: Long) {
-        if (suppressedKeys.size <= 32) return
-        val iterator = suppressedKeys.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (nowMs - entry.value > SUPPRESSION_GRACE_MS) {
-                iterator.remove()
+        if (suppressedKeys.size > 32) {
+            val iterator = suppressedKeys.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (nowMs - entry.value > SUPPRESSION_GRACE_MS) {
+                    iterator.remove()
+                }
+            }
+        }
+        if (snoozedKeysUntilElapsed.size > 24) {
+            val iterator = snoozedKeysUntilElapsed.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (nowMs >= entry.value) {
+                    iterator.remove()
+                }
             }
         }
     }
@@ -126,6 +153,16 @@ class DotNotificationListenerService : NotificationListenerService() {
             return
         }
 
+        val nowMs = SystemClock.elapsedRealtime()
+        val snoozedUntil = snoozedKeysUntilElapsed[sbn.key]
+        if (snoozedUntil != null) {
+            if (nowMs < snoozedUntil) {
+                return
+            } else {
+                snoozedKeysUntilElapsed.remove(sbn.key)
+            }
+        }
+
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
 
@@ -138,7 +175,6 @@ class DotNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        // Media notifications are handled directly with richer controls via MediaSessionMonitor
         if (notification.category == Notification.CATEGORY_TRANSPORT) {
             clearAllEventsForKey(sbn.key)
             mediaSessionMonitor.refreshIfPermitted()
@@ -152,6 +188,15 @@ class DotNotificationListenerService : NotificationListenerService() {
         val text = extracted.body
 
         if (title.isBlank() && text.isBlank()) return
+
+        // Keyword content filter [S2] — drop noisy statuses like "escribiendo..." or "backup"
+        val isCallOrNav = notification.category == Notification.CATEGORY_CALL ||
+            notification.category == Notification.CATEGORY_NAVIGATION ||
+            pkg in NAVIGATION_PACKAGES
+        if (!isCallOrNav && matchesKeywordFilter(title, text, prefs.notificationKeywordFilters)) {
+            clearAllEventsForKey(sbn.key)
+            return
+        }
 
         // 1. Calls (always kept intact on system bar so telecom/fullscreen answer works)
         if (notification.category == Notification.CATEGORY_CALL) {
@@ -318,7 +363,6 @@ class DotNotificationListenerService : NotificationListenerService() {
             return
         }
         if (pkg in SYSTEM_NOISE_PACKAGES && !isMessaging) {
-            // Battery/USB/Ringer/DND are natively handled by SystemBroadcastMonitor without duplicate banners
             return
         }
         if (hasRanking && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -331,11 +375,11 @@ class DotNotificationListenerService : NotificationListenerService() {
         val senderDisplay = title.ifBlank { appName }
         val bodyDisplay = text
         val fingerprint = "$senderDisplay|$bodyDisplay"
-        val nowMs = SystemClock.elapsedRealtime()
         val prevFingerprint = recentFingerprints[sbn.key]
         val onlyAlertOnce = (notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0
+        val currentNotifId = "notif_${sbn.key}"
         val existingNotif = eventManager.state.value.activeEvents
-            .firstOrNull { it.id == "notif_${sbn.key}" } as? IslandEvent.NotificationEvent
+            .firstOrNull { it.id == currentNotifId } as? IslandEvent.NotificationEvent
         val alreadyExistsInIsland = existingNotif != null
         val isIdenticalRapidRepeat = prevFingerprint != null &&
             prevFingerprint.contentHash == fingerprint &&
@@ -358,7 +402,7 @@ class DotNotificationListenerService : NotificationListenerService() {
         }
         recentFingerprints[sbn.key] = PostedFingerprint(fingerprint, nowMs)
 
-        // 6. Standard / Messaging App Notification + RemoteInput Quick Reply Extraction
+        // 6. Standard / Messaging App Notification + RemoteInput Quick Reply + OTP + Smart Grouping
         val replyAction = notification.actions
             ?.firstOrNull { action ->
                 action.actionIntent != null && !action.remoteInputs.isNullOrEmpty()
@@ -401,6 +445,45 @@ class DotNotificationListenerService : NotificationListenerService() {
             bodyDisplay
         }
 
+        val otpCode = if (prefs.enableOtpDetector && !prefs.privacyMaskNotifications) {
+            OtpCodeExtractor.extractOtpCode(senderDisplay, bodyDisplay)
+        } else {
+            null
+        }
+
+        // Smart Notification Grouping [I2]: coalesce rapid messages from the same pkg + sender
+        var groupedCount = 1
+        var groupedMessages = if (displayMessage.isNotBlank()) listOf(displayMessage) else emptyList()
+        var duplicateGroupEventIdToRemove: String? = null
+
+        if (prefs.enableSmartNotifGrouping && !prefs.privacyMaskNotifications) {
+            val sameGroupExisting = existingNotif ?: eventManager.state.value.activeEvents
+                .filterIsInstance<IslandEvent.NotificationEvent>()
+                .firstOrNull { ev ->
+                    !ev.isDemo &&
+                        ev.packageName == pkg &&
+                        ev.sender.equals(senderDisplay, ignoreCase = true)
+                }
+            if (sameGroupExisting != null) {
+                val msgChanged = sameGroupExisting.message != displayMessage ||
+                    sameGroupExisting.id != currentNotifId
+                if (msgChanged) {
+                    groupedCount = (sameGroupExisting.groupedCount + 1).coerceAtMost(99)
+                    groupedMessages = (sameGroupExisting.groupedMessages.ifEmpty {
+                        listOf(sameGroupExisting.message).filter { it.isNotBlank() }
+                    } + displayMessage)
+                        .filter { it.isNotBlank() }
+                        .takeLast(3)
+                    if (sameGroupExisting.id != currentNotifId) {
+                        duplicateGroupEventIdToRemove = sameGroupExisting.id
+                    }
+                } else {
+                    groupedCount = sameGroupExisting.groupedCount
+                    groupedMessages = sameGroupExisting.groupedMessages
+                }
+            }
+        }
+
         val shouldSuppressSystemHeadsUp = computeShouldSuppressSystem(
             autoExpand = autoExpand,
             sbn = sbn,
@@ -415,9 +498,11 @@ class DotNotificationListenerService : NotificationListenerService() {
         }
 
         clearAllEventsForKey(sbn.key, exceptPrefix = "notif_")
+        duplicateGroupEventIdToRemove?.let { eventManager.removeEvent(it) }
+
         eventManager.upsertEvent(
             IslandEvent.NotificationEvent(
-                id = "notif_${sbn.key}",
+                id = currentNotifId,
                 packageName = pkg,
                 appName = appName,
                 sender = senderDisplay,
@@ -426,6 +511,9 @@ class DotNotificationListenerService : NotificationListenerService() {
                 appIcon = appIcon,
                 actions = quickActions,
                 replyAction = replyAction,
+                detectedOtpCode = otpCode,
+                groupedCount = groupedCount,
+                groupedMessages = groupedMessages,
                 sbnKey = sbn.key,
                 isLocallySuppressed = shouldSuppressSystemHeadsUp,
                 contentIntent = notification.contentIntent,
@@ -464,7 +552,6 @@ class DotNotificationListenerService : NotificationListenerService() {
         if (appRule == AppNotificationRule.ISLAND_ONLY) return true
         if (mode == NotificationSuppressionMode.ALL_STANDARD) return true
 
-        // HEADS_UP_ONLY: intercept notifications likely to trigger a floating banner
         val isHeadsUpCandidate = if (ranking != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ranking.importance >= NotificationManager.IMPORTANCE_HIGH ||
                 ranking.importance == NotificationManager.IMPORTANCE_UNSPECIFIED
@@ -483,7 +570,7 @@ class DotNotificationListenerService : NotificationListenerService() {
 
     private fun extractContent(
         notification: Notification,
-        extras: android.os.Bundle,
+        extras: Bundle,
     ): ExtractedNotificationContent {
         val messagingStyle = runCatching {
             NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
@@ -583,8 +670,25 @@ class DotNotificationListenerService : NotificationListenerService() {
         @Volatile
         private var instance: DotNotificationListenerService? = null
 
+        fun matchesKeywordFilter(
+            title: String,
+            body: String,
+            filters: List<String>,
+        ): Boolean {
+            if (filters.isEmpty()) return false
+            val combined = "$title $body".lowercase()
+            return filters.any { keyword ->
+                val clean = keyword.trim().lowercase()
+                clean.isNotEmpty() && combined.contains(clean)
+            }
+        }
+
         fun dismissSystemNotification(sbnKey: String?) {
             instance?.cancelSystemNotificationSafely(sbnKey)
+        }
+
+        fun snoozeSystemNotification(sbnKey: String?, durationMs: Long = 600_000L) {
+            instance?.snoozeSystemNotificationSafely(sbnKey, durationMs)
         }
 
         fun sendRemoteInputReply(

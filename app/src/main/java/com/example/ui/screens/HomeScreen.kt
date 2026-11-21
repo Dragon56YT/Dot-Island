@@ -115,7 +115,7 @@ fun HomeScreen(
                             ),
                         )
                         Text(
-                            text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO v0.2",
+                            text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO v0.3",
                             style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -412,7 +412,7 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "DOT ISLAND v0.2 • ALEJANDRO ARBÓS GÓMEZ",
+                        text = "DOT ISLAND v0.3 • ALEJANDRO ARBÓS GÓMEZ",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             color = NothingGray,

@@ -3,22 +3,30 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.DotIslandApplication
 import com.example.core.engine.DemoScenario
+import com.example.core.system.GitHubUpdateChecker
 import com.example.core.system.InstalledAppInfo
 import com.example.core.system.InternalTimerSnapshot
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.RecorderSnapshot
+import com.example.core.system.UpdateCheckResult
 import com.example.data.prefs.AnimationProfile
 import com.example.data.prefs.AppNotificationRule
+import com.example.data.prefs.CapsuleDensity
+import com.example.data.prefs.DismissSwipeBehavior
 import com.example.data.prefs.EdgeSwipeControlMode
 import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
+import com.example.data.prefs.LandscapeBehavior
 import com.example.data.prefs.MultiEventMode
+import com.example.data.prefs.NothingThemePreset
 import com.example.data.prefs.NotificationSuppressionMode
 import com.example.data.prefs.OverlayRenderMode
+import com.example.data.prefs.PreferencesRepository
 import com.example.data.prefs.QueueBehaviorMode
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.IslandEventCategory
@@ -62,6 +70,15 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     private val _appsLoading = MutableStateFlow(false)
     val appsLoading: StateFlow<Boolean> = _appsLoading.asStateFlow()
 
+    private val _updateCheckLoading = MutableStateFlow(false)
+    val updateCheckLoading: StateFlow<Boolean> = _updateCheckLoading.asStateFlow()
+
+    private val _updateCheckResult = MutableStateFlow<UpdateCheckResult?>(null)
+    val updateCheckResult: StateFlow<UpdateCheckResult?> = _updateCheckResult.asStateFlow()
+
+    private val _configTransferStatus = MutableStateFlow<String?>(null)
+    val configTransferStatus: StateFlow<String?> = _configTransferStatus.asStateFlow()
+
     val isGlyphHardwareAvailable: Boolean =
         app.glyphSyncController.isNothingGlyphRuntimeSupported()
 
@@ -73,6 +90,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         val snap = PermissionsChecker.snapshot(app)
         _permissions.value = snap
         app.mediaSessionMonitor.refreshIfPermitted()
+        app.systemHardwareController.refreshAudioProfileState()
         if (preferences.value.islandEnabled && snap.anyOverlayReady) {
             app.syncOverlayService(true)
         }
@@ -115,7 +133,8 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         app.restartOverlayService()
     }
 
-    // --- Appearance Updates ---
+    // --- Appearance & Visual Personalization v0.3 ---
+    fun updateCapsuleDensity(density: CapsuleDensity) = updatePrefs { it.copy(capsuleDensity = density) }
     fun updateCompactWidth(dp: Float) = updatePrefs { it.copy(compactWidthDp = dp) }
     fun updateCompactHeight(dp: Float) = updatePrefs { it.copy(compactHeightDp = dp) }
     fun updateVerticalOffset(dp: Float) = updatePrefs { it.copy(verticalOffsetDp = dp) }
@@ -126,60 +145,30 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setShowCameraCutout(show: Boolean) = updatePrefs { it.copy(showCameraCutoutHole = show) }
     fun setExpandBelowCamera(expand: Boolean) = updatePrefs { it.copy(expandBelowCamera = expand) }
     fun setEnableSplitPill(enabled: Boolean) = updatePrefs { it.copy(enableSplitPill = enabled) }
+    fun setEnableLiquidMetaball(enabled: Boolean) = updatePrefs { it.copy(enableLiquidMetaball = enabled) }
+    fun setEnableRealAudioVisualizer(enabled: Boolean) = updatePrefs { it.copy(enableRealAudioVisualizer = enabled) }
     fun setEnableAlbumArtTinting(enabled: Boolean) = updatePrefs { it.copy(enableAlbumArtTinting = enabled) }
     fun setEnableMarqueeText(enabled: Boolean) = updatePrefs { it.copy(enableMarqueeText = enabled) }
     fun setEnableBounceFeedback(enabled: Boolean) = updatePrefs { it.copy(enableBounceFeedback = enabled) }
-    fun applyAppearancePreset(presetId: String) = updatePrefs { prefs ->
-        when (presetId) {
-            "stealth" -> prefs.copy(
-                compactWidthDp = 116f,
-                compactHeightDp = 32f,
-                cornerRadiusDp = 22f,
-                transparencyAlpha = 0.98f,
-                showCameraCutoutHole = false,
-                expandBelowCamera = true,
-                accentColorId = "pure_white",
-            )
-            "glass" -> prefs.copy(
-                compactWidthDp = 152f,
-                compactHeightDp = 38f,
-                cornerRadiusDp = 26f,
-                transparencyAlpha = 0.80f,
-                showCameraCutoutHole = true,
-                expandBelowCamera = true,
-                accentColorId = "nothing_red",
-            )
-            "cyber" -> prefs.copy(
-                compactWidthDp = 148f,
-                compactHeightDp = 36f,
-                cornerRadiusDp = 20f,
-                transparencyAlpha = 0.90f,
-                showCameraCutoutHole = true,
-                expandBelowCamera = true,
-                accentColorId = "matrix_cyan",
-            )
-            "emerald" -> prefs.copy(
-                compactWidthDp = 142f,
-                compactHeightDp = 36f,
-                cornerRadiusDp = 24f,
-                transparencyAlpha = 0.92f,
-                showCameraCutoutHole = true,
-                expandBelowCamera = true,
-                accentColorId = "emerald_pulse",
-            )
-            else -> prefs.copy(
-                compactWidthDp = 136f,
-                compactHeightDp = 36f,
-                verticalOffsetDp = 0f,
-                horizontalOffsetDp = 0f,
-                cornerRadiusDp = 24f,
-                transparencyAlpha = 0.94f,
-                showCameraCutoutHole = true,
-                expandBelowCamera = true,
-                accentColorId = "nothing_red",
-            )
-        }
+
+    fun applyThemePreset(preset: NothingThemePreset) = updatePrefs { prefs ->
+        prefs.copy(
+            capsuleDensity = preset.density,
+            compactWidthDp = 136f,
+            compactHeightDp = 36f,
+            cornerRadiusDp = preset.cornerRadiusDp,
+            transparencyAlpha = preset.transparencyAlpha,
+            accentColorId = preset.accentColorId,
+            showCameraCutoutHole = preset.showCameraCutoutHole,
+            expandBelowCamera = true,
+            enableLiquidMetaball = preset.enableLiquidMetaball,
+        )
     }
+
+    fun applyAppearancePreset(presetId: String) {
+        applyThemePreset(NothingThemePreset.fromId(presetId))
+    }
+
     fun resetAppearance() {
         viewModelScope.launch { prefsRepo.resetAppearanceDefaults() }
     }
@@ -192,12 +181,13 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setMicroInteractions(enabled: Boolean) = updatePrefs { it.copy(enableMicroInteractions = enabled) }
     fun setHapticsEnabled(enabled: Boolean) = updatePrefs { it.copy(enableHaptics = enabled) }
 
-    // --- Behavior & v0.2 Feature Updates ---
+    // --- Behavior, Landscape & Smart Feature Updates (v0.3) ---
     fun setAutoExpand(enabled: Boolean) = updatePrefs { it.copy(autoExpandOnEvent = enabled) }
     fun setNotificationDuration(sec: Int) = updatePrefs { it.copy(notificationDurationSec = sec) }
     fun setAutoCollapse(sec: Int) = updatePrefs { it.copy(autoCollapseSec = sec) }
     fun setTapAction(action: IslandTapAction) = updatePrefs { it.copy(tapAction = action) }
     fun setLongPressAction(action: IslandLongPressAction) = updatePrefs { it.copy(longPressAction = action) }
+    fun setDismissSwipeBehavior(behavior: DismissSwipeBehavior) = updatePrefs { it.copy(dismissSwipeBehavior = behavior) }
     fun setMultiEventMode(mode: MultiEventMode) = updatePrefs { it.copy(multiEventMode = mode) }
     fun setQueueBehaviorMode(mode: QueueBehaviorMode) = updatePrefs { prefs ->
         val syncedMulti = if (mode == QueueBehaviorMode.CUSTOM_FALLBACK) {
@@ -211,7 +201,19 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun setNotificationSuppressionMode(mode: NotificationSuppressionMode) =
         updatePrefs { it.copy(notificationSuppressionMode = mode) }
-    fun setHideLandscape(hide: Boolean) = updatePrefs { it.copy(hideInLandscapeFullscreen = hide) }
+    fun setHideLandscape(hide: Boolean) = updatePrefs {
+        it.copy(
+            hideInLandscapeFullscreen = hide,
+            landscapeBehavior = if (hide) LandscapeBehavior.HIDE else LandscapeBehavior.STAY_TOP,
+        )
+    }
+    fun setLandscapeBehavior(behavior: LandscapeBehavior) = updatePrefs {
+        it.copy(
+            landscapeBehavior = behavior,
+            hideInLandscapeFullscreen = behavior == LandscapeBehavior.HIDE,
+        )
+    }
+    fun setHideWhenStatusBarHidden(hide: Boolean) = updatePrefs { it.copy(hideWhenStatusBarHidden = hide) }
     fun setHideWhenIdle(hide: Boolean) = updatePrefs { it.copy(hideWhenIdle = hide) }
     fun setPrivacyMaskNotifications(mask: Boolean) = updatePrefs { it.copy(privacyMaskNotifications = mask) }
     fun setPrivacyMaskOnLockscreen(mask: Boolean) = updatePrefs { it.copy(privacyMaskOnLockscreen = mask) }
@@ -219,6 +221,12 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setShowSystemModeAlerts(show: Boolean) = updatePrefs { it.copy(showSystemModeAlerts = show) }
     fun setOverlayRenderMode(mode: OverlayRenderMode) = updatePrefs { it.copy(overlayRenderMode = mode) }
     fun setEnableQuickReplies(enabled: Boolean) = updatePrefs { it.copy(enableQuickReplies = enabled) }
+    fun setEnableVoiceQuickReply(enabled: Boolean) = updatePrefs { it.copy(enableVoiceQuickReply = enabled) }
+    fun setEnableOtpDetector(enabled: Boolean) = updatePrefs { it.copy(enableOtpDetector = enabled) }
+    fun setEnableSmartNotifGrouping(enabled: Boolean) = updatePrefs { it.copy(enableSmartNotifGrouping = enabled) }
+    fun setAutoDndOnPomodoro(enabled: Boolean) = updatePrefs { it.copy(autoDndOnPomodoro = enabled) }
+    fun setShowBluetoothAudioBattery(enabled: Boolean) = updatePrefs { it.copy(showBluetoothAudioBattery = enabled) }
+
     fun updateQuickReplyPresets(presets: List<String>) = updatePrefs {
         val cleaned = presets.map { s -> s.trim() }.filter { s -> s.isNotBlank() }.distinct().take(3)
         it.copy(quickReplyPresets = if (cleaned.isEmpty()) StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES else cleaned)
@@ -249,6 +257,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
     fun setEnableNetworkSpeedMonitor(enabled: Boolean) = updatePrefs { it.copy(enableNetworkSpeedMonitor = enabled) }
+    fun updateRepoSlug(slug: String) = updatePrefs { it.copy(updateRepoSlug = slug.trim().ifBlank { "AlejandroArbos/DotIsland" }) }
 
     fun movePriorityUp(category: IslandEventCategory) = updatePrefs { prefs ->
         if (category == IslandEventCategory.CALL) return@updatePrefs prefs
@@ -285,21 +294,86 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun addNotificationKeywordFilter(keyword: String) {
+        val clean = keyword.trim().lowercase()
+        if (clean.isBlank()) return
+        updatePrefs { prefs ->
+            prefs.copy(notificationKeywordFilters = (prefs.notificationKeywordFilters + clean).distinct().take(20))
+        }
+    }
+
+    fun removeNotificationKeywordFilter(keyword: String) {
+        updatePrefs { prefs ->
+            prefs.copy(notificationKeywordFilters = prefs.notificationKeywordFilters.filterNot { it.equals(keyword, ignoreCase = true) })
+        }
+    }
+
     fun clearBlockedApps() {
         updatePrefs {
             it.copy(
                 blockedNotificationPackages = emptySet(),
                 appNotificationRules = emptyMap(),
+                notificationKeywordFilters = emptyList(),
             )
         }
     }
 
-    // --- Tools & Demo Mode ---
+    // --- Easy Backup / Update Support ---
+    fun buildExportConfigJson(): String = PreferencesRepository.exportConfigJson(preferences.value)
+
+    fun importConfigJson(rawJson: String): Boolean {
+        val current = preferences.value
+        val parsed = PreferencesRepository.importConfigJson(rawJson, current)
+        return if (parsed != null) {
+            viewModelScope.launch {
+                prefsRepo.update { parsed.copy(onboardingCompleted = true) }
+            }
+            _configTransferStatus.value = "Configuración importada correctamente"
+            true
+        } else {
+            _configTransferStatus.value = "Archivo JSON no válido o incompatible"
+            false
+        }
+    }
+
+    fun setConfigTransferStatus(message: String?) {
+        _configTransferStatus.value = message
+    }
+
+    fun checkForAppUpdate() {
+        if (_updateCheckLoading.value) return
+        viewModelScope.launch {
+            _updateCheckLoading.value = true
+            _updateCheckResult.value = GitHubUpdateChecker.checkLatestRelease(
+                repoSlug = preferences.value.updateRepoSlug,
+                currentVersionName = BuildConfig.VERSION_NAME,
+            )
+            _updateCheckLoading.value = false
+        }
+    }
+
+    // --- Tools, Pomodoro & Demo Mode ---
     fun startCountdown(seconds: Long, label: String) = app.timerEngine.startCountdown(seconds, label)
     fun startStopwatch() = app.timerEngine.startStopwatch()
+    fun startPomodoro(focusMin: Int = 25, breakMin: Int = 5, cycles: Int = 4) {
+        app.timerEngine.startPomodoro(
+            focusMinutes = focusMin,
+            breakMinutes = breakMin,
+            cycles = cycles,
+            autoDnd = preferences.value.autoDndOnPomodoro,
+        )
+    }
+    fun skipPomodoroPhase() = app.timerEngine.skipPomodoroPhase()
     fun toggleTimerPause() = app.timerEngine.togglePauseResume()
     fun addTimerMinute() = app.timerEngine.addTimeSeconds(60L)
     fun stopTimer() = app.timerEngine.stopAndClear()
+
+    fun selectRingerProfile(mode: Int) {
+        app.systemHardwareController.setRingerProfile(mode)
+    }
+    fun toggleDnd() {
+        app.systemHardwareController.toggleDnd()
+    }
 
     fun triggerMusicPlusNotifDemo() {
         eventManager.triggerDemoScenario(DemoScenario.MUSIC)

@@ -104,6 +104,9 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
     val recorderSnapshot by viewModel.recorderSnapshot.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val appsLoading by viewModel.appsLoading.collectAsStateWithLifecycle()
+    val updateCheckLoading by viewModel.updateCheckLoading.collectAsStateWithLifecycle()
+    val updateCheckResult by viewModel.updateCheckResult.collectAsStateWithLifecycle()
+    val configTransferStatus by viewModel.configTransferStatus.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissions()
@@ -185,6 +188,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             islandState = islandState,
                             callbacks = viewModel.actionDispatcher,
                             onSelectStage = viewModel::setPreviewStage,
+                            onCapsuleDensityChange = viewModel::updateCapsuleDensity,
                             onWidthChange = viewModel::updateCompactWidth,
                             onHeightChange = viewModel::updateCompactHeight,
                             onVerticalOffsetChange = viewModel::updateVerticalOffset,
@@ -195,11 +199,13 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onShowCameraCutoutChange = viewModel::setShowCameraCutout,
                             onExpandBelowCameraChange = viewModel::setExpandBelowCamera,
                             onEnableSplitPillChange = viewModel::setEnableSplitPill,
+                            onEnableLiquidMetaballChange = viewModel::setEnableLiquidMetaball,
+                            onEnableRealAudioVisualizerChange = viewModel::setEnableRealAudioVisualizer,
                             onEnableAlbumArtTintingChange = viewModel::setEnableAlbumArtTinting,
                             onEnableMarqueeTextChange = viewModel::setEnableMarqueeText,
                             onEnableBounceFeedbackChange = viewModel::setEnableBounceFeedback,
                             onOpenCalibrator = { navController.navigate(NavRoutes.CALIBRATOR) },
-                            onApplyPreset = viewModel::applyAppearancePreset,
+                            onApplyThemePreset = viewModel::applyThemePreset,
                             onReset = viewModel::resetAppearance,
                             contentPadding = innerPadding,
                         )
@@ -231,17 +237,24 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onAutoCollapseChange = viewModel::setAutoCollapse,
                             onTapActionChange = viewModel::setTapAction,
                             onLongPressActionChange = viewModel::setLongPressAction,
+                            onDismissSwipeBehaviorChange = viewModel::setDismissSwipeBehavior,
                             onMultiEventModeChange = viewModel::setMultiEventMode,
                             onQueueBehaviorModeChange = viewModel::setQueueBehaviorMode,
                             onNotificationSuppressionModeChange = viewModel::setNotificationSuppressionMode,
                             onOverlayRenderModeChange = viewModel::setOverlayRenderMode,
-                            onHideLandscapeChange = viewModel::setHideLandscape,
+                            onLandscapeBehaviorChange = viewModel::setLandscapeBehavior,
+                            onHideWhenStatusBarHiddenChange = viewModel::setHideWhenStatusBarHidden,
                             onHideWhenIdleChange = viewModel::setHideWhenIdle,
                             onPrivacyMaskChange = viewModel::setPrivacyMaskNotifications,
                             onPrivacyMaskLockscreenChange = viewModel::setPrivacyMaskOnLockscreen,
                             onHideOnLockscreenChange = viewModel::setHideOnLockscreen,
                             onSystemModeAlertsChange = viewModel::setShowSystemModeAlerts,
                             onEnableQuickRepliesChange = viewModel::setEnableQuickReplies,
+                            onEnableVoiceQuickReplyChange = viewModel::setEnableVoiceQuickReply,
+                            onEnableOtpDetectorChange = viewModel::setEnableOtpDetector,
+                            onEnableSmartNotifGroupingChange = viewModel::setEnableSmartNotifGrouping,
+                            onAutoDndOnPomodoroChange = viewModel::setAutoDndOnPomodoro,
+                            onShowBluetoothAudioBatteryChange = viewModel::setShowBluetoothAudioBattery,
                             onUpdateQuickReplyPresets = viewModel::updateQuickReplyPresets,
                             onEdgeSwipeControlChange = viewModel::setEdgeSwipeControl,
                             onToggleStandbyShortcut = viewModel::toggleStandbyShortcut,
@@ -264,6 +277,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             isLoading = appsLoading,
                             prefs = prefs,
                             onSetAppRule = viewModel::setAppNotificationRule,
+                            onAddKeywordFilter = viewModel::addNotificationKeywordFilter,
+                            onRemoveKeywordFilter = viewModel::removeNotificationKeywordFilter,
                             onClearCustomRules = viewModel::clearBlockedApps,
                             onBack = { navController.popBackStack() },
                             contentPadding = innerPadding,
@@ -279,6 +294,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             recorderSnapshot = recorderSnapshot,
                             onStartTimer = viewModel::startCountdown,
                             onStartStopwatch = viewModel::startStopwatch,
+                            onStartPomodoro = { viewModel.startPomodoro() },
+                            onSkipPomodoroPhase = viewModel::skipPomodoroPhase,
                             onToggleTimerPause = viewModel::toggleTimerPause,
                             onAddTimerMinute = viewModel::addTimerMinute,
                             onStopTimer = viewModel::stopTimer,
@@ -307,8 +324,16 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                         PermissionsScreen(
                             prefs = prefs,
                             permissions = permissions,
+                            updateCheckLoading = updateCheckLoading,
+                            updateCheckResult = updateCheckResult,
+                            configTransferStatus = configTransferStatus,
                             onRefreshPermissions = viewModel::refreshPermissions,
                             onRestartOverlay = viewModel::restartOverlayService,
+                            onUpdateRepoSlug = viewModel::updateRepoSlug,
+                            onCheckForUpdate = viewModel::checkForAppUpdate,
+                            onExportConfigJson = viewModel::buildExportConfigJson,
+                            onImportConfigJson = viewModel::importConfigJson,
+                            onSetConfigTransferStatus = viewModel::setConfigTransferStatus,
                             contentPadding = innerPadding,
                         )
                     }

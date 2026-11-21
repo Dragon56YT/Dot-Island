@@ -6,7 +6,6 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Looper
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
@@ -35,6 +34,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.DotIslandApplication
+import com.example.data.prefs.LandscapeBehavior
 import com.example.data.prefs.OverlayRenderMode
 import com.example.domain.model.IslandStage
 import com.example.ui.island.DotIslandCapsule
@@ -54,7 +54,8 @@ private data class OverlayLayoutConfig(
     val verticalOffsetDp: Float,
     val horizontalOffsetDp: Float,
     val compactHeightDp: Float,
-    val hideLandscape: Boolean,
+    val landscapeBehavior: LandscapeBehavior,
+    val hideWhenStatusBarHidden: Boolean,
     val hideWhenIdle: Boolean,
     val hideOnLockscreen: Boolean,
     val isIdle: Boolean,
@@ -89,6 +90,7 @@ class OverlayWindowHost(
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isLandscape: Boolean =
         serviceContext.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private var statusBarHiddenByInsets: Boolean = false
     private var isDestroyed: Boolean = false
     private var yAnimator: ValueAnimator? = null
     private var targetAnimatedY: Int? = null
@@ -136,10 +138,11 @@ class OverlayWindowHost(
         val geometry = computeOverlayGeometry(
             verticalOffsetDp = prefs.verticalOffsetDp,
             horizontalOffsetDp = prefs.horizontalOffsetDp,
-            compactHeightDp = prefs.compactHeightDp,
+            compactHeightDp = prefs.scaledCompactHeightDp(),
             anchorBelowStatusBar = anchorBelow,
             isExpanded = state.stage != IslandStage.COMPACT,
             expandBelowCamera = prefs.expandBelowCamera,
+            landscapeBehavior = prefs.effectiveLandscapeBehavior(),
         )
         targetAnimatedY = geometry.yPx
         maxBoundsDpState.value = geometry.maxAvailableWidthDp to geometry.maxAvailableHeightDp
@@ -154,7 +157,7 @@ class OverlayWindowHost(
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = geometry.gravity
             x = geometry.xPx
             y = geometry.yPx
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
@@ -213,6 +216,16 @@ class OverlayWindowHost(
             setViewTreeLifecycleOwner(this@OverlayWindowHost)
             setViewTreeViewModelStoreOwner(this@OverlayWindowHost)
             setViewTreeSavedStateRegistryOwner(this@OverlayWindowHost)
+            setOnApplyWindowInsetsListener { v, insets ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val hidden = !insets.isVisible(WindowInsets.Type.statusBars())
+                    if (hidden != statusBarHiddenByInsets) {
+                        statusBarHiddenByInsets = hidden
+                        v.post { if (!isDestroyed) syncCurrentLayout() }
+                    }
+                }
+                v.onApplyWindowInsets(insets)
+            }
             addView(
                 composeView,
                 FrameLayout.LayoutParams(
@@ -254,6 +267,7 @@ class OverlayWindowHost(
         yAnimator?.cancel()
         yAnimator = null
         targetAnimatedY = null
+        statusBarHiddenByInsets = false
         app.setInlineReplyFocused(false)
         overlayView?.let { view ->
             runCatching { windowManager.removeViewImmediate(view) }
@@ -314,8 +328,9 @@ class OverlayWindowHost(
                 OverlayLayoutConfig(
                     verticalOffsetDp = prefs.verticalOffsetDp,
                     horizontalOffsetDp = prefs.horizontalOffsetDp,
-                    compactHeightDp = prefs.compactHeightDp,
-                    hideLandscape = prefs.hideInLandscapeFullscreen,
+                    compactHeightDp = prefs.scaledCompactHeightDp(),
+                    landscapeBehavior = prefs.effectiveLandscapeBehavior(),
+                    hideWhenStatusBarHidden = prefs.hideWhenStatusBarHidden,
                     hideWhenIdle = prefs.hideWhenIdle,
                     hideOnLockscreen = prefs.hideOnLockscreen,
                     isIdle = isIdle,
@@ -344,8 +359,9 @@ class OverlayWindowHost(
             OverlayLayoutConfig(
                 verticalOffsetDp = p.verticalOffsetDp,
                 horizontalOffsetDp = p.horizontalOffsetDp,
-                compactHeightDp = p.compactHeightDp,
-                hideLandscape = p.hideInLandscapeFullscreen,
+                compactHeightDp = p.scaledCompactHeightDp(),
+                landscapeBehavior = p.effectiveLandscapeBehavior(),
+                hideWhenStatusBarHidden = p.hideWhenStatusBarHidden,
                 hideWhenIdle = p.hideWhenIdle,
                 hideOnLockscreen = p.hideOnLockscreen,
                 isIdle = isIdle,
@@ -379,16 +395,21 @@ class OverlayWindowHost(
         sleepHideJob?.cancel()
         sleepHideJob = null
 
-        val hideImmediate = (isLandscape && cfg.hideLandscape) ||
+        val hideForLockOrLandscape = (isLandscape && cfg.landscapeBehavior == LandscapeBehavior.HIDE) ||
             (cfg.hideOnLockscreen && cfg.isDeviceLocked)
+        val hideForStatusBar = cfg.hideWhenStatusBarHidden && statusBarHiddenByInsets
+        val hideImmediate = hideForLockOrLandscape || hideForStatusBar
         val isSleeping = !cfg.isScreenInteractive
 
         if (hideImmediate) {
-            view.visibility = View.GONE
+            if (cfg.stage != IslandStage.COMPACT) {
+                app.eventManager.collapseToCompact()
+            }
+            // Keep View.INVISIBLE when hidden solely by immersive status bar so WindowInsets still dispatch on exit
+            view.visibility = if (hideForLockOrLandscape) View.GONE else View.INVISIBLE
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
         } else if (isSleeping) {
-            // Keep visible briefly (~180ms) so the capsule's smooth closing shrink/fade transition renders before GONE
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
             if (view.visibility == View.VISIBLE) {
@@ -454,8 +475,10 @@ class OverlayWindowHost(
             anchorBelowStatusBar = anchorBelow,
             isExpanded = cfg.stage != IslandStage.COMPACT,
             expandBelowCamera = cfg.expandBelowCamera,
+            landscapeBehavior = cfg.landscapeBehavior,
         )
         maxBoundsDpState.value = geometry.maxAvailableWidthDp to geometry.maxAvailableHeightDp
+        params.gravity = geometry.gravity
         params.x = geometry.xPx
 
         val currentY = params.y
@@ -475,7 +498,6 @@ class OverlayWindowHost(
         } else if (targetAnimatedY != destY) {
             targetAnimatedY = destY
             yAnimator?.cancel()
-            // Flush flags/blur/width immediately before sliding Y cleanly below camera cutout
             runCatching { windowManager.updateViewLayout(view, params) }
             yAnimator = ValueAnimator.ofInt(currentY, destY).apply {
                 duration = 195L
@@ -504,6 +526,7 @@ class OverlayWindowHost(
         anchorBelowStatusBar: Boolean,
         isExpanded: Boolean,
         expandBelowCamera: Boolean,
+        landscapeBehavior: LandscapeBehavior,
     ): OverlayPositionResult {
         val dm = serviceContext.resources.displayMetrics
         val density = dm.density
@@ -513,6 +536,9 @@ class OverlayWindowHost(
         var cutoutCenterX: Int? = null
         var cutoutHeight = 0
         var cutoutBottom: Int? = null
+        var cutoutLeftWidth = 0
+        var cutoutRightWidth = 0
+        var cutoutSideCenterY: Int? = null
         var safeInsetTop = 0
         var statusBarTop = 0
         var navBarBottom = 0
@@ -529,6 +555,18 @@ class OverlayWindowHost(
                 cutoutCenterY = topRect.centerY()
                 cutoutCenterX = topRect.centerX()
                 cutoutBottom = topRect.bottom
+            }
+            val leftRect = cutout?.boundingRectLeft
+            if (leftRect != null && !leftRect.isEmpty) {
+                cutoutLeftWidth = leftRect.width()
+                cutoutSideCenterY = leftRect.centerY()
+            }
+            val rightRect = cutout?.boundingRectRight
+            if (rightRect != null && !rightRect.isEmpty) {
+                cutoutRightWidth = rightRect.width()
+                if (cutoutSideCenterY == null) {
+                    cutoutSideCenterY = rightRect.centerY()
+                }
             }
             safeInsetTop = cutout?.safeInsetTop ?: 0
             val statusInsets = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
@@ -560,6 +598,10 @@ class OverlayWindowHost(
             anchorBelowStatusBar = anchorBelowStatusBar,
             isExpanded = isExpanded,
             expandBelowCamera = expandBelowCamera,
+            landscapeBehavior = landscapeBehavior,
+            cutoutLeftWidth = cutoutLeftWidth,
+            cutoutRightWidth = cutoutRightWidth,
+            cutoutSideCenterY = cutoutSideCenterY,
         )
     }
 }

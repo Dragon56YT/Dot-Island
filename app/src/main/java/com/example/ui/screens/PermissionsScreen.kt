@@ -28,8 +28,12 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LockOpen
@@ -40,9 +44,13 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,10 +63,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.core.system.GitHubUpdateChecker
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
+import com.example.core.system.UpdateCheckResult
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.OverlayRenderMode
 import com.example.ui.components.NothingCard
@@ -81,8 +93,16 @@ import kotlinx.coroutines.delay
 fun PermissionsScreen(
     prefs: IslandPreferences,
     permissions: PermissionStatusSnapshot,
+    updateCheckLoading: Boolean = false,
+    updateCheckResult: UpdateCheckResult? = null,
+    configTransferStatus: String? = null,
     onRefreshPermissions: () -> Unit,
     onRestartOverlay: () -> Unit,
+    onUpdateRepoSlug: (String) -> Unit = {},
+    onCheckForUpdate: () -> Unit = {},
+    onExportConfigJson: () -> String = { "{}" },
+    onImportConfigJson: (String) -> Boolean = { false },
+    onSetConfigTransferStatus: (String?) -> Unit = {},
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
@@ -91,6 +111,7 @@ fun PermissionsScreen(
     var showRestrictedSteps by remember(permissions.corePermissionsReady) {
         mutableStateOf(!permissions.corePermissionsReady)
     }
+    var repoSlugDraft by remember(prefs.updateRepoSlug) { mutableStateOf(prefs.updateRepoSlug) }
 
     LaunchedEffect(restartConfirmed) {
         if (restartConfirmed) {
@@ -110,6 +131,36 @@ fun PermissionsScreen(
     val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { onRefreshPermissions() }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            val payload = onExportConfigJson()
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
+                true
+            } ?: false
+        }.getOrDefault(false)
+        onSetConfigTransferStatus(
+            if (ok) "Copia JSON exportada correctamente" else "No se pudo guardar la copia JSON",
+        )
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val raw = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+        if (raw.isNullOrBlank()) {
+            onSetConfigTransferStatus("No se pudo leer el archivo JSON")
+        } else {
+            onImportConfigJson(raw)
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -137,7 +188,7 @@ fun PermissionsScreen(
                         ),
                     )
                     Text(
-                        text = "Verificación real en vivo desde el sistema Android",
+                        text = "Verificación real, copias de seguridad JSON y actualizaciones directas",
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                     )
                 }
@@ -253,26 +304,10 @@ fun PermissionsScreen(
                                 color = NothingGrayLight,
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "1. Ve al menú de aplicaciones y mantén pulsado el icono de Dot Island.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NothingWhite,
-                                )
-                                Text(
-                                    text = "2. Pulsa el botón de información (ⓘ Info de la app) o usa el botón inferior.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NothingWhite,
-                                )
-                                Text(
-                                    text = "3. Toca los tres puntos (⋮) en la esquina superior derecha.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NothingWhite,
-                                )
-                                Text(
-                                    text = "4. Elige «Permitir ajustes restringidos» y vuelve aquí para activar los permisos.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NothingWhite,
-                                )
+                                Text("1. Ve al menú de aplicaciones y mantén pulsado el icono de Dot Island.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
+                                Text("2. Pulsa el botón de información (ⓘ Info de la app) o usa el botón inferior.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
+                                Text("3. Toca los tres puntos (⋮) en la esquina superior derecha.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
+                                Text("4. Elige «Permitir ajustes restringidos» y vuelve aquí para activar los permisos.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
                             }
                             OutlinedButton(
                                 onClick = { context.startActivity(PermissionsChecker.appDetailsSettingsIntent(context)) },
@@ -290,7 +325,7 @@ fun PermissionsScreen(
             item {
                 PermissionAuditCard(
                     title = "Sobre barra de estado (Accesibilidad)",
-                    description = "Recomendado para Nothing Phone (3a) y Android 14–17: dibuja encima de los iconos del sistema y recibe toques directamente sobre la cámara. Si aparece bloqueado por 'Ajuste restringido', abre Info de la app → ⋮ → Permitir ajustes restringidos.",
+                    description = "Recomendado para Nothing Phone (3a) y Android 14–17: dibuja encima de los iconos del sistema y recibe toques directamente sobre la cámara.",
                     granted = permissions.accessibilityGranted,
                     icon = Icons.Rounded.AccessibilityNew,
                     actionLabel = "Abrir Accesibilidad",
@@ -322,6 +357,17 @@ fun PermissionsScreen(
 
             item { NothingSectionHeader(title = "Permisos opcionales y hardware") }
 
+            item {
+                PermissionAuditCard(
+                    title = "Control de No Molestar (DND)",
+                    description = "Necesario para alternar Silencio / DND desde Standby y activar No Molestar automático en Pomodoro.",
+                    granted = permissions.dndPolicyGranted,
+                    icon = Icons.Rounded.DoNotDisturbOn,
+                    actionLabel = "Conceder acceso DND",
+                    onAction = { context.startActivity(PermissionsChecker.dndPolicySettingsIntent()) },
+                )
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 item {
                     PermissionAuditCard(
@@ -339,7 +385,7 @@ fun PermissionsScreen(
                 item {
                     PermissionAuditCard(
                         title = "Dispositivos Bluetooth",
-                        description = "Lee el nombre y tipo de auriculares/relojes al conectarse (ej. Nothing Ear).",
+                        description = "Lee el nombre, tipo y batería de auriculares/relojes al conectarse (ej. Nothing Ear).",
                         granted = permissions.bluetoothConnectGranted,
                         icon = Icons.Rounded.Bluetooth,
                         actionLabel = "Solicitar acceso Bluetooth",
@@ -370,6 +416,169 @@ fun PermissionsScreen(
                 )
             }
 
+            item { NothingSectionHeader(title = "Actualización fácil y Copia JSON", trailing = "SIN PERDER AJUSTES") }
+
+            item {
+                NothingCard(borderColor = accent.copy(alpha = 0.4f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = accent)
+                        Column {
+                            Text("Actualizar sin desinstalar + Backup JSON", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(
+                                text = "Cada build de GitHub usa firma consistente para actualizar encima conservando ajustes y permisos.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { exportJsonLauncher.launch("dot-island-backup-v${BuildConfig.VERSION_NAME}.json") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_export_config_json"),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                        ) {
+                            Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                            Text(" Exportar JSON", color = NothingWhite, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_import_config_json"),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, NothingBorder),
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = NothingWhite, modifier = Modifier.size(16.dp))
+                            Text(" Importar JSON", color = NothingWhite, maxLines = 1)
+                        }
+                    }
+
+                    if (!configTransferStatus.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NothingSurfaceElevated,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = configTransferStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingWhite,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = repoSlugDraft,
+                        onValueChange = {
+                            repoSlugDraft = it
+                            onUpdateRepoSlug(it)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Repositorio GitHub (usuario/repo)", style = MaterialTheme.typography.labelSmall) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accent,
+                            unfocusedBorderColor = NothingBorder,
+                            focusedContainerColor = NothingSurfaceElevated,
+                            unfocusedContainerColor = NothingSurfaceElevated,
+                            focusedTextColor = NothingWhite,
+                            unfocusedTextColor = NothingWhite,
+                            focusedLabelColor = accent,
+                            unfocusedLabelColor = NothingGrayLight,
+                        ),
+                    )
+
+                    Button(
+                        onClick = onCheckForUpdate,
+                        enabled = !updateCheckLoading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_check_github_update"),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                        ),
+                    ) {
+                        if (updateCheckLoading) {
+                            CircularProgressIndicator(
+                                color = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Text(" Buscando en GitHub...")
+                        } else {
+                            Text("Buscar actualización en GitHub Releases")
+                        }
+                    }
+
+                    when (updateCheckResult) {
+                        is UpdateCheckResult.UpToDate -> {
+                            Text(
+                                text = "✓ Estás en la última versión (v${updateCheckResult.currentVersion})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingEmerald,
+                            )
+                        }
+                        is UpdateCheckResult.UpdateAvailable -> {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = NothingEmerald.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.6f)),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Nueva versión disponible: v${updateCheckResult.latestVersion}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = NothingEmerald,
+                                    )
+                                    if (updateCheckResult.releaseNotes.isNotBlank()) {
+                                        Text(
+                                            text = updateCheckResult.releaseNotes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = NothingGrayLight,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val targetUrl = updateCheckResult.directApkUrl ?: updateCheckResult.releaseUrl
+                                            GitHubUpdateChecker.openReleaseInBrowser(context, targetUrl)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, NothingEmerald),
+                                    ) {
+                                        Text("Descargar APK / Abrir Release", color = NothingWhite)
+                                    }
+                                }
+                            }
+                        }
+                        is UpdateCheckResult.Error -> {
+                            Text(
+                                text = "Nota: ${updateCheckResult.message}. Si tu repo es privado, descarga el APK directamente desde GitHub Releases o Actions en tu navegador.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                            )
+                        }
+                        null -> Unit
+                    }
+                }
+            }
+
             item { NothingSectionHeader(title = "Estado del servicio y privacidad") }
 
             item {
@@ -390,18 +599,14 @@ fun PermissionsScreen(
                             "ACTIVO (Foreground SpecialUse • Bajo barra de estado)"
                         else -> "ACTIVO (Foreground SpecialUse • Estándar)"
                     }
+                    Text("• Estado del motor flotante: $activeEngineStatus", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
                     Text(
-                        text = "• Estado del motor flotante: $activeEngineStatus",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NothingWhite,
-                    )
-                    Text(
-                        text = "• Procesamiento 100% local: sin servidores, sin telemetría externa y con canRetrieveWindowContent=false (el servicio de Accesibilidad solo eleva la capa visual de la cápsula y nunca lee tu pantalla).",
+                        text = "• Procesamiento 100% local: sin servidores, sin telemetría y con canRetrieveWindowContent=false.",
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
                     Text(
-                        text = "• Alcance del sistema: Dot Island utiliza exclusivamente NotificationListenerService, MediaSessionManager, WindowManager/AccessibilityOverlay y BroadcastReceiver oficiales.",
+                        text = "• Hardware Phone (3a): SDK Ketchum 24111 integrado de forma nativa con liberación segura en reposo.",
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -435,7 +640,7 @@ fun PermissionsScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v0.2") }
+            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v0.3") }
 
             item {
                 NothingCard(borderColor = accent.copy(alpha = 0.45f)) {
@@ -453,7 +658,7 @@ fun PermissionsScreen(
                                 ),
                             )
                             Text(
-                                text = "Versión v0.2 • Nothing Phone (3a) & Nothing OS 5.0",
+                                text = "Versión v0.3 Beta • Nothing Phone (3a) & Nothing OS 5.0",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     color = accent,
@@ -462,9 +667,9 @@ fun PermissionsScreen(
                         }
                     }
                     CreditRow(label = "Creador / Autor", value = "Alejandro Arbós Gómez")
-                    CreditRow(label = "Versión", value = "v0.2")
+                    CreditRow(label = "Versión", value = "v0.3 (${BuildConfig.VERSION_CODE})")
                     CreditRow(label = "Arquitectura", value = "Kotlin • Jetpack Compose • Local DataStore")
-                    CreditRow(label = "Diseño", value = "Nothing OS 5.0 Dot-Matrix Adaptive UI")
+                    CreditRow(label = "Diseño", value = "Nothing OS 5.0 Dot-Matrix & Glyph 24111")
                 }
             }
         }

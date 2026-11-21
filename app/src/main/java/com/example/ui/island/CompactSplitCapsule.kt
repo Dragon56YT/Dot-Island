@@ -1,5 +1,6 @@
 package com.example.ui.island
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,7 +34,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -75,106 +81,166 @@ fun CompactSplitCapsuleContent(
     val animateMicro = prefs.enableMicroInteractions && state.isScreenInteractive
     val showUltraHalo = prefs.animationProfile == AnimationProfile.ULTRA && animateMicro
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 8.dp)
             .testTag("compact_split_pill"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Left liquid node: Primary Event
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(50))
-                .background(NothingSurfaceElevated.copy(alpha = 0.55f))
-                .padding(horizontal = 6.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            SplitEventGlyph(
-                event = primary,
-                accentColor = accentColor,
-                animateMicro = animateMicro,
-                showUltraHalo = showUltraHalo,
-            )
-            Text(
-                text = compactSplitPrimaryMetric(primary),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = NothingWhite,
-                    fontSize = 9.sp,
-                ),
-                maxLines = 1,
-            )
-        }
-
-        // Center punch-hole camera bridge
-        if (showCameraCutoutHole) {
-            Box(
+        if (prefs.enableLiquidMetaball) {
+            Canvas(
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF0B0B0B))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 5.dp)
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.7f)),
-            )
-        }
-
-        // Right liquid node: Secondary Event + extra badge if 3+
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(50))
-                .background(NothingSurfaceElevated.copy(alpha = 0.55f))
-                .padding(horizontal = 6.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .fillMaxSize()
+                    .testTag("compact_metaball_canvas"),
             ) {
+                val w = size.width
+                val h = size.height
+                val midX = w / 2f
+                val midY = h / 2f
+                val waistHalfH = h * 0.28f
+                val neckSpan = w * 0.14f
+
+                val bridgePath = Path().apply {
+                    moveTo(midX - neckSpan, midY - h * 0.42f)
+                    cubicTo(
+                        midX - neckSpan * 0.45f,
+                        midY - waistHalfH,
+                        midX + neckSpan * 0.45f,
+                        midY - waistHalfH,
+                        midX + neckSpan,
+                        midY - h * 0.42f,
+                    )
+                    lineTo(midX + neckSpan, midY + h * 0.42f)
+                    cubicTo(
+                        midX + neckSpan * 0.45f,
+                        midY + waistHalfH,
+                        midX - neckSpan * 0.45f,
+                        midY + waistHalfH,
+                        midX - neckSpan,
+                        midY + h * 0.42f,
+                    )
+                    close()
+                }
+                drawPath(
+                    path = bridgePath,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            NothingSurfaceElevated.copy(alpha = 0.35f),
+                            accentColor.copy(alpha = if (showUltraHalo) 0.22f else 0.12f),
+                            NothingSurfaceElevated.copy(alpha = 0.35f),
+                        ),
+                        startX = midX - neckSpan,
+                        endX = midX + neckSpan,
+                    ),
+                )
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.08f),
+                    topLeft = Offset(4f, 3f),
+                    size = Size((w - 8f).coerceAtLeast(1f), (h - 6f).coerceAtLeast(1f)),
+                    cornerRadius = CornerRadius(h / 2f, h / 2f),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Left liquid node: Primary Event
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
+                    .background(NothingSurfaceElevated.copy(alpha = 0.55f))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                SplitEventGlyph(
+                    event = primary,
+                    accentColor = accentColor,
+                    animateMicro = animateMicro,
+                    showUltraHalo = showUltraHalo,
+                )
                 Text(
-                    text = compactSplitSecondaryMetric(secondary),
+                    text = compactSplitPrimaryMetric(primary),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = NothingGrayLight,
+                        color = NothingWhite,
                         fontSize = 9.sp,
                     ),
                     maxLines = 1,
                 )
-                SplitEventGlyph(
-                    event = secondary,
-                    accentColor = accentColor,
-                    animateMicro = animateMicro,
-                    showUltraHalo = false,
+            }
+
+            // Center punch-hole camera bridge
+            if (showCameraCutoutHole) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0B0B0B))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape),
                 )
-                val extraRemainder = (state.activeEvents.size - 2).coerceAtLeast(0)
-                if (extraRemainder > 0 && prefs.multiEventMode == MultiEventMode.SHOW_COUNT_BADGE) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(accentColor)
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                    ) {
-                        Text(
-                            text = "+$extraRemainder",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                            ),
-                        )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 5.dp)
+                        .size(4.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.7f)),
+                )
+            }
+
+            // Right liquid node: Secondary Event + extra badge if 3+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
+                    .background(NothingSurfaceElevated.copy(alpha = 0.55f))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = compactSplitSecondaryMetric(secondary),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = NothingGrayLight,
+                            fontSize = 9.sp,
+                        ),
+                        maxLines = 1,
+                    )
+                    SplitEventGlyph(
+                        event = secondary,
+                        accentColor = accentColor,
+                        animateMicro = animateMicro,
+                        showUltraHalo = false,
+                    )
+                    val extraRemainder = (state.activeEvents.size - 2).coerceAtLeast(0)
+                    if (extraRemainder > 0 && prefs.multiEventMode == MultiEventMode.SHOW_COUNT_BADGE) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = "+$extraRemainder",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                ),
+                            )
+                        }
                     }
                 }
             }

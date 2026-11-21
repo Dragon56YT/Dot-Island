@@ -15,6 +15,8 @@ import com.example.domain.model.IslandEventCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "dot_island_prefs")
@@ -26,6 +28,7 @@ class PreferencesRepository(private val context: Context) {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val OVERLAY_RENDER_MODE = stringPreferencesKey("overlay_render_mode")
 
+        val CAPSULE_DENSITY = stringPreferencesKey("capsule_density")
         val COMPACT_WIDTH_DP = floatPreferencesKey("compact_width_dp")
         val COMPACT_HEIGHT_DP = floatPreferencesKey("compact_height_dp")
         val VERTICAL_OFFSET_DP = floatPreferencesKey("vertical_offset_dp")
@@ -35,6 +38,8 @@ class PreferencesRepository(private val context: Context) {
         val ACCENT_COLOR_ID = stringPreferencesKey("accent_color_id")
         val SHOW_CAMERA_CUTOUT = booleanPreferencesKey("show_camera_cutout")
         val EXPAND_BELOW_CAMERA = booleanPreferencesKey("expand_below_camera")
+        val ENABLE_LIQUID_METABALL = booleanPreferencesKey("enable_liquid_metaball")
+        val ENABLE_REAL_AUDIO_VISUALIZER = booleanPreferencesKey("enable_real_audio_visualizer")
 
         val ANIMATION_PROFILE = stringPreferencesKey("animation_profile")
         val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
@@ -48,9 +53,12 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_COLLAPSE_SEC = intPreferencesKey("auto_collapse_sec")
         val TAP_ACTION = stringPreferencesKey("tap_action")
         val LONG_PRESS_ACTION = stringPreferencesKey("long_press_action")
+        val DISMISS_SWIPE_BEHAVIOR = stringPreferencesKey("dismiss_swipe_behavior")
         val MULTI_EVENT_MODE = stringPreferencesKey("multi_event_mode")
         val NOTIFICATION_SUPPRESSION_MODE = stringPreferencesKey("notification_suppression_mode")
         val HIDE_LANDSCAPE = booleanPreferencesKey("hide_landscape")
+        val LANDSCAPE_BEHAVIOR = stringPreferencesKey("landscape_behavior")
+        val HIDE_WHEN_STATUS_BAR_HIDDEN = booleanPreferencesKey("hide_when_status_bar_hidden")
         val HIDE_WHEN_IDLE = booleanPreferencesKey("hide_when_idle")
         val PRIVACY_MASK_NOTIFS = booleanPreferencesKey("privacy_mask_notifs")
         val PRIVACY_MASK_LOCKSCREEN = booleanPreferencesKey("privacy_mask_lockscreen")
@@ -64,14 +72,21 @@ class PreferencesRepository(private val context: Context) {
         val ENABLE_MARQUEE_TEXT = booleanPreferencesKey("enable_marquee_text")
         val ENABLE_BOUNCE_FEEDBACK = booleanPreferencesKey("enable_bounce_feedback")
         val ENABLE_QUICK_REPLIES = booleanPreferencesKey("enable_quick_replies")
+        val ENABLE_VOICE_QUICK_REPLY = booleanPreferencesKey("enable_voice_quick_reply")
+        val ENABLE_OTP_DETECTOR = booleanPreferencesKey("enable_otp_detector")
+        val ENABLE_SMART_NOTIF_GROUPING = booleanPreferencesKey("enable_smart_notif_grouping")
+        val AUTO_DND_ON_POMODORO = booleanPreferencesKey("auto_dnd_on_pomodoro")
+        val SHOW_BT_AUDIO_BATTERY = booleanPreferencesKey("show_bt_audio_battery")
         val QUICK_REPLY_PRESETS = stringPreferencesKey("quick_reply_presets")
         val EDGE_SWIPE_CONTROL = stringPreferencesKey("edge_swipe_control")
         val STANDBY_SHORTCUTS = stringPreferencesKey("standby_shortcuts")
         val ENABLE_GLYPH_SYNC = booleanPreferencesKey("enable_glyph_sync")
         val ENABLE_NETWORK_SPEED_MONITOR = booleanPreferencesKey("enable_network_speed_monitor")
+        val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
 
         val BLOCKED_PACKAGES = stringSetPreferencesKey("blocked_packages")
         val APP_NOTIFICATION_RULES = stringPreferencesKey("app_notification_rules")
+        val NOTIFICATION_KEYWORD_FILTERS = stringPreferencesKey("notification_keyword_filters")
     }
 
     val preferencesFlow: Flow<IslandPreferences> = context.dataStore.data
@@ -86,11 +101,28 @@ class PreferencesRepository(private val context: Context) {
             val updated = transform(before)
             val normalizedPriority = (updated.priorityOrder + IslandEventCategory.DEFAULT_PRIORITY).distinct()
 
+            // Keep legacy hideInLandscapeFullscreen and LandscapeBehavior synchronized
+            val syncedLandscapeBehavior: LandscapeBehavior
+            val syncedHideLandscape: Boolean
+            if (updated.landscapeBehavior != before.landscapeBehavior) {
+                syncedLandscapeBehavior = updated.landscapeBehavior
+                syncedHideLandscape = updated.landscapeBehavior == LandscapeBehavior.HIDE
+            } else if (updated.hideInLandscapeFullscreen != before.hideInLandscapeFullscreen) {
+                syncedHideLandscape = updated.hideInLandscapeFullscreen
+                syncedLandscapeBehavior = if (updated.hideInLandscapeFullscreen) {
+                    LandscapeBehavior.HIDE
+                } else {
+                    LandscapeBehavior.STAY_TOP
+                }
+            } else {
+                syncedLandscapeBehavior = updated.landscapeBehavior
+                syncedHideLandscape = updated.hideInLandscapeFullscreen
+            }
+
             val syncedRules = updated.appNotificationRules.toMutableMap()
             if (updated.appNotificationRules != before.appNotificationRules) {
-                // Rule map changed explicitly: remove non-BLOCKED entries from blockedNotificationPackages
+                // Rule map changed explicitly
             } else if (updated.blockedNotificationPackages != before.blockedNotificationPackages) {
-                // Legacy/direct update to blockedNotificationPackages: mirror additions and removals
                 val removed = before.blockedNotificationPackages - updated.blockedNotificationPackages
                 removed.forEach { pkg ->
                     if (syncedRules[pkg] == AppNotificationRule.BLOCKED) {
@@ -115,6 +147,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ISLAND_ENABLED] = updated.islandEnabled
             prefs[Keys.ONBOARDING_COMPLETED] = updated.onboardingCompleted
             prefs[Keys.OVERLAY_RENDER_MODE] = updated.overlayRenderMode.name
+            prefs[Keys.CAPSULE_DENSITY] = updated.capsuleDensity.name
             prefs[Keys.COMPACT_WIDTH_DP] = updated.compactWidthDp
             prefs[Keys.COMPACT_HEIGHT_DP] = updated.compactHeightDp
             prefs[Keys.VERTICAL_OFFSET_DP] = updated.verticalOffsetDp
@@ -124,6 +157,8 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ACCENT_COLOR_ID] = updated.accentColorId
             prefs[Keys.SHOW_CAMERA_CUTOUT] = updated.showCameraCutoutHole
             prefs[Keys.EXPAND_BELOW_CAMERA] = updated.expandBelowCamera
+            prefs[Keys.ENABLE_LIQUID_METABALL] = updated.enableLiquidMetaball
+            prefs[Keys.ENABLE_REAL_AUDIO_VISUALIZER] = updated.enableRealAudioVisualizer
             prefs[Keys.ANIMATION_PROFILE] = updated.animationProfile.name
             prefs[Keys.ANIMATION_SPEED] = updated.animationSpeed
             prefs[Keys.ANIMATION_INTENSITY] = updated.animationIntensity
@@ -135,9 +170,12 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.AUTO_COLLAPSE_SEC] = updated.autoCollapseSec
             prefs[Keys.TAP_ACTION] = updated.tapAction.name
             prefs[Keys.LONG_PRESS_ACTION] = updated.longPressAction.name
+            prefs[Keys.DISMISS_SWIPE_BEHAVIOR] = updated.dismissSwipeBehavior.name
             prefs[Keys.MULTI_EVENT_MODE] = updated.multiEventMode.name
             prefs[Keys.NOTIFICATION_SUPPRESSION_MODE] = updated.notificationSuppressionMode.name
-            prefs[Keys.HIDE_LANDSCAPE] = updated.hideInLandscapeFullscreen
+            prefs[Keys.HIDE_LANDSCAPE] = syncedHideLandscape
+            prefs[Keys.LANDSCAPE_BEHAVIOR] = syncedLandscapeBehavior.name
+            prefs[Keys.HIDE_WHEN_STATUS_BAR_HIDDEN] = updated.hideWhenStatusBarHidden
             prefs[Keys.HIDE_WHEN_IDLE] = updated.hideWhenIdle
             prefs[Keys.PRIVACY_MASK_NOTIFS] = updated.privacyMaskNotifications
             prefs[Keys.PRIVACY_MASK_LOCKSCREEN] = updated.privacyMaskOnLockscreen
@@ -151,14 +189,23 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ENABLE_MARQUEE_TEXT] = updated.enableMarqueeText
             prefs[Keys.ENABLE_BOUNCE_FEEDBACK] = updated.enableBounceFeedback
             prefs[Keys.ENABLE_QUICK_REPLIES] = updated.enableQuickReplies
+            prefs[Keys.ENABLE_VOICE_QUICK_REPLY] = updated.enableVoiceQuickReply
+            prefs[Keys.ENABLE_OTP_DETECTOR] = updated.enableOtpDetector
+            prefs[Keys.ENABLE_SMART_NOTIF_GROUPING] = updated.enableSmartNotifGrouping
+            prefs[Keys.AUTO_DND_ON_POMODORO] = updated.autoDndOnPomodoro
+            prefs[Keys.SHOW_BT_AUDIO_BATTERY] = updated.showBluetoothAudioBattery
             prefs[Keys.QUICK_REPLY_PRESETS] = encodeStringList(updated.quickReplyPresets)
             prefs[Keys.EDGE_SWIPE_CONTROL] = updated.edgeSwipeControl.name
             prefs[Keys.STANDBY_SHORTCUTS] = encodeStringList(updated.standbyShortcuts)
             prefs[Keys.ENABLE_GLYPH_SYNC] = updated.enableGlyphSync
             prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] = updated.enableNetworkSpeedMonitor
+            prefs[Keys.UPDATE_REPO_SLUG] = updated.updateRepoSlug.trim().ifBlank { "AlejandroArbos/DotIsland" }
 
             prefs[Keys.BLOCKED_PACKAGES] = syncedBlocked
             prefs[Keys.APP_NOTIFICATION_RULES] = encodeAppRules(syncedRules)
+            prefs[Keys.NOTIFICATION_KEYWORD_FILTERS] = encodeStringList(
+                updated.notificationKeywordFilters.map { it.trim().lowercase() }.distinct(),
+            )
         }
     }
 
@@ -192,6 +239,7 @@ class PreferencesRepository(private val context: Context) {
     suspend fun resetAppearanceDefaults() {
         update {
             it.copy(
+                capsuleDensity = CapsuleDensity.STANDARD,
                 compactWidthDp = 136f,
                 compactHeightDp = 36f,
                 verticalOffsetDp = 0f,
@@ -201,6 +249,8 @@ class PreferencesRepository(private val context: Context) {
                 accentColorId = "nothing_red",
                 showCameraCutoutHole = true,
                 expandBelowCamera = true,
+                enableLiquidMetaball = true,
+                enableRealAudioVisualizer = true,
             )
         }
     }
@@ -213,12 +263,20 @@ class PreferencesRepository(private val context: Context) {
                 decodedRules[pkg] = AppNotificationRule.BLOCKED
             }
         }
+        val legacyHideLandscape = prefs[Keys.HIDE_LANDSCAPE] ?: true
+        val decodedLandscape = prefs[Keys.LANDSCAPE_BEHAVIOR]?.let { name ->
+            LandscapeBehavior.entries.firstOrNull { it.name == name }
+        } ?: if (legacyHideLandscape) LandscapeBehavior.HIDE else LandscapeBehavior.STAY_TOP
+
         return IslandPreferences(
             islandEnabled = prefs[Keys.ISLAND_ENABLED] ?: false,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             overlayRenderMode = prefs[Keys.OVERLAY_RENDER_MODE]?.let { name ->
                 OverlayRenderMode.entries.firstOrNull { it.name == name }
             } ?: OverlayRenderMode.AUTO_HYBRID,
+            capsuleDensity = prefs[Keys.CAPSULE_DENSITY]?.let { name ->
+                CapsuleDensity.entries.firstOrNull { it.name == name }
+            } ?: CapsuleDensity.STANDARD,
             compactWidthDp = prefs[Keys.COMPACT_WIDTH_DP] ?: 136f,
             compactHeightDp = prefs[Keys.COMPACT_HEIGHT_DP] ?: 36f,
             verticalOffsetDp = prefs[Keys.VERTICAL_OFFSET_DP] ?: 0f,
@@ -229,6 +287,8 @@ class PreferencesRepository(private val context: Context) {
             showCameraCutoutHole = prefs[Keys.SHOW_CAMERA_CUTOUT] ?: true,
             expandBelowCamera = prefs[Keys.EXPAND_BELOW_CAMERA] ?: true,
             enableSplitPill = prefs[Keys.ENABLE_SPLIT_PILL] ?: true,
+            enableLiquidMetaball = prefs[Keys.ENABLE_LIQUID_METABALL] ?: true,
+            enableRealAudioVisualizer = prefs[Keys.ENABLE_REAL_AUDIO_VISUALIZER] ?: true,
             enableAlbumArtTinting = prefs[Keys.ENABLE_ALBUM_ART_TINT] ?: true,
             enableMarqueeText = prefs[Keys.ENABLE_MARQUEE_TEXT] ?: true,
             animationProfile = prefs[Keys.ANIMATION_PROFILE]?.let { name ->
@@ -249,6 +309,9 @@ class PreferencesRepository(private val context: Context) {
             longPressAction = prefs[Keys.LONG_PRESS_ACTION]?.let { name ->
                 IslandLongPressAction.entries.firstOrNull { it.name == name }
             } ?: IslandLongPressAction.OPEN_FULL_PANEL,
+            dismissSwipeBehavior = prefs[Keys.DISMISS_SWIPE_BEHAVIOR]?.let { name ->
+                DismissSwipeBehavior.entries.firstOrNull { it.name == name }
+            } ?: DismissSwipeBehavior.DISMISS_BOTH,
             multiEventMode = prefs[Keys.MULTI_EVENT_MODE]?.let { name ->
                 MultiEventMode.entries.firstOrNull { it.name == name }
             } ?: MultiEventMode.SHOW_COUNT_BADGE,
@@ -258,7 +321,9 @@ class PreferencesRepository(private val context: Context) {
             notificationSuppressionMode = prefs[Keys.NOTIFICATION_SUPPRESSION_MODE]?.let { name ->
                 NotificationSuppressionMode.entries.firstOrNull { it.name == name }
             } ?: NotificationSuppressionMode.HEADS_UP_ONLY,
-            hideInLandscapeFullscreen = prefs[Keys.HIDE_LANDSCAPE] ?: true,
+            hideInLandscapeFullscreen = decodedLandscape == LandscapeBehavior.HIDE,
+            landscapeBehavior = decodedLandscape,
+            hideWhenStatusBarHidden = prefs[Keys.HIDE_WHEN_STATUS_BAR_HIDDEN] ?: true,
             hideWhenIdle = prefs[Keys.HIDE_WHEN_IDLE] ?: false,
             privacyMaskNotifications = prefs[Keys.PRIVACY_MASK_NOTIFS] ?: false,
             privacyMaskOnLockscreen = prefs[Keys.PRIVACY_MASK_LOCKSCREEN] ?: true,
@@ -266,6 +331,11 @@ class PreferencesRepository(private val context: Context) {
             showSystemModeAlerts = prefs[Keys.SHOW_SYSTEM_MODE_ALERTS] ?: true,
             priorityOrder = decodePriorityOrder(prefs[Keys.PRIORITY_ORDER]),
             enableQuickReplies = prefs[Keys.ENABLE_QUICK_REPLIES] ?: true,
+            enableVoiceQuickReply = prefs[Keys.ENABLE_VOICE_QUICK_REPLY] ?: true,
+            enableOtpDetector = prefs[Keys.ENABLE_OTP_DETECTOR] ?: true,
+            enableSmartNotifGrouping = prefs[Keys.ENABLE_SMART_NOTIF_GROUPING] ?: true,
+            autoDndOnPomodoro = prefs[Keys.AUTO_DND_ON_POMODORO] ?: true,
+            showBluetoothAudioBattery = prefs[Keys.SHOW_BT_AUDIO_BATTERY] ?: true,
             quickReplyPresets = decodeStringList(
                 prefs[Keys.QUICK_REPLY_PRESETS],
                 fallback = StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES,
@@ -279,8 +349,13 @@ class PreferencesRepository(private val context: Context) {
             ),
             enableGlyphSync = prefs[Keys.ENABLE_GLYPH_SYNC] ?: false,
             enableNetworkSpeedMonitor = prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] ?: true,
+            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() } ?: "AlejandroArbos/DotIsland",
             blockedNotificationPackages = blocked,
             appNotificationRules = decodedRules,
+            notificationKeywordFilters = decodeStringList(
+                prefs[Keys.NOTIFICATION_KEYWORD_FILTERS],
+                fallback = emptyList(),
+            ),
         )
     }
 
@@ -324,5 +399,202 @@ class PreferencesRepository(private val context: Context) {
             }
         }
         return map
+    }
+
+    companion object {
+        fun exportConfigJson(prefs: IslandPreferences): String {
+            val root = JSONObject().apply {
+                put("schemaVersion", 3)
+                put("overlayRenderMode", prefs.overlayRenderMode.name)
+                put("capsuleDensity", prefs.capsuleDensity.name)
+                put("compactWidthDp", prefs.compactWidthDp.toDouble())
+                put("compactHeightDp", prefs.compactHeightDp.toDouble())
+                put("verticalOffsetDp", prefs.verticalOffsetDp.toDouble())
+                put("horizontalOffsetDp", prefs.horizontalOffsetDp.toDouble())
+                put("cornerRadiusDp", prefs.cornerRadiusDp.toDouble())
+                put("transparencyAlpha", prefs.transparencyAlpha.toDouble())
+                put("accentColorId", prefs.accentColorId)
+                put("showCameraCutoutHole", prefs.showCameraCutoutHole)
+                put("expandBelowCamera", prefs.expandBelowCamera)
+                put("enableSplitPill", prefs.enableSplitPill)
+                put("enableLiquidMetaball", prefs.enableLiquidMetaball)
+                put("enableRealAudioVisualizer", prefs.enableRealAudioVisualizer)
+                put("enableAlbumArtTinting", prefs.enableAlbumArtTinting)
+                put("enableMarqueeText", prefs.enableMarqueeText)
+                put("animationProfile", prefs.animationProfile.name)
+                put("animationSpeed", prefs.animationSpeed.toDouble())
+                put("animationIntensity", prefs.animationIntensity.toDouble())
+                put("enableDotMatrixEffects", prefs.enableDotMatrixEffects)
+                put("enableMicroInteractions", prefs.enableMicroInteractions)
+                put("enableHaptics", prefs.enableHaptics)
+                put("enableBounceFeedback", prefs.enableBounceFeedback)
+                put("autoExpandOnEvent", prefs.autoExpandOnEvent)
+                put("notificationDurationSec", prefs.notificationDurationSec)
+                put("autoCollapseSec", prefs.autoCollapseSec)
+                put("tapAction", prefs.tapAction.name)
+                put("longPressAction", prefs.longPressAction.name)
+                put("dismissSwipeBehavior", prefs.dismissSwipeBehavior.name)
+                put("multiEventMode", prefs.multiEventMode.name)
+                put("queueBehaviorMode", prefs.queueBehaviorMode.name)
+                put("notificationSuppressionMode", prefs.notificationSuppressionMode.name)
+                put("landscapeBehavior", prefs.effectiveLandscapeBehavior().name)
+                put("hideWhenStatusBarHidden", prefs.hideWhenStatusBarHidden)
+                put("hideWhenIdle", prefs.hideWhenIdle)
+                put("privacyMaskNotifications", prefs.privacyMaskNotifications)
+                put("privacyMaskOnLockscreen", prefs.privacyMaskOnLockscreen)
+                put("hideOnLockscreen", prefs.hideOnLockscreen)
+                put("showSystemModeAlerts", prefs.showSystemModeAlerts)
+                put("enableQuickReplies", prefs.enableQuickReplies)
+                put("enableVoiceQuickReply", prefs.enableVoiceQuickReply)
+                put("enableOtpDetector", prefs.enableOtpDetector)
+                put("enableSmartNotifGrouping", prefs.enableSmartNotifGrouping)
+                put("autoDndOnPomodoro", prefs.autoDndOnPomodoro)
+                put("showBluetoothAudioBattery", prefs.showBluetoothAudioBattery)
+                put("edgeSwipeControl", prefs.edgeSwipeControl.name)
+                put("enableGlyphSync", prefs.enableGlyphSync)
+                put("enableNetworkSpeedMonitor", prefs.enableNetworkSpeedMonitor)
+                put("updateRepoSlug", prefs.updateRepoSlug)
+                put("priorityOrder", JSONArray(prefs.priorityOrder.map { it.name }))
+                put("quickReplyPresets", JSONArray(prefs.quickReplyPresets))
+                put("standbyShortcuts", JSONArray(prefs.standbyShortcuts))
+                put("notificationKeywordFilters", JSONArray(prefs.notificationKeywordFilters))
+                put("appNotificationRules", JSONObject().apply {
+                    prefs.appNotificationRules.forEach { (pkg, rule) -> put(pkg, rule.name) }
+                })
+            }
+            return root.toString(2)
+        }
+
+        fun importConfigJson(
+            rawJson: String,
+            current: IslandPreferences = IslandPreferences(),
+        ): IslandPreferences? = runCatching {
+            val obj = JSONObject(rawJson)
+            if (!obj.has("accentColorId") && !obj.has("capsuleDensity") && !obj.has("schemaVersion")) {
+                return@runCatching null
+            }
+
+            fun readStringList(key: String, fallback: List<String>): List<String> {
+                val arr = obj.optJSONArray(key) ?: return fallback
+                val result = (0 until arr.length()).mapNotNull { idx ->
+                    arr.optString(idx).trim().takeIf { it.isNotBlank() }
+                }
+                return if (result.isEmpty() && fallback.isNotEmpty()) fallback else result
+            }
+
+            val parsedPriority = readStringList(
+                "priorityOrder",
+                current.priorityOrder.map { it.name },
+            ).mapNotNull { name -> IslandEventCategory.entries.firstOrNull { it.name == name } }
+            val normalizedPriority = (parsedPriority + IslandEventCategory.DEFAULT_PRIORITY).distinct()
+
+            val hasRulesKey = obj.has("appNotificationRules")
+            val parsedRules = if (hasRulesKey) mutableMapOf<String, AppNotificationRule>() else current.appNotificationRules.toMutableMap()
+            obj.optJSONObject("appNotificationRules")?.let { rulesObj ->
+                val keys = rulesObj.keys()
+                while (keys.hasNext()) {
+                    val pkg = keys.next()
+                    val ruleName = rulesObj.optString(pkg)
+                    val rule = AppNotificationRule.entries.firstOrNull { it.name == ruleName }
+                    if (pkg.isNotBlank() && rule != null) {
+                        parsedRules[pkg] = rule
+                    }
+                }
+            }
+            val parsedBlocked = if (hasRulesKey) {
+                parsedRules.filterValues { it == AppNotificationRule.BLOCKED }.keys.toSet()
+            } else {
+                current.blockedNotificationPackages
+            }
+
+            val importedLandscape = obj.optString("landscapeBehavior").let { name ->
+                LandscapeBehavior.entries.firstOrNull { it.name == name }
+            } ?: current.effectiveLandscapeBehavior()
+
+            current.copy(
+                overlayRenderMode = OverlayRenderMode.entries.firstOrNull {
+                    it.name == obj.optString("overlayRenderMode")
+                } ?: current.overlayRenderMode,
+                capsuleDensity = CapsuleDensity.entries.firstOrNull {
+                    it.name == obj.optString("capsuleDensity")
+                } ?: current.capsuleDensity,
+                compactWidthDp = obj.optDouble("compactWidthDp", current.compactWidthDp.toDouble()).toFloat().coerceIn(96f, 200f),
+                compactHeightDp = obj.optDouble("compactHeightDp", current.compactHeightDp.toDouble()).toFloat().coerceIn(28f, 44f),
+                verticalOffsetDp = obj.optDouble("verticalOffsetDp", current.verticalOffsetDp.toDouble()).toFloat().coerceIn(-30f, 30f),
+                horizontalOffsetDp = obj.optDouble("horizontalOffsetDp", current.horizontalOffsetDp.toDouble()).toFloat().coerceIn(-60f, 60f),
+                cornerRadiusDp = obj.optDouble("cornerRadiusDp", current.cornerRadiusDp.toDouble()).toFloat().coerceIn(12f, 32f),
+                transparencyAlpha = obj.optDouble("transparencyAlpha", current.transparencyAlpha.toDouble()).toFloat().coerceIn(0.6f, 1.0f),
+                accentColorId = obj.optString("accentColorId", current.accentColorId).ifBlank { current.accentColorId },
+                showCameraCutoutHole = obj.optBoolean("showCameraCutoutHole", current.showCameraCutoutHole),
+                expandBelowCamera = obj.optBoolean("expandBelowCamera", current.expandBelowCamera),
+                enableSplitPill = obj.optBoolean("enableSplitPill", current.enableSplitPill),
+                enableLiquidMetaball = obj.optBoolean("enableLiquidMetaball", current.enableLiquidMetaball),
+                enableRealAudioVisualizer = obj.optBoolean("enableRealAudioVisualizer", current.enableRealAudioVisualizer),
+                enableAlbumArtTinting = obj.optBoolean("enableAlbumArtTinting", current.enableAlbumArtTinting),
+                enableMarqueeText = obj.optBoolean("enableMarqueeText", current.enableMarqueeText),
+                animationProfile = AnimationProfile.entries.firstOrNull {
+                    it.name == obj.optString("animationProfile")
+                } ?: current.animationProfile,
+                animationSpeed = obj.optDouble("animationSpeed", current.animationSpeed.toDouble()).toFloat().coerceIn(0.6f, 1.6f),
+                animationIntensity = obj.optDouble("animationIntensity", current.animationIntensity.toDouble()).toFloat().coerceIn(0.3f, 1.5f),
+                enableDotMatrixEffects = obj.optBoolean("enableDotMatrixEffects", current.enableDotMatrixEffects),
+                enableMicroInteractions = obj.optBoolean("enableMicroInteractions", current.enableMicroInteractions),
+                enableHaptics = obj.optBoolean("enableHaptics", current.enableHaptics),
+                enableBounceFeedback = obj.optBoolean("enableBounceFeedback", current.enableBounceFeedback),
+                autoExpandOnEvent = obj.optBoolean("autoExpandOnEvent", current.autoExpandOnEvent),
+                notificationDurationSec = obj.optInt("notificationDurationSec", current.notificationDurationSec).coerceIn(2, 20),
+                autoCollapseSec = obj.optInt("autoCollapseSec", current.autoCollapseSec).coerceIn(3, 25),
+                tapAction = IslandTapAction.entries.firstOrNull {
+                    it.name == obj.optString("tapAction")
+                } ?: current.tapAction,
+                longPressAction = IslandLongPressAction.entries.firstOrNull {
+                    it.name == obj.optString("longPressAction")
+                } ?: current.longPressAction,
+                dismissSwipeBehavior = DismissSwipeBehavior.entries.firstOrNull {
+                    it.name == obj.optString("dismissSwipeBehavior")
+                } ?: current.dismissSwipeBehavior,
+                multiEventMode = MultiEventMode.entries.firstOrNull {
+                    it.name == obj.optString("multiEventMode")
+                } ?: current.multiEventMode,
+                queueBehaviorMode = QueueBehaviorMode.entries.firstOrNull {
+                    it.name == obj.optString("queueBehaviorMode")
+                } ?: current.queueBehaviorMode,
+                notificationSuppressionMode = NotificationSuppressionMode.entries.firstOrNull {
+                    it.name == obj.optString("notificationSuppressionMode")
+                } ?: current.notificationSuppressionMode,
+                landscapeBehavior = importedLandscape,
+                hideInLandscapeFullscreen = importedLandscape == LandscapeBehavior.HIDE,
+                hideWhenStatusBarHidden = obj.optBoolean("hideWhenStatusBarHidden", current.hideWhenStatusBarHidden),
+                hideWhenIdle = obj.optBoolean("hideWhenIdle", current.hideWhenIdle),
+                privacyMaskNotifications = obj.optBoolean("privacyMaskNotifications", current.privacyMaskNotifications),
+                privacyMaskOnLockscreen = obj.optBoolean("privacyMaskOnLockscreen", current.privacyMaskOnLockscreen),
+                hideOnLockscreen = obj.optBoolean("hideOnLockscreen", current.hideOnLockscreen),
+                showSystemModeAlerts = obj.optBoolean("showSystemModeAlerts", current.showSystemModeAlerts),
+                enableQuickReplies = obj.optBoolean("enableQuickReplies", current.enableQuickReplies),
+                enableVoiceQuickReply = obj.optBoolean("enableVoiceQuickReply", current.enableVoiceQuickReply),
+                enableOtpDetector = obj.optBoolean("enableOtpDetector", current.enableOtpDetector),
+                enableSmartNotifGrouping = obj.optBoolean("enableSmartNotifGrouping", current.enableSmartNotifGrouping),
+                autoDndOnPomodoro = obj.optBoolean("autoDndOnPomodoro", current.autoDndOnPomodoro),
+                showBluetoothAudioBattery = obj.optBoolean("showBluetoothAudioBattery", current.showBluetoothAudioBattery),
+                edgeSwipeControl = EdgeSwipeControlMode.entries.firstOrNull {
+                    it.name == obj.optString("edgeSwipeControl")
+                } ?: current.edgeSwipeControl,
+                enableGlyphSync = obj.optBoolean("enableGlyphSync", current.enableGlyphSync),
+                enableNetworkSpeedMonitor = obj.optBoolean("enableNetworkSpeedMonitor", current.enableNetworkSpeedMonitor),
+                updateRepoSlug = obj.optString("updateRepoSlug", current.updateRepoSlug).ifBlank { current.updateRepoSlug },
+                priorityOrder = normalizedPriority,
+                quickReplyPresets = readStringList("quickReplyPresets", current.quickReplyPresets).take(3),
+                standbyShortcuts = readStringList("standbyShortcuts", current.standbyShortcuts).take(4),
+                notificationKeywordFilters = if (obj.has("notificationKeywordFilters")) {
+                    readStringList("notificationKeywordFilters", emptyList())
+                        .map { it.lowercase() }
+                        .distinct()
+                } else {
+                    current.notificationKeywordFilters
+                },
+                appNotificationRules = parsedRules,
+                blockedNotificationPackages = parsedBlocked,
+            )
+        }.getOrNull()
     }
 }

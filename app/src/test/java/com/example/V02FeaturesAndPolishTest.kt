@@ -70,9 +70,10 @@ class V02FeaturesAndPolishTest {
     fun setUp() {
         runBlocking {
             app = ApplicationProvider.getApplicationContext<Application>() as DotIslandApplication
-            PreferencesRepository(app).update { IslandPreferences(islandEnabled = true) }
+            ShadowSettings.setCanDrawOverlays(false)
+            PreferencesRepository(app).update { IslandPreferences(islandEnabled = false) }
             withTimeout(10_000L) {
-                app.eventManager.preferences.first { it.islandEnabled && it.queueBehaviorMode == QueueBehaviorMode.LATEST_FIRST }
+                app.eventManager.preferences.first { !it.islandEnabled && it.queueBehaviorMode == QueueBehaviorMode.LATEST_FIRST }
             }
             app.eventManager.clearDemoEvents()
             app.eventManager.clearRecentNotifications()
@@ -83,19 +84,23 @@ class V02FeaturesAndPolishTest {
             shadowOf(keyguardManager).setKeyguardLocked(false)
             app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
             app.eventManager.collapseToCompact()
-            ShadowSettings.setCanDrawOverlays(true)
         }
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @After
     fun tearDown() {
         runBlocking {
+            ShadowSettings.setCanDrawOverlays(false)
             app.setInlineReplyFocused(false)
             app.eventManager.clearDemoEvents()
             app.eventManager.clearRecentNotifications()
             app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
             app.eventManager.collapseToCompact()
             PreferencesRepository(app).update { IslandPreferences() }
+            withTimeout(10_000L) {
+                app.eventManager.preferences.first { !it.islandEnabled }
+            }
         }
         shadowOf(Looper.getMainLooper()).idle()
     }
@@ -132,6 +137,7 @@ class V02FeaturesAndPolishTest {
             val repo = PreferencesRepository(app)
             val serviceController = Robolectric.buildService(DotNotificationListenerService::class.java).create()
             try {
+                ShadowSettings.setCanDrawOverlays(true)
                 val service = serviceController.get()
                 repo.update {
                     it.copy(
