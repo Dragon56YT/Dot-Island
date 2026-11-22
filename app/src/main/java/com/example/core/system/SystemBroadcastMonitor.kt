@@ -45,12 +45,15 @@ class SystemBroadcastMonitor(
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != Display.DEFAULT_DISPLAY) return
             val state = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: return
-            if (state != Display.STATE_ON) {
+            val interactiveNow = powerManager?.isInteractive ?: true
+            val isOffOrDoze = state == Display.STATE_OFF ||
+                state == Display.STATE_DOZE ||
+                state == Display.STATE_DOZE_SUSPEND
+            if (isOffOrDoze && !interactiveNow) {
                 eventManager.onDeviceLockTransition(screenInteractive = false, deviceLocked = true)
-            } else {
-                val interactive = powerManager?.isInteractive ?: true
+            } else if (state == Display.STATE_ON || interactiveNow) {
                 val locked = keyguardManager?.isKeyguardLocked ?: false
-                eventManager.setScreenAndLockState(screenInteractive = interactive, deviceLocked = locked)
+                eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = locked)
             }
         }
     }

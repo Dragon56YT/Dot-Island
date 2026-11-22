@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.OverlayHostStatus
 import com.example.core.system.InternalTimerEngine
 import com.example.core.system.NetworkSpeedMonitor
 import com.example.core.system.PermissionStatusSnapshot
@@ -71,6 +72,8 @@ fun HomeScreen(
     prefs: IslandPreferences,
     islandState: IslandState,
     permissions: PermissionStatusSnapshot,
+    overlayHostStatus: OverlayHostStatus = OverlayHostStatus.STOPPED,
+    overlayHostError: String? = null,
     callbacks: IslandActionCallbacks,
     onToggleMaster: (Boolean) -> Unit,
     onSelectStage: (IslandStage) -> Unit,
@@ -203,10 +206,15 @@ fun HomeScreen(
                 val engineLabel = when {
                     !permissions.anyOverlayReady -> "Requiere superposición o Accesibilidad para mostrarse sobre otras apps"
                     !prefs.islandEnabled -> "Cápsula desactivada temporalmente"
+                    overlayHostStatus == OverlayHostStatus.ATTACH_ERROR ->
+                        "Error al adjuntar ventana flotante: ${overlayHostError ?: "desconocido"}"
+                    overlayHostStatus == OverlayHostStatus.WAITING_ACCESSIBILITY_BIND ->
+                        "Accesibilidad activada pero Android aún no enlaza el servicio (toca en Ajustes o concede Superposición estándar)"
                     prefs.hideWhenIdle && islandState.activeEvents.isEmpty() ->
                         "Activo • Dormir en reposo total (sin consumo hasta el próximo evento)"
-                    permissions.accessibilityGranted &&
-                        (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted) ->
+                    overlayHostStatus == OverlayHostStatus.ACTIVE_ACCESSIBILITY ||
+                        (permissions.accessibilityGranted &&
+                            (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted)) ->
                         "Motor Accesibilidad activo • Sobre barra de estado y cámara"
                     prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR ->
                         "Motor estándar activo • Anclado debajo de la barra de estado"

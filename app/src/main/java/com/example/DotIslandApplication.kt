@@ -20,6 +20,7 @@ import com.example.core.system.SystemHardwareController
 import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
 import com.example.domain.model.IslandEvent
+import com.example.domain.model.IslandStage
 import com.example.overlay.DotIslandAccessibilityService
 import com.example.overlay.DotIslandOverlayService
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+enum class OverlayHostStatus {
+    STOPPED,
+    IDLE_HIDDEN,
+    WAITING_ACCESSIBILITY_BIND,
+    ACTIVE_ACCESSIBILITY,
+    ACTIVE_STANDARD,
+    ATTACH_ERROR,
+}
 
 class DotIslandApplication : Application() {
 
@@ -62,6 +72,15 @@ class DotIslandApplication : Application() {
 
     private val _inlineReplyFocused = MutableStateFlow(false)
     val inlineReplyFocused: StateFlow<Boolean> = _inlineReplyFocused.asStateFlow()
+
+    private val _hasLoadedPreferences = MutableStateFlow(false)
+    val hasLoadedPreferences: StateFlow<Boolean> = _hasLoadedPreferences.asStateFlow()
+
+    private val _overlayHostStatus = MutableStateFlow(OverlayHostStatus.STOPPED)
+    val overlayHostStatus: StateFlow<OverlayHostStatus> = _overlayHostStatus.asStateFlow()
+
+    private val _overlayHostError = MutableStateFlow<String?>(null)
+    val overlayHostError: StateFlow<String?> = _overlayHostError.asStateFlow()
 
     fun setInlineReplyFocused(focused: Boolean) {
         _inlineReplyFocused.value = focused
@@ -151,6 +170,7 @@ class DotIslandApplication : Application() {
                 .map { it.islandEnabled to it.overlayRenderMode }
                 .distinctUntilChanged()
                 .collect { (enabled, mode) ->
+                    _hasLoadedPreferences.value = true
                     syncOverlayHosts(enabled, mode)
                 }
         }
@@ -198,17 +218,97 @@ class DotIslandApplication : Application() {
         DotIslandAccessibilityService.instance?.setOverlayActive(useAccessibility)
 
         val intent = Intent(this, DotIslandOverlayService::class.java)
-        if (enabled && !useAccessibility && PermissionsChecker.snapshot(this).overlayGranted) {
+        val snap = PermissionsChecker.snapshot(this)
+        if (enabled && !useAccessibility && snap.overlayGranted) {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     startForegroundService(intent)
                 } else {
                     startService(intent)
                 }
+            }.onFailure { err ->
+                android.util.Log.e("DotIslandApplication", "Failed to start DotIslandOverlayService", err)
+                _overlayHostError.value = err.message ?: err::class.java.simpleName
+                _overlayHostStatus.value = OverlayHostStatus.ATTACH_ERROR
+                return
             }
         } else {
             runCatching { stopService(intent) }
         }
+        refreshOverlayHostStatus(enabled = enabled, mode = mode, permissions = snap)
+    }
+
+    fun refreshOverlayHostStatus(
+        enabled: Boolean = eventManager.preferences.value.islandEnabled,
+        mode: OverlayRenderMode = eventManager.preferences.value.overlayRenderMode,
+        permissions: com.example.core.system.PermissionStatusSnapshot = PermissionsChecker.snapshot(this),
+    ) {
+        if (!enabled || !permissions.anyOverlayReady) {
+            _overlayHostError.value = null
+            _overlayHostStatus.value = OverlayHostStatus.STOPPED
+            return
+        }
+
+        val state = eventManager.state.value
+        val prefs = eventManager.preferences.value
+        val isIdle = state.activeEvents.isEmpty() && state.stage == IslandStage.COMPACT
+
+        val accInstance = DotIslandAccessibilityService.instance
+        if (shouldUseAccessibilityHost(enabled, mode) && accInstance != null) {
+            val err = accInstance.lastAttachError()
+            when {
+                accInstance.isOverlayAttached() -> {
+                    _overlayHostError.value = null
+                    _overlayHostStatus.value = OverlayHostStatus.ACTIVE_ACCESSIBILITY
+                }
+                prefs.hideWhenIdle && isIdle -> {
+                    _overlayHostError.value = null
+                    _overlayHostStatus.value = OverlayHostStatus.IDLE_HIDDEN
+                }
+                err != null -> {
+                    _overlayHostError.value = err
+                    _overlayHostStatus.value = OverlayHostStatus.ATTACH_ERROR
+                }
+                else -> {
+                    _overlayHostError.value = null
+                    _overlayHostStatus.value = OverlayHostStatus.ACTIVE_ACCESSIBILITY
+                }
+            }
+            return
+        }
+
+        val stdInstance = DotIslandOverlayService.instance
+        if (permissions.overlayGranted && (mode == OverlayRenderMode.BELOW_STATUS_BAR || !DotIslandAccessibilityService.isRunning)) {
+            val err = stdInstance?.lastAttachError()
+            when {
+                stdInstance?.isOverlayAttached() == true -> {
+                    _overlayHostError.value = null
+                    _overlayHostStatus.value = OverlayHostStatus.ACTIVE_STANDARD
+                }
+                prefs.hideWhenIdle && isIdle -> {
+                    _overlayHostError.value = null
+                    _overlayHostStatus.value = OverlayHostStatus.IDLE_HIDDEN
+                }
+                err != null -> {
+                    _overlayHostError.value = err
+                    _overlayHostStatus.value = OverlayHostStatus.ATTACH_ERROR
+                }
+                else -> {
+                    _overlayHostError.value = null
+                    _overlayHostStatus.value = OverlayHostStatus.ACTIVE_STANDARD
+                }
+            }
+            return
+        }
+
+        if (permissions.accessibilityGranted && !DotIslandAccessibilityService.isRunning) {
+            _overlayHostError.value = null
+            _overlayHostStatus.value = OverlayHostStatus.WAITING_ACCESSIBILITY_BIND
+            return
+        }
+
+        _overlayHostError.value = null
+        _overlayHostStatus.value = OverlayHostStatus.STOPPED
     }
 
     fun syncOverlayService(enabled: Boolean) {
@@ -224,6 +324,7 @@ class DotIslandApplication : Application() {
         if (shouldUseAccessibilityHost(prefs.islandEnabled, prefs.overlayRenderMode)) {
             runCatching { stopService(Intent(this, DotIslandOverlayService::class.java)) }
             DotIslandAccessibilityService.instance?.reattachOverlay()
+            refreshOverlayHostStatus()
             return
         }
         val intent = Intent(this, DotIslandOverlayService::class.java)
@@ -235,9 +336,13 @@ class DotIslandApplication : Application() {
                 } else {
                     startService(intent)
                 }
+            }.onFailure { err ->
+                _overlayHostError.value = err.message ?: err::class.java.simpleName
+                _overlayHostStatus.value = OverlayHostStatus.ATTACH_ERROR
             }
         } else {
             runCatching { stopService(intent) }
+            refreshOverlayHostStatus()
         }
     }
 }

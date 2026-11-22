@@ -63,6 +63,10 @@ class DotIslandAccessibilityService : AccessibilityService() {
         windowHost?.reattach()
     }
 
+    fun isOverlayAttached(): Boolean = windowHost?.isAttached == true
+
+    fun lastAttachError(): String? = windowHost?.lastAttachError
+
     companion object {
         @Volatile
         var isRunning: Boolean = false

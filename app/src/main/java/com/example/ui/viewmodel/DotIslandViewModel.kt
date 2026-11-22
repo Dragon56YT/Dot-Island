@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.DotIslandApplication
+import com.example.OverlayHostStatus
 import com.example.core.engine.DemoScenario
 import com.example.core.system.GitHubUpdateChecker
 import com.example.core.system.InstalledAppInfo
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -61,6 +63,9 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     val recorderSnapshot: StateFlow<RecorderSnapshot> = app.audioRecorder.snapshot
         .stateIn(viewModelScope, SharingStarted.Eagerly, RecorderSnapshot())
 
+    val overlayHostStatus: StateFlow<OverlayHostStatus> = app.overlayHostStatus
+    val overlayHostError: StateFlow<String?> = app.overlayHostError
+
     private val _permissions = MutableStateFlow(PermissionsChecker.snapshot(app))
     val permissions: StateFlow<PermissionStatusSnapshot> = _permissions.asStateFlow()
 
@@ -79,6 +84,8 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     private val _configTransferStatus = MutableStateFlow<String?>(null)
     val configTransferStatus: StateFlow<String?> = _configTransferStatus.asStateFlow()
 
+    private var activateOnPermissionReady: Boolean = false
+
     val isGlyphHardwareAvailable: Boolean =
         app.glyphSyncController.isNothingGlyphRuntimeSupported()
 
@@ -86,13 +93,35 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         refreshApps()
     }
 
+    fun requestActivationAfterPermissions() {
+        activateOnPermissionReady = true
+    }
+
     fun refreshPermissions() {
         val snap = PermissionsChecker.snapshot(app)
         _permissions.value = snap
         app.mediaSessionMonitor.refreshIfPermitted()
         app.systemHardwareController.refreshAudioProfileState()
-        if (preferences.value.islandEnabled && snap.anyOverlayReady) {
-            app.syncOverlayService(true)
+        viewModelScope.launch {
+            val currentPrefs = if (app.hasLoadedPreferences.value) {
+                eventManager.preferences.value
+            } else {
+                prefsRepo.preferencesFlow.first()
+            }
+            if (activateOnPermissionReady && snap.anyOverlayReady && !currentPrefs.islandEnabled) {
+                activateOnPermissionReady = false
+                prefsRepo.update { it.copy(islandEnabled = true) }
+                app.syncOverlayService(true)
+            } else if (currentPrefs.islandEnabled && snap.anyOverlayReady) {
+                activateOnPermissionReady = false
+                app.syncOverlayService(true)
+            } else {
+                app.refreshOverlayHostStatus(
+                    enabled = currentPrefs.islandEnabled,
+                    mode = currentPrefs.overlayRenderMode,
+                    permissions = snap,
+                )
+            }
         }
     }
 
@@ -108,6 +137,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val canOverlay = PermissionsChecker.snapshot(app).anyOverlayReady
             val active = enableIslandImmediately && canOverlay
+            activateOnPermissionReady = false
             prefsRepo.update {
                 it.copy(
                     onboardingCompleted = true,
@@ -122,6 +152,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val canOverlay = PermissionsChecker.snapshot(app).anyOverlayReady
             val effective = enabled && canOverlay
+            activateOnPermissionReady = enabled && !canOverlay
             prefsRepo.update { it.copy(islandEnabled = effective) }
             app.syncOverlayService(effective)
         }
@@ -130,7 +161,20 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun restartOverlayService() {
         val snap = PermissionsChecker.snapshot(app)
         _permissions.value = snap
-        app.restartOverlayService()
+        viewModelScope.launch {
+            val currentPrefs = if (app.hasLoadedPreferences.value) {
+                eventManager.preferences.value
+            } else {
+                prefsRepo.preferencesFlow.first()
+            }
+            if (!currentPrefs.islandEnabled && snap.anyOverlayReady) {
+                activateOnPermissionReady = false
+                prefsRepo.update { it.copy(islandEnabled = true) }
+                app.syncOverlayService(true)
+            } else {
+                app.restartOverlayService()
+            }
+        }
     }
 
     // --- Appearance & Visual Personalization v0.3 ---

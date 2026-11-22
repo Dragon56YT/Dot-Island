@@ -56,6 +56,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.OverlayHostStatus
 import com.example.R
 import com.example.data.prefs.AppNotificationRule
 import com.example.ui.island.DotMatrixGridBackdrop
@@ -100,6 +101,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
+    val overlayHostStatus by viewModel.overlayHostStatus.collectAsStateWithLifecycle()
+    val overlayHostError by viewModel.overlayHostError.collectAsStateWithLifecycle()
     val timerSnapshot by viewModel.timerSnapshot.collectAsStateWithLifecycle()
     val recorderSnapshot by viewModel.recorderSnapshot.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
@@ -172,10 +175,15 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             prefs = prefs,
                             islandState = islandState,
                             permissions = permissions,
+                            overlayHostStatus = overlayHostStatus,
+                            overlayHostError = overlayHostError,
                             callbacks = viewModel.actionDispatcher,
                             onToggleMaster = viewModel::setIslandEnabled,
                             onSelectStage = viewModel::setPreviewStage,
-                            onNavigatePermissions = { navigateTopTab(NavRoutes.PERMISSIONS) },
+                            onNavigatePermissions = {
+                                viewModel.requestActivationAfterPermissions()
+                                navigateTopTab(NavRoutes.PERMISSIONS)
+                            },
                             onNavigateCalibrator = { navController.navigate(NavRoutes.CALIBRATOR) },
                             onNavigateLab = { navigateTopTab(NavRoutes.LAB) },
                             contentPadding = innerPadding,
@@ -324,10 +332,13 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                         PermissionsScreen(
                             prefs = prefs,
                             permissions = permissions,
+                            overlayHostStatus = overlayHostStatus,
+                            overlayHostError = overlayHostError,
                             updateCheckLoading = updateCheckLoading,
                             updateCheckResult = updateCheckResult,
                             configTransferStatus = configTransferStatus,
                             onRefreshPermissions = viewModel::refreshPermissions,
+                            onActivateIsland = { viewModel.setIslandEnabled(true) },
                             onRestartOverlay = viewModel::restartOverlayService,
                             onUpdateRepoSlug = viewModel::updateRepoSlug,
                             onCheckForUpdate = viewModel::checkForAppUpdate,

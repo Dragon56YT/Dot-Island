@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.OverlayHostStatus
 import com.example.core.system.GitHubUpdateChecker
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
@@ -93,10 +94,13 @@ import kotlinx.coroutines.delay
 fun PermissionsScreen(
     prefs: IslandPreferences,
     permissions: PermissionStatusSnapshot,
+    overlayHostStatus: OverlayHostStatus = OverlayHostStatus.STOPPED,
+    overlayHostError: String? = null,
     updateCheckLoading: Boolean = false,
     updateCheckResult: UpdateCheckResult? = null,
     configTransferStatus: String? = null,
     onRefreshPermissions: () -> Unit,
+    onActivateIsland: () -> Unit = {},
     onRestartOverlay: () -> Unit,
     onUpdateRepoSlug: (String) -> Unit = {},
     onCheckForUpdate: () -> Unit = {},
@@ -244,6 +248,22 @@ fun PermissionsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
+                        }
+                    }
+
+                    if (permissions.anyOverlayReady && !prefs.islandEnabled) {
+                        Button(
+                            onClick = onActivateIsland,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_activate_from_permissions"),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                        ) {
+                            Text("Activar Dot Island ahora")
                         }
                     }
                 }
@@ -592,8 +612,15 @@ fun PermissionsScreen(
                     }
                     val activeEngineStatus = when {
                         !prefs.islandEnabled || !permissions.anyOverlayReady -> "DETENIDO"
-                        permissions.accessibilityGranted &&
-                            (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted) ->
+                        overlayHostStatus == OverlayHostStatus.ATTACH_ERROR ->
+                            "ERROR DE VENTANA (${overlayHostError ?: "sin detalle"})"
+                        overlayHostStatus == OverlayHostStatus.WAITING_ACCESSIBILITY_BIND ->
+                            "ESPERANDO ENLACE DE ACCESIBILIDAD ANDROID (desactiva y reactiva en Ajustes si no aparece)"
+                        overlayHostStatus == OverlayHostStatus.IDLE_HIDDEN ->
+                            "ACTIVO (Reposo oculto hasta próximo evento)"
+                        overlayHostStatus == OverlayHostStatus.ACTIVE_ACCESSIBILITY ||
+                            (permissions.accessibilityGranted &&
+                                (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted)) ->
                             "ACTIVO (Accesibilidad • Sobre barra de estado)"
                         prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR ->
                             "ACTIVO (Foreground SpecialUse • Bajo barra de estado)"

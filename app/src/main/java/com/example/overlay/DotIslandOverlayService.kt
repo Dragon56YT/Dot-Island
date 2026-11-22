@@ -16,44 +16,80 @@ import com.example.DotIslandApplication
 import com.example.MainActivity
 import com.example.R
 import com.example.core.system.PermissionsChecker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class DotIslandOverlayService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var windowHost: OverlayWindowHost? = null
+    private var startWaitJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         createNotificationChannel()
         startAsForeground()
 
         val app = application as DotIslandApplication
-        if (!PermissionsChecker.snapshot(this).overlayGranted || !app.shouldRunStandardOverlayService()) {
+        if (app.hasLoadedPreferences.value &&
+            (!PermissionsChecker.snapshot(this).overlayGranted || !app.shouldRunStandardOverlayService())
+        ) {
             stopSelf()
+            app.refreshOverlayHostStatus()
             return
         }
 
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        if (app.hasLoadedPreferences.value) {
+            val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            windowHost = OverlayWindowHost(
+                serviceContext = this,
+                app = app,
+                windowType = overlayType,
+            ).also { it.attach() }
+            app.refreshOverlayHostStatus()
         }
-        windowHost = OverlayWindowHost(
-            serviceContext = this,
-            app = app,
-            windowType = overlayType,
-        ).also { it.attach() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_OVERLAY) {
+            startWaitJob?.cancel()
             stopSelf()
             return START_NOT_STICKY
         }
         val app = application as DotIslandApplication
+        if (!app.hasLoadedPreferences.value) {
+            startWaitJob?.cancel()
+            startWaitJob = serviceScope.launch {
+                app.hasLoadedPreferences.first { it }
+                applyStartIntent(intent)
+            }
+            return START_STICKY
+        }
+        applyStartIntent(intent)
+        return START_STICKY
+    }
+
+    private fun applyStartIntent(intent: Intent?) {
+        if (intent?.action == ACTION_STOP_OVERLAY) {
+            stopSelf()
+            return
+        }
+        val app = application as DotIslandApplication
         if (!PermissionsChecker.snapshot(this).overlayGranted || !app.shouldRunStandardOverlayService()) {
             stopSelf()
-            return START_NOT_STICKY
+            app.refreshOverlayHostStatus()
+            return
         }
 
         val host = windowHost ?: OverlayWindowHost(
@@ -74,7 +110,7 @@ class DotIslandOverlayService : Service() {
         } else {
             host.syncCurrentLayout()
         }
-        return START_STICKY
+        app.refreshOverlayHostStatus()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -85,10 +121,19 @@ class DotIslandOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        startWaitJob?.cancel()
+        startWaitJob = null
+        serviceScope.cancel()
+        if (instance === this) instance = null
         windowHost?.destroy()
         windowHost = null
+        (application as? DotIslandApplication)?.refreshOverlayHostStatus()
         super.onDestroy()
     }
+
+    fun isOverlayAttached(): Boolean = windowHost?.isAttached == true
+
+    fun lastAttachError(): String? = windowHost?.lastAttachError
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -137,6 +182,10 @@ class DotIslandOverlayService : Service() {
     }
 
     companion object {
+        @Volatile
+        var instance: DotIslandOverlayService? = null
+            private set
+
         const val ACTION_REATTACH_OVERLAY = "com.example.action.REATTACH_OVERLAY"
         const val ACTION_STOP_OVERLAY = "com.example.action.STOP_OVERLAY"
         private const val CHANNEL_ID = "dot_island_core_channel"

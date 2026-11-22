@@ -90,10 +90,14 @@ class OverlayWindowHost(
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isLandscape: Boolean =
         serviceContext.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private var hasObservedVisibleStatusBar: Boolean = false
     private var statusBarHiddenByInsets: Boolean = false
     private var isDestroyed: Boolean = false
     private var yAnimator: ValueAnimator? = null
     private var targetAnimatedY: Int? = null
+
+    var lastAttachError: String? = null
+        private set
 
     private val nativeBlurActiveState = mutableStateOf(false)
     private val maxBoundsDpState = mutableStateOf(400f to 420f)
@@ -107,6 +111,9 @@ class OverlayWindowHost(
     val isAttached: Boolean
         get() = overlayView != null
 
+    internal val currentViewVisibility: Int?
+        get() = overlayView?.visibility
+
     fun attach() {
         if (isDestroyed) return
         startObservingLayout()
@@ -117,11 +124,13 @@ class OverlayWindowHost(
 
         if (prefs.hideWhenIdle && isIdle) {
             detachWindowOnly()
+            app.refreshOverlayHostStatus()
             return
         }
 
         if (overlayView != null) {
             syncCurrentLayout()
+            app.refreshOverlayHostStatus()
             return
         }
         attachWindowOnly()
@@ -218,10 +227,20 @@ class OverlayWindowHost(
             setViewTreeSavedStateRegistryOwner(this@OverlayWindowHost)
             setOnApplyWindowInsetsListener { v, insets ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val hidden = !insets.isVisible(WindowInsets.Type.statusBars())
+                    val statusBarVisible = insets.isVisible(WindowInsets.Type.statusBars())
+                    if (statusBarVisible) {
+                        hasObservedVisibleStatusBar = true
+                    }
+                    // Overlay / Accessibility windows sit above the status bar in WindowManager Z-order,
+                    // so Android's InsetsPolicy reports statusBars as not visible (false) even on normal screens.
+                    // Only treat statusBars=false as immersive fullscreen if this window actually receives
+                    // status bar visibility transitions (i.e. has observed statusBarVisible == true).
+                    val hidden = if (hasObservedVisibleStatusBar) !statusBarVisible else false
                     if (hidden != statusBarHiddenByInsets) {
                         statusBarHiddenByInsets = hidden
-                        v.post { if (!isDestroyed) syncCurrentLayout() }
+                        hostScope.launch(Dispatchers.Main) {
+                            if (!isDestroyed) syncCurrentLayout()
+                        }
                     }
                 }
                 v.onApplyWindowInsets(insets)
@@ -236,10 +255,13 @@ class OverlayWindowHost(
         }
 
         overlayView = container
+        lastAttachError = null
         val added = runCatching {
             windowManager.addView(container, params)
             true
-        }.getOrElse {
+        }.getOrElse { err ->
+            android.util.Log.e("OverlayWindowHost", "Failed to add overlay view (type=$windowType)", err)
+            lastAttachError = err.message ?: err::class.java.simpleName
             overlayView = null
             layoutParams = null
             false
@@ -253,7 +275,13 @@ class OverlayWindowHost(
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
             }
             syncCurrentLayout(state.stage)
+            container.post {
+                if (!isDestroyed && overlayView === container && container.isAttachedToWindow) {
+                    syncCurrentLayout()
+                }
+            }
         }
+        app.refreshOverlayHostStatus()
     }
 
     fun reattach() {
@@ -267,6 +295,7 @@ class OverlayWindowHost(
         yAnimator?.cancel()
         yAnimator = null
         targetAnimatedY = null
+        hasObservedVisibleStatusBar = false
         statusBarHiddenByInsets = false
         app.setInlineReplyFocused(false)
         overlayView?.let { view ->
@@ -289,6 +318,7 @@ class OverlayWindowHost(
         observerJob?.cancel()
         observerJob = null
         detachWindowOnly()
+        app.refreshOverlayHostStatus()
     }
 
     fun onConfigurationChanged(newConfig: Configuration) {

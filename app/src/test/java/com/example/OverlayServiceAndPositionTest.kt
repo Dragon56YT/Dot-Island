@@ -4,8 +4,10 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.prefs.IslandPreferences
@@ -14,6 +16,8 @@ import com.example.domain.model.IslandStage
 import com.example.overlay.DotIslandOverlayService
 import com.example.overlay.OverlayPositionCalculator
 import com.example.overlay.OverlayWindowHost
+import com.example.ui.viewmodel.DotIslandViewModel
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -28,6 +32,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowSettings
 
 @RunWith(RobolectricTestRunner::class)
@@ -311,5 +316,90 @@ class OverlayServiceAndPositionTest {
             shadow.javaClass.getMethod("getViews").invoke(shadow) as? List<*>
         }.getOrNull()
         return views?.firstOrNull() as? View
+    }
+
+    @Test
+    fun `overlay host stays visible when overlay WindowInsets always report statusBars hidden, and hides only after observing visible transition`() {
+        ShadowChoreographer.setPostFrameCallbackDelay(16)
+        app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
+        val service = Robolectric.buildService(DotIslandOverlayService::class.java).get()
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val host = OverlayWindowHost(
+            serviceContext = service,
+            app = app,
+            windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        )
+        try {
+            host.attach()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, host.currentViewVisibility)
+
+            val attachedView = getFirstAttachedView(wm)!!
+
+            // Typical Android 11-16 InsetsPolicy on overlay/accessibility windows: statusBars is reported false immediately
+            val hiddenWithoutPriorVisible = WindowInsets.Builder()
+                .setVisible(WindowInsets.Type.statusBars(), false)
+                .build()
+            attachedView.dispatchApplyWindowInsets(hiddenWithoutPriorVisible)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, host.currentViewVisibility)
+
+            // Once status bar visibility HAS been observed as true, transitioning to false hides cleanly and back to true restores
+            val statusBarVisible = WindowInsets.Builder()
+                .setVisible(WindowInsets.Type.statusBars(), true)
+                .build()
+            attachedView.dispatchApplyWindowInsets(statusBarVisible)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, host.currentViewVisibility)
+
+            attachedView.dispatchApplyWindowInsets(hiddenWithoutPriorVisible)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.INVISIBLE, host.currentViewVisibility)
+
+            attachedView.dispatchApplyWindowInsets(statusBarVisible)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, host.currentViewVisibility)
+        } finally {
+            host.destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun `viewmodel auto-enables island after permissions granted and restartOverlayService activates when ready`() {
+        ShadowSettings.setCanDrawOverlays(false)
+        runBlocking {
+            app.preferencesRepository.update { it.copy(islandEnabled = false) }
+            withTimeout(5_000L) {
+                app.eventManager.preferences.first { !it.islandEnabled }
+            }
+        }
+        val viewModel = DotIslandViewModel(app)
+
+        viewModel.requestActivationAfterPermissions()
+        ShadowSettings.setCanDrawOverlays(true)
+        viewModel.refreshPermissions()
+
+        val deadline1 = System.currentTimeMillis() + 5_000L
+        while (!app.eventManager.preferences.value.islandEnabled && System.currentTimeMillis() < deadline1) {
+            shadowOf(Looper.getMainLooper()).idleFor(25, TimeUnit.MILLISECONDS)
+            Thread.sleep(25)
+        }
+        assertTrue(app.eventManager.preferences.value.islandEnabled)
+
+        runBlocking {
+            app.preferencesRepository.update { it.copy(islandEnabled = false) }
+            withTimeout(5_000L) {
+                app.eventManager.preferences.first { !it.islandEnabled }
+            }
+        }
+
+        viewModel.restartOverlayService()
+        val deadline2 = System.currentTimeMillis() + 5_000L
+        while (!app.eventManager.preferences.value.islandEnabled && System.currentTimeMillis() < deadline2) {
+            shadowOf(Looper.getMainLooper()).idleFor(25, TimeUnit.MILLISECONDS)
+            Thread.sleep(25)
+        }
+        assertTrue(app.eventManager.preferences.value.islandEnabled)
     }
 }
