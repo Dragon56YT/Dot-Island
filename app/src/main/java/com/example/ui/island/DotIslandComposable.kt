@@ -103,6 +103,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -115,6 +116,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.os.SystemClock
 import com.example.R
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import com.example.core.system.InternalTimerEngine
 import com.example.data.prefs.AnimationProfile
@@ -257,7 +260,7 @@ fun DotIslandCapsule(
                 is IslandEvent.TimerEvent -> 186f
                 is IslandEvent.RecordingEvent -> 188f
                 is IslandEvent.BatteryEvent -> 174f
-                else -> 168f
+                else -> 184f
             }
             targetHeight = rawH.coerceAtMost(clampedMaxH).dp
             targetRadius = (prefs.cornerRadiusDp + 6f).coerceIn(22f, 36f).dp
@@ -353,7 +356,10 @@ fun DotIslandCapsule(
     )
 
     val cdText = stringResource(R.string.cd_island_pill)
-    val shape = RoundedCornerShape(animatedRadius)
+    val safeWidth = animatedWidth.coerceAtLeast(48.dp)
+    val safeHeight = animatedHeight.coerceAtLeast(24.dp)
+    val safeRadius = animatedRadius.coerceIn(6.dp, (safeHeight / 2f).coerceAtLeast(6.dp))
+    val shape = RoundedCornerShape(safeRadius)
 
     val useFrostedFallback = state.stage != IslandStage.COMPACT && !nativeBlurActive
     val surfaceAlpha = when {
@@ -423,8 +429,8 @@ fun DotIslandCapsule(
                 scaleY = sleepScale
                 translationX = shakeOffsetX.value
             }
-            .width(animatedWidth)
-            .height(animatedHeight)
+            .width(safeWidth)
+            .height(safeHeight)
             .clip(shape)
             .pointerInput(state.stage, state.activeEvents.size) {
                 val thresholdPx = 26.dp.toPx()
@@ -941,7 +947,11 @@ private fun AutoExpandedContent(
     callbacks: IslandActionCallbacks? = null,
 ) {
     if (event == null) {
-        CompactIslandContent(state, prefs, accentColor, showCameraCutoutHole = true)
+        IdleAutoExpandedContent(
+            state = state,
+            prefs = prefs,
+            accentColor = accentColor,
+        )
         return
     }
 
@@ -1344,7 +1354,12 @@ private fun InteractiveExpandedContent(
     callbacks: IslandActionCallbacks,
 ) {
     if (event == null) {
-        FullPanelContent(state, prefs, accentColor, callbacks)
+        IdleQuickControlsContent(
+            state = state,
+            prefs = prefs,
+            accentColor = accentColor,
+            callbacks = callbacks,
+        )
         return
     }
 
@@ -2054,6 +2069,141 @@ private fun InteractiveExpandedContent(
 }
 
 @Composable
+private fun IdleAutoExpandedContent(
+    state: IslandState,
+    prefs: IslandPreferences,
+    accentColor: Color,
+) {
+    val timeText = remember(state.isScreenInteractive) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        DotMatrixLedPulse(
+            color = accentColor,
+            isPulsing = prefs.enableMicroInteractions && state.isScreenInteractive,
+            showHalo = prefs.animationProfile == AnimationProfile.ULTRA,
+            modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Standby • Dot Island",
+                style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "Sin eventos activos • $timeText",
+                style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "${state.batteryLevel}%",
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = DotoFontFamily,
+                color = if (state.isCharging) NothingEmerald else accentColor,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun IdleQuickControlsContent(
+    state: IslandState,
+    prefs: IslandPreferences,
+    accentColor: Color,
+    callbacks: IslandActionCallbacks,
+) {
+    val context = LocalContext.current
+    val shortcuts = remember(prefs.standbyShortcuts) {
+        prefs.standbyShortcuts.ifEmpty {
+            com.example.data.prefs.StandbyShortcutCatalog.DEFAULT_SHORTCUTS
+        }.take(4)
+    }
+    val resolvedLabels = remember(shortcuts) {
+        resolveShortcutAppLabels(context, shortcuts)
+    }
+    val timeText = remember(state.isScreenInteractive, state.batteryLevel) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DotMatrixLedPulse(
+                    color = accentColor,
+                    isPulsing = prefs.enableMicroInteractions && state.isScreenInteractive,
+                    showHalo = true,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = DotoFontFamily,
+                        color = NothingWhite,
+                    ),
+                )
+                Text(
+                    text = "• ${state.batteryLevel}%${if (state.isCharging) " ⚡" else ""}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = if (state.isCharging) NothingEmerald else NothingGrayLight,
+                    ),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IslandRoundControlButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = "Ajustes",
+                    size = 30.dp,
+                    onClick = callbacks::onOpenAppSettings,
+                )
+                IslandRoundControlButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Contraer",
+                    size = 30.dp,
+                    onClick = callbacks::onCollapse,
+                )
+            }
+        }
+
+        StandbyAudioProfileBar(
+            state = state,
+            accentColor = accentColor,
+            onSelectRingerProfile = callbacks::onSelectRingerProfile,
+            onToggleDnd = callbacks::onToggleDnd,
+        )
+
+        StandbyPinnedShortcutsRow(
+            shortcuts = shortcuts,
+            resolvedLabels = resolvedLabels,
+            state = state,
+            accentColor = accentColor,
+            onExecuteShortcut = callbacks::onExecuteStandbyShortcut,
+        )
+    }
+}
+
+@Composable
 private fun FullPanelContent(
     state: IslandState,
     prefs: IslandPreferences,
@@ -2219,7 +2369,7 @@ private fun FullPanelContent(
                 )
             } else if (primary != null) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val minCardHeight = maxHeight
+                    val minCardHeight = maxHeight.coerceAtLeast(0.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

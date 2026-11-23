@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,23 +14,29 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flare
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,10 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.core.system.InstalledAppInfo
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.data.prefs.DismissSwipeBehavior
@@ -126,6 +137,10 @@ fun BehaviorScreen(
     onUpdateQuickReplyPresets: (List<String>) -> Unit,
     onEdgeSwipeControlChange: (EdgeSwipeControlMode) -> Unit,
     onToggleStandbyShortcut: (String) -> Unit,
+    installedApps: List<InstalledAppInfo> = emptyList(),
+    onSetStandbyShortcutAtSlot: (Int, String) -> Unit = { _, _ -> },
+    onMoveStandbyShortcut: (Int, Int) -> Unit = { _, _ -> },
+    onResetStandbyShortcuts: () -> Unit = {},
     onEnableGlyphSyncChange: (Boolean) -> Unit,
     onTestGlyphPulse: () -> Unit,
     onEnableNetworkSpeedMonitorChange: (Boolean) -> Unit,
@@ -137,7 +152,15 @@ fun BehaviorScreen(
     val accent = LocalIslandAccent.current
     val context = LocalContext.current
     var showPresetsEditor by remember { mutableStateOf(false) }
+    var editingShortcutSlot by remember { mutableStateOf<Int?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    val appLabelMap = remember(installedApps) {
+        installedApps.associate { it.packageName to it.appName }
+    }
+    val appInfoMap = remember(installedApps) {
+        installedApps.associateBy { it.packageName }
+    }
 
     if (showPresetsEditor) {
         QuickReplyPresetsEditorDialog(
@@ -150,6 +173,20 @@ fun BehaviorScreen(
         )
     }
 
+    editingShortcutSlot?.let { slotIdx ->
+        StandbyShortcutPickerDialog(
+            slotIndex = slotIdx,
+            currentShortcutId = prefs.standbyShortcuts.getOrNull(slotIdx),
+            installedApps = installedApps,
+            appLabelMap = appLabelMap,
+            onDismiss = { editingShortcutSlot = null },
+            onSelectShortcut = { chosenId ->
+                onSetStandbyShortcutAtSlot(slotIdx, chosenId)
+                editingShortcutSlot = null
+            },
+        )
+    }
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -157,7 +194,8 @@ fun BehaviorScreen(
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 640.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("behavior_lazy_column"),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + 12.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -261,7 +299,7 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Notificaciones inteligentes", trailing = "v0.3") }
+                    item { NothingSectionHeader(title = "Notificaciones inteligentes", trailing = "v1.0") }
 
                     item {
                         NothingCard {
@@ -585,7 +623,7 @@ fun BehaviorScreen(
 
                 // TAB 2: Hardware & Focus
                 2 -> {
-                    item { NothingSectionHeader(title = "Pomodoro & Audio", trailing = "v0.3") }
+                    item { NothingSectionHeader(title = "Pomodoro & Audio", trailing = "v1.0") }
 
                     item {
                         NothingCard {
@@ -616,47 +654,136 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Atajos fijados en Standby", trailing = "${prefs.standbyShortcuts.size}/4") }
+                    item {
+                        val slotCount = prefs.standbyShortcuts.ifEmpty { StandbyShortcutCatalog.DEFAULT_SHORTCUTS }.take(4).size
+                        NothingSectionHeader(title = "Atajos fijados en Standby", trailing = "$slotCount/4 RANURAS")
+                    }
 
                     item {
-                        NothingCard {
+                        val activeSlots = remember(prefs.standbyShortcuts) {
+                            val current = prefs.standbyShortcuts.ifEmpty { StandbyShortcutCatalog.DEFAULT_SHORTCUTS }.take(4).toMutableList()
+                            while (current.size < 4) {
+                                val nextDefault = StandbyShortcutCatalog.ALL_BUILT_IN_TOOLS.firstOrNull { it !in current }
+                                    ?: StandbyShortcutCatalog.DEFAULT_SHORTCUTS.first()
+                                current.add(nextDefault)
+                            }
+                            current.toList()
+                        }
+                        NothingCard(modifier = Modifier.testTag("standby_shortcuts_card")) {
                             Text(
-                                text = "Selecciona hasta 4 accesos directos para mostrar junto al conmutador de sonido en Standby:",
+                                text = "Toca cualquier ranura (01–04) para asignar una herramienta del sistema o cualquier app instalada. Usa las flechas para ordenar.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
-                            val availableTools = listOf(
-                                StandbyShortcutCatalog.TOOL_CAMERA,
-                                StandbyShortcutCatalog.TOOL_TIMER,
-                                StandbyShortcutCatalog.TOOL_RECORDER,
-                                StandbyShortcutCatalog.TOOL_FLASHLIGHT,
-                                StandbyShortcutCatalog.TOOL_SETTINGS,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                availableTools.forEach { shortcutId ->
-                                    val selected = shortcutId in prefs.standbyShortcuts
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                activeSlots.forEachIndexed { idx, shortcutId ->
+                                    val isAppShortcut = shortcutId.startsWith("app:")
+                                    val appInfo = if (isAppShortcut) appInfoMap[shortcutId.removePrefix("app:")] else null
+                                    val label = StandbyShortcutCatalog.labelFor(shortcutId, appLabelMap)
                                     Surface(
                                         modifier = Modifier
-                                            .testTag("shortcut_chip_${shortcutId.removePrefix("tool:")}")
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable { onToggleStandbyShortcut(shortcutId) },
-                                        shape = RoundedCornerShape(50),
-                                        color = if (selected) accent else NothingSurfaceElevated,
-                                        border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { editingShortcutSlot = idx }
+                                            .testTag("standby_slot_$idx"),
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = NothingSurfaceElevated,
+                                        border = BorderStroke(1.dp, NothingBorder),
                                     ) {
-                                        Text(
-                                            text = StandbyShortcutCatalog.labelFor(shortcutId),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                color = if (selected && accent == NothingWhite) NothingObsidian else NothingWhite,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Text(
+                                                text = "0${idx + 1}",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFamily = DotoFontFamily,
+                                                    color = accent,
+                                                ),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(accent.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (appInfo?.icon != null) {
+                                                    Image(
+                                                        bitmap = appInfo.icon.asImageBitmap(),
+                                                        contentDescription = label,
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .clip(RoundedCornerShape(6.dp)),
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = com.example.ui.island.shortcutIcon(shortcutId),
+                                                        contentDescription = label,
+                                                        tint = accent,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = NothingWhite,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = if (isAppShortcut) "App instalada • Toca para cambiar" else "Herramienta • Toca para cambiar",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = NothingGrayLight,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(
+                                                    onClick = { onMoveStandbyShortcut(idx, idx - 1) },
+                                                    enabled = idx > 0,
+                                                    modifier = Modifier.testTag("standby_slot_left_$idx"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                                        contentDescription = "Mover ranura a la izquierda",
+                                                        tint = if (idx > 0) NothingWhite else NothingGray.copy(alpha = 0.3f),
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { onMoveStandbyShortcut(idx, idx + 1) },
+                                                    enabled = idx < activeSlots.lastIndex,
+                                                    modifier = Modifier.testTag("standby_slot_right_$idx"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                        contentDescription = "Mover ranura a la derecha",
+                                                        tint = if (idx < activeSlots.lastIndex) NothingWhite else NothingGray.copy(alpha = 0.3f),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+                            }
+
+                            OutlinedButton(
+                                onClick = onResetStandbyShortcuts,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("btn_reset_standby_shortcuts"),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, NothingBorder),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
+                                Text(" Restablecer 4 atajos por defecto", color = NothingWhite)
                             }
                         }
                     }
@@ -949,6 +1076,213 @@ private fun QuickReplyPresetsEditorDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancelar", color = NothingGrayLight)
+            }
+        },
+    )
+}
+
+@Composable
+private fun StandbyShortcutPickerDialog(
+    slotIndex: Int,
+    currentShortcutId: String?,
+    installedApps: List<InstalledAppInfo>,
+    appLabelMap: Map<String, String>,
+    onDismiss: () -> Unit,
+    onSelectShortcut: (String) -> Unit,
+) {
+    val accent = LocalIslandAccent.current
+    var query by remember { mutableStateOf("") }
+    val filteredApps = remember(installedApps, query) {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) installedApps
+        else installedApps.filter {
+            it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NothingCharcoal,
+        titleContentColor = NothingWhite,
+        textContentColor = NothingGrayLight,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "RANURA 0${slotIndex + 1} • ATAJO STANDBY",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = DotoFontFamily,
+                        color = NothingWhite,
+                    ),
+                )
+                if (!currentShortcutId.isNullOrBlank()) {
+                    Text(
+                        text = "Actual: ${StandbyShortcutCatalog.labelFor(currentShortcutId, appLabelMap)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shortcut_picker_search"),
+                    singleLine = true,
+                    placeholder = { Text("Buscar app o herramienta...", style = MaterialTheme.typography.bodySmall) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = NothingWhite,
+                        unfocusedTextColor = NothingWhite,
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = NothingBorder,
+                        focusedContainerColor = NothingSurfaceElevated,
+                        unfocusedContainerColor = NothingSurfaceElevated,
+                    ),
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val tools = StandbyShortcutCatalog.ALL_BUILT_IN_TOOLS.filter { toolId ->
+                        val q = query.trim().lowercase()
+                        q.isBlank() || StandbyShortcutCatalog.labelFor(toolId).lowercase().contains(q)
+                    }
+                    if (tools.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "HERRAMIENTAS INTEGRADAS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = NothingGray,
+                                    fontSize = 10.sp,
+                                ),
+                                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(tools, key = { it }) { toolId ->
+                            val selected = toolId == currentShortcutId
+                            val label = StandbyShortcutCatalog.labelFor(toolId)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectShortcut(toolId) }
+                                    .testTag("picker_option_${toolId.removePrefix("tool:")}"),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) accent.copy(alpha = 0.16f) else NothingSurfaceElevated,
+                                border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = com.example.ui.island.shortcutIcon(toolId),
+                                        contentDescription = label,
+                                        tint = accent,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = NothingWhite,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = "Seleccionado", tint = accent, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "APLICACIONES INSTALADAS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = NothingGray,
+                                fontSize = 10.sp,
+                            ),
+                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                        )
+                    }
+
+                    if (filteredApps.isEmpty()) {
+                        item {
+                            Text(
+                                text = if (installedApps.isEmpty()) "Cargando apps del dispositivo..." else "Sin coincidencias para \"$query\".",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        items(filteredApps, key = { it.packageName }) { appInfo ->
+                            val id = "app:${appInfo.packageName}"
+                            val selected = id == currentShortcutId
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectShortcut(id) }
+                                    .testTag("picker_app_${appInfo.packageName}"),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) accent.copy(alpha = 0.16f) else NothingSurfaceElevated,
+                                border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    if (appInfo.icon != null) {
+                                        Image(
+                                            bitmap = appInfo.icon.asImageBitmap(),
+                                            contentDescription = appInfo.appName,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(RoundedCornerShape(6.dp)),
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.Apps, contentDescription = appInfo.appName, tint = accent, modifier = Modifier.size(20.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = appInfo.appName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = NothingWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = appInfo.packageName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NothingGray,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = "Seleccionado", tint = accent, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = NothingWhite)
             }
         },
     )

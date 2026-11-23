@@ -768,7 +768,7 @@ fun LabToolsScreen(
             item {
                 NothingSectionHeader(
                     title = "Guía rápida de uso",
-                    trailing = "GESTOS v0.3",
+                    trailing = "GESTOS v1.0",
                 )
             }
 

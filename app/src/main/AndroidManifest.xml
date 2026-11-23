@@ -24,9 +24,10 @@
     <!-- Nothing Phone (3a) Glyph Interface SDK -->
     <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
 
-    <!-- Live Network Speed Monitor, GitHub Release Check & Brightness Edge Swipe -->
+    <!-- Live Network Speed Monitor, GitHub Release Check, OTA Update & Brightness Edge Swipe -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -49,6 +50,16 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

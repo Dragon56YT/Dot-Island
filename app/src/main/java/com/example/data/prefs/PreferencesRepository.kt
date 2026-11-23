@@ -12,9 +12,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.IslandEventCategory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -83,6 +85,9 @@ class PreferencesRepository(private val context: Context) {
         val ENABLE_GLYPH_SYNC = booleanPreferencesKey("enable_glyph_sync")
         val ENABLE_NETWORK_SPEED_MONITOR = booleanPreferencesKey("enable_network_speed_monitor")
         val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
+        val GITHUB_UPDATE_TOKEN = stringPreferencesKey("github_update_token")
 
         val BLOCKED_PACKAGES = stringSetPreferencesKey("blocked_packages")
         val APP_NOTIFICATION_RULES = stringPreferencesKey("app_notification_rules")
@@ -96,8 +101,9 @@ class PreferencesRepository(private val context: Context) {
         .map { mapPrefs(it) }
 
     suspend fun update(transform: (IslandPreferences) -> IslandPreferences) {
-        context.dataStore.edit { prefs ->
-            val before = mapPrefs(prefs)
+        withContext(Dispatchers.IO) {
+            context.dataStore.edit { prefs ->
+                val before = mapPrefs(prefs)
             val updated = transform(before)
             val normalizedPriority = (updated.priorityOrder + IslandEventCategory.DEFAULT_PRIORITY).distinct()
 
@@ -200,12 +206,16 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ENABLE_GLYPH_SYNC] = updated.enableGlyphSync
             prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] = updated.enableNetworkSpeedMonitor
             prefs[Keys.UPDATE_REPO_SLUG] = updated.updateRepoSlug.trim().ifBlank { "AlejandroArbos/DotIsland" }
+            prefs[Keys.AUTO_CHECK_UPDATES] = updated.autoCheckUpdates
+            prefs[Keys.DISMISSED_UPDATE_VERSION] = updated.dismissedUpdateVersion.trim()
+            prefs[Keys.GITHUB_UPDATE_TOKEN] = updated.githubUpdateToken.trim()
 
             prefs[Keys.BLOCKED_PACKAGES] = syncedBlocked
             prefs[Keys.APP_NOTIFICATION_RULES] = encodeAppRules(syncedRules)
             prefs[Keys.NOTIFICATION_KEYWORD_FILTERS] = encodeStringList(
                 updated.notificationKeywordFilters.map { it.trim().lowercase() }.distinct(),
             )
+            }
         }
     }
 
@@ -350,6 +360,9 @@ class PreferencesRepository(private val context: Context) {
             enableGlyphSync = prefs[Keys.ENABLE_GLYPH_SYNC] ?: false,
             enableNetworkSpeedMonitor = prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] ?: true,
             updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() } ?: "AlejandroArbos/DotIsland",
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: "",
+            githubUpdateToken = prefs[Keys.GITHUB_UPDATE_TOKEN] ?: "",
             blockedNotificationPackages = blocked,
             appNotificationRules = decodedRules,
             notificationKeywordFilters = decodeStringList(
@@ -454,6 +467,7 @@ class PreferencesRepository(private val context: Context) {
                 put("enableGlyphSync", prefs.enableGlyphSync)
                 put("enableNetworkSpeedMonitor", prefs.enableNetworkSpeedMonitor)
                 put("updateRepoSlug", prefs.updateRepoSlug)
+                put("autoCheckUpdates", prefs.autoCheckUpdates)
                 put("priorityOrder", JSONArray(prefs.priorityOrder.map { it.name }))
                 put("quickReplyPresets", JSONArray(prefs.quickReplyPresets))
                 put("standbyShortcuts", JSONArray(prefs.standbyShortcuts))
@@ -582,6 +596,7 @@ class PreferencesRepository(private val context: Context) {
                 enableGlyphSync = obj.optBoolean("enableGlyphSync", current.enableGlyphSync),
                 enableNetworkSpeedMonitor = obj.optBoolean("enableNetworkSpeedMonitor", current.enableNetworkSpeedMonitor),
                 updateRepoSlug = obj.optString("updateRepoSlug", current.updateRepoSlug).ifBlank { current.updateRepoSlug },
+                autoCheckUpdates = obj.optBoolean("autoCheckUpdates", current.autoCheckUpdates),
                 priorityOrder = normalizedPriority,
                 quickReplyPresets = readStringList("quickReplyPresets", current.quickReplyPresets).take(3),
                 standbyShortcuts = readStringList("standbyShortcuts", current.standbyShortcuts).take(4),

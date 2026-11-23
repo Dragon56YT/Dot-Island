@@ -90,12 +90,12 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="$PWD/my-upload-key.jks"
             gradle :app:assembleRelease --no-daemon --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk dist/DotIsland-v0.3.apk
+            cp app/build/outputs/apk/release/app-release.apk dist/DotIsland-v1.0.apk
             rm -f my-upload-key.jks
             echo "APK generado con firma release estable."
           else
             gradle :app:assembleDebug --no-daemon --stacktrace
-            cp app/build/outputs/apk/debug/app-debug.apk dist/DotIsland-v0.3.apk
+            cp app/build/outputs/apk/debug/app-debug.apk dist/DotIsland-v1.0.apk
             echo "APK generado con la firma consistente incluida en debug.keystore.base64 (actualizable encima sin desinstalar)."
           fi
 
@@ -103,7 +103,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DotIsland-APK
-          path: dist/DotIsland-v0.3.apk
+          path: dist/DotIsland-v1.0.apk
           retention-days: 30
 
       - name: Publish Single APK to GitHub Releases
@@ -112,17 +112,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG_NAME="v0.3"
-          RELEASE_TITLE="Dot Island v0.3 Beta (APK)"
+          TAG_NAME="v1.0"
+          RELEASE_TITLE="Dot Island v1.0 (APK)"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             RELEASE_TITLE="Dot Island ${TAG_NAME}"
           fi
           if gh release view "$TAG_NAME" > /dev/null 2>&1; then
-            gh release upload "$TAG_NAME" dist/DotIsland-v0.3.apk --clobber
+            gh release upload "$TAG_NAME" dist/DotIsland-v1.0.apk --clobber
           else
-            gh release create "$TAG_NAME" dist/DotIsland-v0.3.apk \
+            gh release create "$TAG_NAME" dist/DotIsland-v1.0.apk \
               --title "$RELEASE_TITLE" \
-              --notes "APK único con firma consistente para actualizar encima de versiones anteriores sin perder ajustes ni permisos." \
-              --prerelease
+              --notes "Dot Island v1.0 • APK único con firma consistente para actualizar directamente desde la app sin perder ajustes ni permisos."
           fi

@@ -286,6 +286,44 @@ fun <T> NothingOptionChips(
     }
 }
 
+@androidx.compose.runtime.Composable
+private fun PreviewScopedCallbacks(
+    delegate: IslandActionCallbacks,
+    currentStage: IslandStage,
+    onSelectStage: (IslandStage) -> Unit,
+): IslandActionCallbacks = androidx.compose.runtime.remember(delegate, currentStage, onSelectStage) {
+    object : IslandActionCallbacks by delegate {
+        override fun onTap() {
+            val next = when (currentStage) {
+                IslandStage.COMPACT -> IslandStage.INTERACTIVE_EXPANDED
+                IslandStage.AUTO_EXPANDED -> IslandStage.INTERACTIVE_EXPANDED
+                IslandStage.INTERACTIVE_EXPANDED -> IslandStage.FULL_PANEL
+                IslandStage.FULL_PANEL -> IslandStage.COMPACT
+            }
+            onSelectStage(next)
+        }
+
+        override fun onLongPress() {
+            onSelectStage(
+                if (currentStage == IslandStage.FULL_PANEL) IslandStage.COMPACT else IslandStage.FULL_PANEL,
+            )
+        }
+
+        override fun onCollapse() {
+            onSelectStage(IslandStage.COMPACT)
+        }
+
+        override fun onExpandNextStage() {
+            val next = when (currentStage) {
+                IslandStage.COMPACT -> IslandStage.AUTO_EXPANDED
+                IslandStage.AUTO_EXPANDED -> IslandStage.INTERACTIVE_EXPANDED
+                IslandStage.INTERACTIVE_EXPANDED, IslandStage.FULL_PANEL -> IslandStage.FULL_PANEL
+            }
+            onSelectStage(next)
+        }
+    }
+}
+
 @Composable
 fun LiveIslandPhoneBezelPreview(
     state: IslandState,
@@ -293,9 +331,18 @@ fun LiveIslandPhoneBezelPreview(
     callbacks: IslandActionCallbacks,
     onSelectStage: (IslandStage) -> Unit,
     modifier: Modifier = Modifier,
+    previewStage: IslandStage = state.stage,
 ) {
     val accent = LocalIslandAccent.current
-    val isExpandedBelowCamera = state.stage != IslandStage.COMPACT && prefs.expandBelowCamera
+    val previewState = androidx.compose.runtime.remember(state, previewStage) {
+        if (state.stage == previewStage) state else state.copy(stage = previewStage)
+    }
+    val previewCallbacks = PreviewScopedCallbacks(
+        delegate = callbacks,
+        currentStage = previewStage,
+        onSelectStage = onSelectStage,
+    )
+    val isExpandedBelowCamera = previewStage != IslandStage.COMPACT && prefs.expandBelowCamera
     val cameraDropPadding by animateDpAsState(
         targetValue = if (isExpandedBelowCamera) 30.dp else 0.dp,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
@@ -325,14 +372,6 @@ fun LiveIslandPhoneBezelPreview(
                     .padding(top = 12.dp, bottom = 18.dp, start = 12.dp, end = 12.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                DotMatrixGridBackdrop(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp),
-                    dotColor = Color.White.copy(alpha = 0.045f),
-                    spacingPx = 22f,
-                )
-
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -379,7 +418,6 @@ fun LiveIslandPhoneBezelPreview(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        // Top bar icons + hardware camera ring behind compact / above expanded card
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -396,7 +434,6 @@ fun LiveIslandPhoneBezelPreview(
                                     color = NothingGrayLight.copy(alpha = 0.65f),
                                 ),
                             )
-                            // Simulated hardware punch-hole camera lens
                             Box(
                                 modifier = Modifier
                                     .size(18.dp)
@@ -413,7 +450,7 @@ fun LiveIslandPhoneBezelPreview(
                                 )
                             }
                             Text(
-                                text = "5G ${state.batteryLevel}%",
+                                text = "5G ${previewState.batteryLevel}%",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.sp,
@@ -422,8 +459,8 @@ fun LiveIslandPhoneBezelPreview(
                             )
                         }
 
-                        // Island capsule with smooth vertical camera-avoidance drop when expanded
-                        Box(
+                        // Island capsule bounded strictly inside bezel width so nothing clips or crashes
+                        androidx.compose.foundation.layout.BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
@@ -434,10 +471,12 @@ fun LiveIslandPhoneBezelPreview(
                             contentAlignment = Alignment.TopCenter,
                         ) {
                             DotIslandCapsule(
-                                state = state,
+                                state = previewState,
                                 prefs = prefs,
-                                callbacks = callbacks,
+                                callbacks = previewCallbacks,
                                 showCameraCutoutHole = prefs.showCameraCutoutHole,
+                                maxAvailableWidthDp = maxWidth.value.coerceAtLeast(220f),
+                                maxAvailableHeightDp = 390f,
                             )
                         }
                     }
@@ -460,12 +499,13 @@ fun LiveIslandPhoneBezelPreview(
                     IslandStage.FULL_PANEL to "Panel",
                 )
                 stages.forEach { (stage, label) ->
-                    val selected = state.stage == stage
+                    val selected = previewStage == stage
                     Surface(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(50))
-                            .clickable { onSelectStage(stage) },
+                            .clickable { onSelectStage(stage) }
+                            .testTag("preview_stage_${stage.name.lowercase()}"),
                         shape = RoundedCornerShape(50),
                         color = if (selected) accent else NothingSurfaceElevated,
                     ) {

@@ -285,13 +285,29 @@ object StandbyShortcutCatalog {
         "en directo",
     )
 
-    fun labelFor(id: String): String = when (id) {
-        TOOL_CAMERA -> "Cámara"
-        TOOL_TIMER -> "Timer 5m"
-        TOOL_RECORDER -> "Grabar"
-        TOOL_FLASHLIGHT -> "Linterna"
-        TOOL_SETTINGS -> "Ajustes"
-        else -> id.removePrefix("app:").substringAfterLast('.').replaceFirstChar { it.uppercase() }
+    val ALL_BUILT_IN_TOOLS: List<String> = listOf(
+        TOOL_CAMERA,
+        TOOL_TIMER,
+        TOOL_RECORDER,
+        TOOL_FLASHLIGHT,
+        TOOL_SETTINGS,
+    )
+
+    fun labelFor(
+        id: String,
+        resolvedAppLabels: Map<String, String> = emptyMap(),
+    ): String = when {
+        id == TOOL_CAMERA -> "Cámara"
+        id == TOOL_TIMER -> "Timer 5m"
+        id == TOOL_RECORDER -> "Grabar"
+        id == TOOL_FLASHLIGHT -> "Linterna"
+        id == TOOL_SETTINGS -> "Ajustes"
+        id.startsWith("app:") -> {
+            val pkg = id.removePrefix("app:")
+            resolvedAppLabels[pkg]
+                ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }.ifBlank { "App" }
+        }
+        else -> id.substringAfterLast('.').replaceFirstChar { it.uppercase() }
     }
 }
 
@@ -359,6 +375,9 @@ data class IslandPreferences(
     val enableGlyphSync: Boolean = false,
     val enableNetworkSpeedMonitor: Boolean = true,
     val updateRepoSlug: String = "AlejandroArbos/DotIsland",
+    val autoCheckUpdates: Boolean = true,
+    val dismissedUpdateVersion: String = "",
+    val githubUpdateToken: String = "",
 
     // Filtro y reglas por aplicación y contenido
     val blockedNotificationPackages: Set<String> = emptySet(),

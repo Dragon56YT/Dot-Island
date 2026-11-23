@@ -30,12 +30,20 @@ import androidx.compose.material.icons.rounded.AutoAwesomeMotion
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -43,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,19 +65,30 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.BuildConfig
 import com.example.OverlayHostStatus
 import com.example.R
+import com.example.core.system.GitHubUpdateChecker
+import com.example.core.system.OtaDownloadState
+import com.example.core.system.UpdateCheckResult
 import com.example.data.prefs.AppNotificationRule
 import com.example.ui.island.DotMatrixGridBackdrop
 import com.example.ui.theme.DotIslandTheme
+import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.IslandAccentPreset
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
+import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
+import com.example.ui.theme.NothingRed
+import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import com.example.ui.viewmodel.DotIslandViewModel
+import java.io.File
+import java.util.Locale
 
 object NavRoutes {
     const val HOME = "home"
@@ -98,8 +118,10 @@ private val TopTabs = listOf(
 
 @Composable
 fun DotIslandApp(viewModel: DotIslandViewModel) {
+    val context = LocalContext.current
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val islandState by viewModel.islandState.collectAsStateWithLifecycle()
+    val previewStage by viewModel.previewStage.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val overlayHostStatus by viewModel.overlayHostStatus.collectAsStateWithLifecycle()
     val overlayHostError by viewModel.overlayHostError.collectAsStateWithLifecycle()
@@ -109,10 +131,18 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
     val appsLoading by viewModel.appsLoading.collectAsStateWithLifecycle()
     val updateCheckLoading by viewModel.updateCheckLoading.collectAsStateWithLifecycle()
     val updateCheckResult by viewModel.updateCheckResult.collectAsStateWithLifecycle()
+    val otaDownloadState by viewModel.otaDownloadState.collectAsStateWithLifecycle()
+    val showStartupOtaPrompt by viewModel.showStartupOtaPrompt.collectAsStateWithLifecycle()
     val configTransferStatus by viewModel.configTransferStatus.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissions()
+        val currentOta = otaDownloadState
+        if (currentOta is OtaDownloadState.PermissionRequired &&
+            GitHubUpdateChecker.canInstallPackages(context)
+        ) {
+            viewModel.retryInstallDownloadedApk(currentOta.apkFile)
+        }
     }
 
     val accent = IslandAccentPreset.fromId(prefs.accentColorId).color
@@ -187,6 +217,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onNavigateCalibrator = { navController.navigate(NavRoutes.CALIBRATOR) },
                             onNavigateLab = { navigateTopTab(NavRoutes.LAB) },
                             contentPadding = innerPadding,
+                            previewStage = previewStage,
                         )
                     }
 
@@ -216,6 +247,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onApplyThemePreset = viewModel::applyThemePreset,
                             onReset = viewModel::resetAppearance,
                             contentPadding = innerPadding,
+                            previewStage = previewStage,
                         )
                     }
 
@@ -266,6 +298,10 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onUpdateQuickReplyPresets = viewModel::updateQuickReplyPresets,
                             onEdgeSwipeControlChange = viewModel::setEdgeSwipeControl,
                             onToggleStandbyShortcut = viewModel::toggleStandbyShortcut,
+                            installedApps = installedApps,
+                            onSetStandbyShortcutAtSlot = viewModel::setStandbyShortcutAtSlot,
+                            onMoveStandbyShortcut = viewModel::moveStandbyShortcut,
+                            onResetStandbyShortcuts = viewModel::resetStandbyShortcuts,
                             onEnableGlyphSyncChange = viewModel::setEnableGlyphSync,
                             onTestGlyphPulse = viewModel::testGlyphSyncPulse,
                             onEnableNetworkSpeedMonitorChange = viewModel::setEnableNetworkSpeedMonitor,
@@ -336,12 +372,18 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             overlayHostError = overlayHostError,
                             updateCheckLoading = updateCheckLoading,
                             updateCheckResult = updateCheckResult,
+                            otaDownloadState = otaDownloadState,
                             configTransferStatus = configTransferStatus,
                             onRefreshPermissions = viewModel::refreshPermissions,
                             onActivateIsland = { viewModel.setIslandEnabled(true) },
                             onRestartOverlay = viewModel::restartOverlayService,
                             onUpdateRepoSlug = viewModel::updateRepoSlug,
-                            onCheckForUpdate = viewModel::checkForAppUpdate,
+                            onAutoCheckUpdatesChange = viewModel::setAutoCheckUpdates,
+                            onUpdateGithubToken = viewModel::updateGithubToken,
+                            onCheckForUpdate = { viewModel.checkForAppUpdate(isAutoStartup = false) },
+                            onStartOtaInstall = viewModel::startOtaInstall,
+                            onRetryInstallApk = viewModel::retryInstallDownloadedApk,
+                            onResetOtaState = viewModel::resetOtaDownloadState,
                             onExportConfigJson = viewModel::buildExportConfigJson,
                             onImportConfigJson = viewModel::importConfigJson,
                             onSetConfigTransferStatus = viewModel::setConfigTransferStatus,
@@ -350,8 +392,244 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                     }
                 }
             }
+
+            val availableUpdate = updateCheckResult as? UpdateCheckResult.UpdateAvailable
+            if (showStartupOtaPrompt && availableUpdate != null) {
+                OtaUpdatePromptDialog(
+                    update = availableUpdate,
+                    otaDownloadState = otaDownloadState,
+                    onInstallNow = { viewModel.startOtaInstall(availableUpdate) },
+                    onRetryInstall = viewModel::retryInstallDownloadedApk,
+                    onLater = { viewModel.dismissUpdateForLater(availableUpdate.latestVersion) },
+                    onDismissOnly = viewModel::dismissStartupPromptOnly,
+                    onOpenBackup = {
+                        viewModel.dismissStartupPromptOnly()
+                        navigateTopTab(NavRoutes.PERMISSIONS)
+                    },
+                )
+            }
         }
     }
+}
+
+@Composable
+internal fun OtaUpdatePromptDialog(
+    update: UpdateCheckResult.UpdateAvailable,
+    otaDownloadState: OtaDownloadState,
+    onInstallNow: () -> Unit,
+    onRetryInstall: (File) -> Unit,
+    onLater: () -> Unit,
+    onDismissOnly: () -> Unit,
+    onOpenBackup: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val accent = LocalIslandAccent.current
+
+    AlertDialog(
+        onDismissRequest = {
+            if (otaDownloadState !is OtaDownloadState.Downloading && otaDownloadState !is OtaDownloadState.Verifying) {
+                onDismissOnly()
+            }
+        },
+        containerColor = NothingCharcoal,
+        titleContentColor = NothingWhite,
+        textContentColor = NothingGrayLight,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "ACTUALIZACIÓN DISPONIBLE",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = DotoFontFamily,
+                        color = NothingWhite,
+                    ),
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = NothingEmerald.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.55f)),
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME} → v${update.latestVersion}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = NothingEmerald,
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = update.releaseNotes.ifBlank {
+                        "Hay una nueva versión de Dot Island lista para descargar e instalar encima de la actual conservando todos tus ajustes y permisos."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NothingGrayLight,
+                )
+
+                when (otaDownloadState) {
+                    is OtaDownloadState.Downloading -> {
+                        val frac = if (otaDownloadState.progressPercent >= 0) otaDownloadState.progressPercent / 100f else 0f
+                        if (otaDownloadState.progressPercent >= 0) {
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = NothingEmerald,
+                                trackColor = NothingSurfaceElevated,
+                            )
+                            val mbRead = String.format(Locale.US, "%.1f", otaDownloadState.bytesRead / (1024f * 1024f))
+                            Text(
+                                text = "Descargando APK... ${otaDownloadState.progressPercent}% ($mbRead MB)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NothingWhite,
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = NothingEmerald,
+                                trackColor = NothingSurfaceElevated,
+                            )
+                            Text("Descargando actualización...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                        }
+                    }
+
+                    OtaDownloadState.Verifying -> {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = NothingEmerald,
+                            trackColor = NothingSurfaceElevated,
+                        )
+                        Text("Verificando firma SHA-256...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                    }
+
+                    is OtaDownloadState.PermissionRequired -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = accent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = "Activa «Permitir desde esta fuente» para que Dot Island pueda lanzar el instalador directo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingWhite,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+
+                    is OtaDownloadState.SignatureMismatch -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NothingRed.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.6f)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NothingRed, modifier = Modifier.size(16.dp))
+                                    Text("Firma incompatible", style = MaterialTheme.typography.titleSmall, color = NothingWhite)
+                                }
+                                Text(
+                                    text = otaDownloadState.detailMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingGrayLight,
+                                )
+                            }
+                        }
+                    }
+
+                    is OtaDownloadState.Error -> {
+                        Text(
+                            text = otaDownloadState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NothingRed,
+                        )
+                    }
+
+                    is OtaDownloadState.ReadyToInstall -> {
+                        Text(
+                            text = "APK verificado (v${otaDownloadState.versionName}). Toca abajo si el instalador no se abrió automáticamente.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NothingEmerald,
+                        )
+                    }
+
+                    OtaDownloadState.Idle -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            when (otaDownloadState) {
+                is OtaDownloadState.Downloading, OtaDownloadState.Verifying -> {
+                    TextButton(onClick = onDismissOnly) {
+                        Text("Ocultar", color = NothingGrayLight)
+                    }
+                }
+                is OtaDownloadState.PermissionRequired -> {
+                    Button(
+                        onClick = { GitHubUpdateChecker.openUnknownSourcesSettings(context) },
+                        colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
+                    ) {
+                        Text("Permitir e instalar")
+                    }
+                }
+                is OtaDownloadState.ReadyToInstall -> {
+                    Button(
+                        onClick = { onRetryInstall(otaDownloadState.apkFile) },
+                        colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
+                    ) {
+                        Text("Instalar APK")
+                    }
+                }
+                is OtaDownloadState.SignatureMismatch -> {
+                    Button(
+                        onClick = onOpenBackup,
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite),
+                    ) {
+                        Text("Backup JSON")
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onInstallNow,
+                        modifier = Modifier.testTag("ota_dialog_install_now"),
+                        colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" Instalar ahora")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (otaDownloadState !is OtaDownloadState.Downloading && otaDownloadState !is OtaDownloadState.Verifying) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (otaDownloadState is OtaDownloadState.Error) {
+                        TextButton(
+                            onClick = {
+                                GitHubUpdateChecker.openReleaseInBrowser(
+                                    context,
+                                    update.directApkUrl ?: update.releaseUrl,
+                                )
+                            },
+                        ) {
+                            Text("Navegador", color = NothingGrayLight)
+                        }
+                    }
+                    TextButton(
+                        onClick = onLater,
+                        modifier = Modifier.testTag("ota_dialog_later"),
+                    ) {
+                        Text("Más tarde", color = NothingGrayLight)
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable

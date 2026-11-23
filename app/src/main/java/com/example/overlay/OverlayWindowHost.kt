@@ -68,6 +68,18 @@ private data class OverlayLayoutConfig(
     val inlineReplyFocused: Boolean,
 )
 
+private data class AppliedWindowSignature(
+    val visibility: Int,
+    val flags: Int,
+    val blurBehindRadius: Int,
+    val gravity: Int,
+    val x: Int,
+    val y: Int,
+    val softInputMode: Int,
+    val maxWidthDp: Float,
+    val maxHeightDp: Float,
+)
+
 class OverlayWindowHost(
     private val serviceContext: Context,
     private val app: DotIslandApplication,
@@ -95,6 +107,9 @@ class OverlayWindowHost(
     private var isDestroyed: Boolean = false
     private var yAnimator: ValueAnimator? = null
     private var targetAnimatedY: Int? = null
+    private var lastAppliedSignature: AppliedWindowSignature? = null
+    private var lastBlurCheckKey: Triple<Boolean, Boolean, Float>? = null
+    private var cachedBlurEnabled: Boolean = false
 
     var lastAttachError: String? = null
         private set
@@ -297,6 +312,9 @@ class OverlayWindowHost(
         targetAnimatedY = null
         hasObservedVisibleStatusBar = false
         statusBarHiddenByInsets = false
+        lastAppliedSignature = null
+        lastBlurCheckKey = null
+        cachedBlurEnabled = false
         app.setInlineReplyFocused(false)
         overlayView?.let { view ->
             runCatching { windowManager.removeViewImmediate(view) }
@@ -481,12 +499,21 @@ class OverlayWindowHost(
 
         var nativeBlurActive = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blurEnabled = !hideImmediate &&
+            val wantBlur = !hideImmediate &&
                 !isSleeping &&
                 cfg.stage != IslandStage.COMPACT &&
-                cfg.transparencyAlpha < 0.98f &&
-                runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
-            if (blurEnabled) {
+                cfg.transparencyAlpha < 0.98f
+            val blurKey = Triple(wantBlur, cfg.stage == IslandStage.FULL_PANEL, cfg.transparencyAlpha)
+            if (wantBlur) {
+                if (lastBlurCheckKey?.first != true) {
+                    cachedBlurEnabled = runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+                }
+                lastBlurCheckKey = blurKey
+            } else {
+                cachedBlurEnabled = false
+                lastBlurCheckKey = blurKey
+            }
+            if (wantBlur && cachedBlurEnabled) {
                 params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
                 params.blurBehindRadius = if (cfg.stage == IslandStage.FULL_PANEL) 28 else 18
                 nativeBlurActive = true
@@ -495,7 +522,9 @@ class OverlayWindowHost(
                 params.blurBehindRadius = 0
             }
         }
-        nativeBlurActiveState.value = nativeBlurActive
+        if (nativeBlurActiveState.value != nativeBlurActive) {
+            nativeBlurActiveState.value = nativeBlurActive
+        }
 
         val anchorBelow = shouldAnchorBelowStatusBar(cfg.renderMode)
         val geometry = computeOverlayGeometry(
@@ -507,7 +536,10 @@ class OverlayWindowHost(
             expandBelowCamera = cfg.expandBelowCamera,
             landscapeBehavior = cfg.landscapeBehavior,
         )
-        maxBoundsDpState.value = geometry.maxAvailableWidthDp to geometry.maxAvailableHeightDp
+        val nextBounds = geometry.maxAvailableWidthDp to geometry.maxAvailableHeightDp
+        if (maxBoundsDpState.value != nextBounds) {
+            maxBoundsDpState.value = nextBounds
+        }
         params.gravity = geometry.gravity
         params.x = geometry.xPx
 
@@ -517,17 +549,34 @@ class OverlayWindowHost(
             yAnimator?.cancel()
             params.y = destY
             targetAnimatedY = destY
+            lastAppliedSignature = null
             return
         }
+
+        val nextSignature = AppliedWindowSignature(
+            visibility = view.visibility,
+            flags = params.flags,
+            blurBehindRadius = params.blurBehindRadius,
+            gravity = params.gravity,
+            x = params.x,
+            y = destY,
+            softInputMode = params.softInputMode,
+            maxWidthDp = geometry.maxAvailableWidthDp,
+            maxHeightDp = geometry.maxAvailableHeightDp,
+        )
 
         if (currentY == destY || Looper.myLooper() == null) {
             yAnimator?.cancel()
             params.y = destY
             targetAnimatedY = destY
-            runCatching { windowManager.updateViewLayout(view, params) }
+            if (lastAppliedSignature != nextSignature) {
+                lastAppliedSignature = nextSignature
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
         } else if (targetAnimatedY != destY) {
             targetAnimatedY = destY
             yAnimator?.cancel()
+            lastAppliedSignature = nextSignature.copy(y = currentY)
             runCatching { windowManager.updateViewLayout(view, params) }
             yAnimator = ValueAnimator.ofInt(currentY, destY).apply {
                 duration = 195L
@@ -536,12 +585,15 @@ class OverlayWindowHost(
                     val currentView = overlayView ?: return@addUpdateListener
                     val currentParams = layoutParams ?: return@addUpdateListener
                     if (!currentView.isAttachedToWindow || isDestroyed) return@addUpdateListener
-                    currentParams.y = anim.animatedValue as Int
+                    val stepY = anim.animatedValue as Int
+                    currentParams.y = stepY
+                    lastAppliedSignature = nextSignature.copy(y = stepY)
                     runCatching { windowManager.updateViewLayout(currentView, currentParams) }
                 }
                 start()
             }
-        } else {
+        } else if (lastAppliedSignature != nextSignature) {
+            lastAppliedSignature = nextSignature
             runCatching { windowManager.updateViewLayout(view, params) }
         }
         if (allowImeFocus && view.isAttachedToWindow) {

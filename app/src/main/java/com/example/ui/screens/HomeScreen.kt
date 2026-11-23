@@ -81,6 +81,7 @@ fun HomeScreen(
     onNavigateCalibrator: () -> Unit,
     onNavigateLab: () -> Unit,
     contentPadding: PaddingValues,
+    previewStage: IslandStage = islandState.stage,
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
@@ -118,7 +119,7 @@ fun HomeScreen(
                             ),
                         )
                         Text(
-                            text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO v0.3",
+                            text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO v1.0",
                             style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -314,6 +315,7 @@ fun HomeScreen(
                     prefs = prefs,
                     callbacks = callbacks,
                     onSelectStage = onSelectStage,
+                    previewStage = previewStage,
                 )
             }
 
@@ -420,7 +422,7 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "DOT ISLAND v0.3 • ALEJANDRO ARBÓS GÓMEZ",
+                        text = "DOT ISLAND v1.0 • ALEJANDRO ARBÓS GÓMEZ",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             color = NothingGray,

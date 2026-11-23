@@ -72,9 +72,9 @@ class SystemHardwareController(
         callbackRegistered = false
     }
 
-    fun toggleFlashlight() {
-        val cm = cameraManager ?: return
-        val id = backFlashCameraId ?: return
+    fun toggleFlashlight(): Boolean {
+        val cm = cameraManager ?: return false
+        val id = backFlashCameraId ?: return false
         val next = !torchEnabled
         val ok = runCatching {
             cm.setTorchMode(id, next)
@@ -99,6 +99,7 @@ class SystemHardwareController(
                 eventManager.removeEvent("sys_flashlight")
             }
         }
+        return ok
     }
 
     fun adjustMediaVolume(deltaSteps: Int): Int {
@@ -318,14 +319,22 @@ class SystemHardwareController(
         onStartQuickTimer: () -> Unit,
         onToggleRecording: () -> Unit,
         onOpenSettings: () -> Unit,
-    ) {
-        when {
-            shortcutId == StandbyShortcutCatalog.TOOL_CAMERA -> launchCameraShortcut()
-            shortcutId == StandbyShortcutCatalog.TOOL_TIMER -> onStartQuickTimer()
-            shortcutId == StandbyShortcutCatalog.TOOL_RECORDER -> onToggleRecording()
-            shortcutId == StandbyShortcutCatalog.TOOL_FLASHLIGHT -> toggleFlashlight()
-            shortcutId == StandbyShortcutCatalog.TOOL_SETTINGS -> onOpenSettings()
-            shortcutId.startsWith("app:") -> launchPackageShortcut(shortcutId.removePrefix("app:"))
+    ): Boolean = when {
+        shortcutId == StandbyShortcutCatalog.TOOL_CAMERA -> launchCameraShortcut()
+        shortcutId == StandbyShortcutCatalog.TOOL_TIMER -> {
+            onStartQuickTimer()
+            true
         }
+        shortcutId == StandbyShortcutCatalog.TOOL_RECORDER -> {
+            onToggleRecording()
+            true
+        }
+        shortcutId == StandbyShortcutCatalog.TOOL_FLASHLIGHT -> toggleFlashlight()
+        shortcutId == StandbyShortcutCatalog.TOOL_SETTINGS -> {
+            onOpenSettings()
+            true
+        }
+        shortcutId.startsWith("app:") -> launchPackageShortcut(shortcutId.removePrefix("app:"))
+        else -> false
     }
 }

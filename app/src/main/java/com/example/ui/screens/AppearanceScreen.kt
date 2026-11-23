@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,7 +67,6 @@ import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppearanceScreen(
     prefs: IslandPreferences,
@@ -95,6 +93,7 @@ fun AppearanceScreen(
     onApplyThemePreset: (NothingThemePreset) -> Unit,
     onReset: () -> Unit,
     contentPadding: PaddingValues,
+    previewStage: IslandStage = islandState.stage,
 ) {
     val accent = LocalIslandAccent.current
     var previewExpanded by remember { mutableStateOf(true) }
@@ -164,19 +163,19 @@ fun AppearanceScreen(
                 }
             }
 
-            stickyHeader(key = "sticky_preview") {
+            item(key = "live_preview") {
                 AnimatedVisibility(visible = previewExpanded) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(NothingObsidian.copy(alpha = 0.92f))
-                            .padding(bottom = 6.dp),
+                            .padding(bottom = 4.dp),
                     ) {
                         LiveIslandPhoneBezelPreview(
                             state = islandState,
                             prefs = prefs,
                             callbacks = callbacks,
                             onSelectStage = onSelectStage,
+                            previewStage = previewStage,
                         )
                     }
                 }
@@ -377,7 +376,7 @@ fun AppearanceScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Pulido visual y metaball", trailing = "v0.3") }
+            item { NothingSectionHeader(title = "Pulido visual y metaball", trailing = "v1.0") }
 
             item {
                 NothingCard {

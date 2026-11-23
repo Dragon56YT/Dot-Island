@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.domain.model.TurnDirection
 import com.example.ui.theme.NothingGrayDim
@@ -50,6 +52,7 @@ fun DotMatrixEqualizer(
     }
 
     Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val cols = 6
         val rows = 5
         val stepX = size.width / cols
@@ -123,6 +126,7 @@ fun DotMatrixWaveform(
     }
 
     Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val cols = 13
         val rows = 5
         val stepX = size.width / cols
@@ -191,6 +195,7 @@ fun DotMatrixProgressBar(
         modifier
     }
     Canvas(modifier = interactiveModifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val count = dotCount.coerceAtLeast(8)
         val stepX = size.width / count
         val radius = (minOf(stepX * 0.34f, size.height * 0.36f)).coerceAtLeast(1.5f)
@@ -244,6 +249,7 @@ fun DotMatrixLedPulse(
     }
 
     Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val c = Offset(size.width / 2f, size.height / 2f)
         val coreR = minOf(size.width, size.height) * 0.27f
         if (showHalo && isPulsing) {
@@ -275,6 +281,7 @@ fun DotMatrixCircularRing(
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val cx = size.width / 2f
         val cy = size.height / 2f
         val ringR = minOf(size.width, size.height) * 0.39f
@@ -363,6 +370,7 @@ fun DotMatrixTurnGlyph(
     }
 
     Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val rows = 7
         val cols = 7
         val stepX = size.width / cols
@@ -391,20 +399,32 @@ fun DotMatrixTurnGlyph(
 @Composable
 fun DotMatrixGridBackdrop(
     modifier: Modifier = Modifier,
-    dotColor: Color = NothingGrayDim.copy(alpha = 0.24f),
-    spacingPx: Float = 26f,
+    dotColor: Color = NothingGrayDim.copy(alpha = 0.22f),
+    spacingPx: Float = 30f,
 ) {
+    val safeSpacing = spacingPx.coerceAtLeast(12f)
     Canvas(modifier = modifier) {
-        val cols = (size.width / spacingPx).toInt().coerceAtLeast(1)
-        val rows = (size.height / spacingPx).toInt().coerceAtLeast(1)
+        if (size.width <= 2f || size.height <= 2f) return@Canvas
+        val cols = (size.width / safeSpacing).toInt().coerceIn(1, 140)
+        val rows = (size.height / safeSpacing).toInt().coerceIn(1, 220)
+        val points = ArrayList<Offset>((cols + 1) * (rows + 1))
         for (x in 0..cols) {
+            val px = x * safeSpacing + safeSpacing * 0.5f
+            if (px > size.width) break
             for (y in 0..rows) {
-                drawCircle(
-                    color = dotColor,
-                    radius = 1.25f,
-                    center = Offset(x * spacingPx + spacingPx * 0.5f, y * spacingPx + spacingPx * 0.5f),
-                )
+                val py = y * safeSpacing + safeSpacing * 0.5f
+                if (py > size.height) break
+                points.add(Offset(px, py))
             }
+        }
+        if (points.isNotEmpty()) {
+            drawPoints(
+                points = points,
+                pointMode = PointMode.Points,
+                color = dotColor,
+                strokeWidth = 2.4f,
+                cap = StrokeCap.Round,
+            )
         }
     }
 }

@@ -94,6 +94,7 @@ fun CompactSplitCapsuleContent(
             ) {
                 val w = size.width
                 val h = size.height
+                if (w <= 4f || h <= 4f) return@Canvas
                 val midX = w / 2f
                 val midY = h / 2f
                 val waistHalfH = h * 0.28f

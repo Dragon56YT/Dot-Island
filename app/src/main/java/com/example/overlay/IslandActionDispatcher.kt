@@ -287,7 +287,7 @@ class IslandActionDispatcher(
     }
 
     override fun onExecuteStandbyShortcut(shortcutId: String) {
-        app.systemHardwareController.executeStandbyShortcut(
+        val executed = app.systemHardwareController.executeStandbyShortcut(
             shortcutId = shortcutId,
             onStartQuickTimer = {
                 app.timerEngine.startCountdown(300L, "Timer 5m")
@@ -295,6 +295,15 @@ class IslandActionDispatcher(
             onToggleRecording = { onToggleRecording() },
             onOpenSettings = { onOpenAppSettings() },
         )
+        if (!executed) {
+            app.eventManager.triggerFeedbackShake()
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.VOLUME,
+                levelPercent = 0,
+                label = "NO SE PUDO ABRIR ATAJO",
+            )
+            return
+        }
         if (shortcutId != StandbyShortcutCatalog.TOOL_TIMER &&
             shortcutId != StandbyShortcutCatalog.TOOL_RECORDER &&
             shortcutId != StandbyShortcutCatalog.TOOL_FLASHLIGHT

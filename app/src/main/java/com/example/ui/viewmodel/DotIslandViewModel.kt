@@ -10,6 +10,7 @@ import com.example.core.engine.DemoScenario
 import com.example.core.system.GitHubUpdateChecker
 import com.example.core.system.InstalledAppInfo
 import com.example.core.system.InternalTimerSnapshot
+import com.example.core.system.OtaDownloadState
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.RecorderSnapshot
@@ -34,10 +35,13 @@ import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import com.example.overlay.IslandActionDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,11 +55,24 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     val actionDispatcher = IslandActionDispatcher(app)
 
-    val preferences: StateFlow<IslandPreferences> = prefsRepo.preferencesFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, IslandPreferences())
+    // Immediate in-memory override during rapid continuous slider drags to keep preview 60fps
+    // while coalescing DataStore disk commits and overlay WindowManager layout updates.
+    private val _optimisticPrefs = MutableStateFlow<IslandPreferences?>(null)
+    private var sliderCommitJob: Job? = null
+
+    val preferences: StateFlow<IslandPreferences> = combine(
+        prefsRepo.preferencesFlow,
+        _optimisticPrefs,
+    ) { persisted, optimistic ->
+        optimistic ?: persisted
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, IslandPreferences())
 
     val islandState: StateFlow<IslandState> = eventManager.state
         .stateIn(viewModelScope, SharingStarted.Eagerly, IslandState())
+
+    // Isolated live preview stage inside the app UI — never hijacks the real system overlay
+    private val _previewStage = MutableStateFlow(IslandStage.COMPACT)
+    val previewStage: StateFlow<IslandStage> = _previewStage.asStateFlow()
 
     val timerSnapshot: StateFlow<InternalTimerSnapshot> = app.timerEngine.snapshot
         .stateIn(viewModelScope, SharingStarted.Eagerly, InternalTimerSnapshot())
@@ -81,16 +98,31 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     private val _updateCheckResult = MutableStateFlow<UpdateCheckResult?>(null)
     val updateCheckResult: StateFlow<UpdateCheckResult?> = _updateCheckResult.asStateFlow()
 
+    private val _otaDownloadState = MutableStateFlow<OtaDownloadState>(OtaDownloadState.Idle)
+    val otaDownloadState: StateFlow<OtaDownloadState> = _otaDownloadState.asStateFlow()
+
+    private val _showStartupOtaPrompt = MutableStateFlow(false)
+    val showStartupOtaPrompt: StateFlow<Boolean> = _showStartupOtaPrompt.asStateFlow()
+
     private val _configTransferStatus = MutableStateFlow<String?>(null)
     val configTransferStatus: StateFlow<String?> = _configTransferStatus.asStateFlow()
 
     private var activateOnPermissionReady: Boolean = false
+    private var startupOtaChecked: Boolean = false
+    private var otaDownloadJob: Job? = null
 
     val isGlyphHardwareAvailable: Boolean =
         app.glyphSyncController.isNothingGlyphRuntimeSupported()
 
     init {
         refreshApps()
+        viewModelScope.launch {
+            val loaded = prefsRepo.preferencesFlow.first()
+            if (!startupOtaChecked && loaded.onboardingCompleted && loaded.autoCheckUpdates) {
+                startupOtaChecked = true
+                checkForAppUpdate(isAutoStartup = true)
+            }
+        }
     }
 
     fun requestActivationAfterPermissions() {
@@ -177,14 +209,14 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // --- Appearance & Visual Personalization v0.3 ---
+    // --- Appearance & Visual Personalization ---
     fun updateCapsuleDensity(density: CapsuleDensity) = updatePrefs { it.copy(capsuleDensity = density) }
-    fun updateCompactWidth(dp: Float) = updatePrefs { it.copy(compactWidthDp = dp) }
-    fun updateCompactHeight(dp: Float) = updatePrefs { it.copy(compactHeightDp = dp) }
-    fun updateVerticalOffset(dp: Float) = updatePrefs { it.copy(verticalOffsetDp = dp) }
-    fun updateHorizontalOffset(dp: Float) = updatePrefs { it.copy(horizontalOffsetDp = dp) }
-    fun updateCornerRadius(dp: Float) = updatePrefs { it.copy(cornerRadiusDp = dp) }
-    fun updateTransparency(alpha: Float) = updatePrefs { it.copy(transparencyAlpha = alpha) }
+    fun updateCompactWidth(dp: Float) = updateSliderPref { it.copy(compactWidthDp = dp) }
+    fun updateCompactHeight(dp: Float) = updateSliderPref { it.copy(compactHeightDp = dp) }
+    fun updateVerticalOffset(dp: Float) = updateSliderPref { it.copy(verticalOffsetDp = dp) }
+    fun updateHorizontalOffset(dp: Float) = updateSliderPref { it.copy(horizontalOffsetDp = dp) }
+    fun updateCornerRadius(dp: Float) = updateSliderPref { it.copy(cornerRadiusDp = dp) }
+    fun updateTransparency(alpha: Float) = updateSliderPref { it.copy(transparencyAlpha = alpha) }
     fun updateAccentColor(id: String) = updatePrefs { it.copy(accentColorId = id) }
     fun setShowCameraCutout(show: Boolean) = updatePrefs { it.copy(showCameraCutoutHole = show) }
     fun setExpandBelowCamera(expand: Boolean) = updatePrefs { it.copy(expandBelowCamera = expand) }
@@ -214,18 +246,20 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun resetAppearance() {
+        sliderCommitJob?.cancel()
+        _optimisticPrefs.value = null
         viewModelScope.launch { prefsRepo.resetAppearanceDefaults() }
     }
 
     // --- Animation Updates ---
     fun updateAnimationProfile(profile: AnimationProfile) = updatePrefs { it.copy(animationProfile = profile) }
-    fun updateAnimationSpeed(speed: Float) = updatePrefs { it.copy(animationSpeed = speed) }
-    fun updateAnimationIntensity(intensity: Float) = updatePrefs { it.copy(animationIntensity = intensity) }
+    fun updateAnimationSpeed(speed: Float) = updateSliderPref { it.copy(animationSpeed = speed) }
+    fun updateAnimationIntensity(intensity: Float) = updateSliderPref { it.copy(animationIntensity = intensity) }
     fun setDotMatrixEffects(enabled: Boolean) = updatePrefs { it.copy(enableDotMatrixEffects = enabled) }
     fun setMicroInteractions(enabled: Boolean) = updatePrefs { it.copy(enableMicroInteractions = enabled) }
     fun setHapticsEnabled(enabled: Boolean) = updatePrefs { it.copy(enableHaptics = enabled) }
 
-    // --- Behavior, Landscape & Smart Feature Updates (v0.3) ---
+    // --- Behavior, Landscape & Smart Feature Updates ---
     fun setAutoExpand(enabled: Boolean) = updatePrefs { it.copy(autoExpandOnEvent = enabled) }
     fun setNotificationDuration(sec: Int) = updatePrefs { it.copy(notificationDurationSec = sec) }
     fun setAutoCollapse(sec: Int) = updatePrefs { it.copy(autoCollapseSec = sec) }
@@ -276,8 +310,9 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         it.copy(quickReplyPresets = if (cleaned.isEmpty()) StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES else cleaned)
     }
     fun setEdgeSwipeControl(mode: EdgeSwipeControlMode) = updatePrefs { it.copy(edgeSwipeControl = mode) }
+
     fun toggleStandbyShortcut(shortcutId: String) = updatePrefs { prefs ->
-        val current = prefs.standbyShortcuts.toMutableList()
+        val current = normalizeStandbySlots(prefs.standbyShortcuts).toMutableList()
         if (shortcutId in current) {
             if (current.size > 1) {
                 current.remove(shortcutId)
@@ -290,6 +325,49 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         }
         prefs.copy(standbyShortcuts = current)
     }
+
+    fun setStandbyShortcutAtSlot(slotIndex: Int, shortcutId: String) = updatePrefs { prefs ->
+        val cleanId = shortcutId.trim()
+        if (cleanId.isBlank()) return@updatePrefs prefs
+        val slots = normalizeStandbySlots(prefs.standbyShortcuts).toMutableList()
+        while (slots.size < 4) {
+            val fill = StandbyShortcutCatalog.ALL_BUILT_IN_TOOLS.firstOrNull { it !in slots }
+                ?: StandbyShortcutCatalog.DEFAULT_SHORTCUTS.first()
+            slots.add(fill)
+        }
+        val idx = slotIndex.coerceIn(0, slots.lastIndex)
+        val existingIdx = slots.indexOf(cleanId)
+        if (existingIdx in slots.indices && existingIdx != idx) {
+            val previous = slots[idx]
+            slots[idx] = cleanId
+            slots[existingIdx] = previous
+        } else {
+            slots[idx] = cleanId
+        }
+        prefs.copy(standbyShortcuts = slots.distinct().take(4))
+    }
+
+    fun moveStandbyShortcut(fromIndex: Int, toIndex: Int) = updatePrefs { prefs ->
+        val slots = normalizeStandbySlots(prefs.standbyShortcuts).toMutableList()
+        if (fromIndex !in slots.indices || toIndex !in slots.indices || fromIndex == toIndex) {
+            return@updatePrefs prefs
+        }
+        val temp = slots[fromIndex]
+        slots[fromIndex] = slots[toIndex]
+        slots[toIndex] = temp
+        prefs.copy(standbyShortcuts = slots)
+    }
+
+    fun resetStandbyShortcuts() = updatePrefs { prefs ->
+        prefs.copy(standbyShortcuts = StandbyShortcutCatalog.DEFAULT_SHORTCUTS)
+    }
+
+    private fun normalizeStandbySlots(raw: List<String>): List<String> {
+        val distinct = raw.map { it.trim() }.filter { it.isNotBlank() }.distinct().toMutableList()
+        if (distinct.isEmpty()) return StandbyShortcutCatalog.DEFAULT_SHORTCUTS
+        return distinct.take(4)
+    }
+
     fun setEnableGlyphSync(enabled: Boolean) = updatePrefs { it.copy(enableGlyphSync = enabled) }
     fun testGlyphSyncPulse() {
         val currentPrefs = preferences.value
@@ -301,7 +379,25 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
     fun setEnableNetworkSpeedMonitor(enabled: Boolean) = updatePrefs { it.copy(enableNetworkSpeedMonitor = enabled) }
+
+    // --- OTA Update Controls ---
     fun updateRepoSlug(slug: String) = updatePrefs { it.copy(updateRepoSlug = slug.trim().ifBlank { "AlejandroArbos/DotIsland" }) }
+    fun setAutoCheckUpdates(enabled: Boolean) = updatePrefs { it.copy(autoCheckUpdates = enabled) }
+    fun updateGithubToken(token: String) = updatePrefs { it.copy(githubUpdateToken = token.trim()) }
+
+    fun dismissUpdateForLater(version: String) {
+        _showStartupOtaPrompt.value = false
+        updatePrefs { it.copy(dismissedUpdateVersion = version.trim()) }
+    }
+
+    fun dismissStartupPromptOnly() {
+        _showStartupOtaPrompt.value = false
+    }
+
+    fun resetOtaDownloadState() {
+        otaDownloadJob?.cancel()
+        _otaDownloadState.value = OtaDownloadState.Idle
+    }
 
     fun movePriorityUp(category: IslandEventCategory) = updatePrefs { prefs ->
         if (category == IslandEventCategory.CALL) return@updatePrefs prefs
@@ -384,15 +480,60 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         _configTransferStatus.value = message
     }
 
-    fun checkForAppUpdate() {
+    fun checkForAppUpdate(isAutoStartup: Boolean = false) {
         if (_updateCheckLoading.value) return
         viewModelScope.launch {
+            val currentPrefs = preferences.value
             _updateCheckLoading.value = true
-            _updateCheckResult.value = GitHubUpdateChecker.checkLatestRelease(
-                repoSlug = preferences.value.updateRepoSlug,
+            val result = GitHubUpdateChecker.checkLatestRelease(
+                repoSlug = currentPrefs.updateRepoSlug,
                 currentVersionName = BuildConfig.VERSION_NAME,
+                githubToken = currentPrefs.githubUpdateToken,
             )
+            _updateCheckResult.value = result
             _updateCheckLoading.value = false
+
+            if (result is UpdateCheckResult.UpdateAvailable) {
+                val isDismissed = currentPrefs.dismissedUpdateVersion.equals(result.latestVersion, ignoreCase = true)
+                if (!isAutoStartup || !isDismissed) {
+                    _showStartupOtaPrompt.value = true
+                }
+            }
+        }
+    }
+
+    fun startOtaInstall(update: UpdateCheckResult.UpdateAvailable) {
+        otaDownloadJob?.cancel()
+        otaDownloadJob = viewModelScope.launch {
+            _otaDownloadState.value = OtaDownloadState.Downloading(0, 0L, update.assetSizeBytes)
+            val resultState = GitHubUpdateChecker.downloadAndVerifyApk(
+                context = app,
+                update = update,
+                githubToken = preferences.value.githubUpdateToken,
+                onProgress = { pct, bytesRead, total ->
+                    _otaDownloadState.value = if (pct >= 100) {
+                        OtaDownloadState.Verifying
+                    } else {
+                        OtaDownloadState.Downloading(pct, bytesRead, total)
+                    }
+                },
+            )
+            _otaDownloadState.value = resultState
+            if (resultState is OtaDownloadState.ReadyToInstall) {
+                GitHubUpdateChecker.launchApkInstaller(app, resultState.apkFile)
+            }
+        }
+    }
+
+    fun retryInstallDownloadedApk(apkFile: File) {
+        val verified = GitHubUpdateChecker.verifyDownloadedApk(
+            context = app,
+            apkFile = apkFile,
+            fallbackVersionName = BuildConfig.VERSION_NAME,
+        )
+        _otaDownloadState.value = verified
+        if (verified is OtaDownloadState.ReadyToInstall) {
+            GitHubUpdateChecker.launchApkInstaller(app, verified.apkFile)
         }
     }
 
@@ -432,9 +573,25 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun triggerDemo(scenario: DemoScenario) = eventManager.triggerDemoScenario(scenario)
     fun clearDemoEvents() = eventManager.clearDemoEvents()
-    fun setPreviewStage(stage: IslandStage) = eventManager.setStage(stage, scheduleCollapse = false)
+
+    fun setPreviewStage(stage: IslandStage) {
+        _previewStage.value = stage
+    }
+
+    private fun updateSliderPref(transform: (IslandPreferences) -> IslandPreferences) {
+        val next = transform(_optimisticPrefs.value ?: preferences.value)
+        _optimisticPrefs.value = next
+        sliderCommitJob?.cancel()
+        sliderCommitJob = viewModelScope.launch {
+            delay(90L)
+            prefsRepo.update(transform)
+            _optimisticPrefs.value = null
+        }
+    }
 
     private fun updatePrefs(transform: (IslandPreferences) -> IslandPreferences) {
+        sliderCommitJob?.cancel()
+        _optimisticPrefs.value = null
         viewModelScope.launch { prefsRepo.update(transform) }
     }
 }

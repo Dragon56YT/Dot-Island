@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
@@ -42,10 +43,16 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -64,11 +71,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.OverlayHostStatus
 import com.example.core.system.GitHubUpdateChecker
+import com.example.core.system.OtaDownloadState
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.UpdateCheckResult
@@ -76,6 +86,7 @@ import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.OverlayRenderMode
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
+import com.example.ui.components.NothingSwitchRow
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIslandAccent
@@ -89,6 +100,7 @@ import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlinx.coroutines.delay
+import java.io.File
 
 @Composable
 fun PermissionsScreen(
@@ -98,12 +110,18 @@ fun PermissionsScreen(
     overlayHostError: String? = null,
     updateCheckLoading: Boolean = false,
     updateCheckResult: UpdateCheckResult? = null,
+    otaDownloadState: OtaDownloadState = OtaDownloadState.Idle,
     configTransferStatus: String? = null,
     onRefreshPermissions: () -> Unit,
     onActivateIsland: () -> Unit = {},
     onRestartOverlay: () -> Unit,
     onUpdateRepoSlug: (String) -> Unit = {},
+    onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
+    onUpdateGithubToken: (String) -> Unit = {},
     onCheckForUpdate: () -> Unit = {},
+    onStartOtaInstall: (UpdateCheckResult.UpdateAvailable) -> Unit = {},
+    onRetryInstallApk: (File) -> Unit = {},
+    onResetOtaState: () -> Unit = {},
     onExportConfigJson: () -> String = { "{}" },
     onImportConfigJson: (String) -> Boolean = { false },
     onSetConfigTransferStatus: (String?) -> Unit = {},
@@ -116,6 +134,14 @@ fun PermissionsScreen(
         mutableStateOf(!permissions.corePermissionsReady)
     }
     var repoSlugDraft by remember(prefs.updateRepoSlug) { mutableStateOf(prefs.updateRepoSlug) }
+    var tokenDraft by remember(prefs.githubUpdateToken) { mutableStateOf(prefs.githubUpdateToken) }
+    var showPrivateTokenField by remember(prefs.githubUpdateToken) {
+        mutableStateOf(prefs.githubUpdateToken.isNotBlank())
+    }
+    var tokenVisible by remember { mutableStateOf(false) }
+    val installedCertShort = remember {
+        GitHubUpdateChecker.getInstalledSigningCertSha256(context)?.take(12) ?: "N/D"
+    }
 
     LaunchedEffect(restartConfirmed) {
         if (restartConfirmed) {
@@ -436,7 +462,7 @@ fun PermissionsScreen(
                 )
             }
 
-            item { NothingSectionHeader(title = "Actualización fácil y Copia JSON", trailing = "SIN PERDER AJUSTES") }
+            item { NothingSectionHeader(title = "Actualización OTA y Copia JSON", trailing = "v${BuildConfig.VERSION_NAME}") }
 
             item {
                 NothingCard(borderColor = accent.copy(alpha = 0.4f)) {
@@ -446,14 +472,22 @@ fun PermissionsScreen(
                     ) {
                         Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = accent)
                         Column {
-                            Text("Actualizar sin desinstalar + Backup JSON", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text("Actualizador directo OTA + Backup JSON", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             Text(
-                                text = "Cada build de GitHub usa firma consistente para actualizar encima conservando ajustes y permisos.",
+                                text = "Descarga e instala nuevas versiones desde la app conservando todos tus ajustes y permisos. Firma actual: $installedCertShort…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
                         }
                     }
+
+                    NothingSwitchRow(
+                        title = "Aviso automático al abrir",
+                        subtitle = "Comprueba GitHub Releases al iniciar y te avisa si hay una nueva versión lista para instalar",
+                        checked = prefs.autoCheckUpdates,
+                        onCheckedChange = onAutoCheckUpdatesChange,
+                        testTag = "switch_auto_check_updates",
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -517,8 +551,77 @@ fun PermissionsScreen(
                         ),
                     )
 
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showPrivateTokenField = !showPrivateTokenField }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = if (prefs.githubUpdateToken.isNotBlank()) "Token GitHub configurado (repo privado)" else "Configurar token GitHub (solo repos privados)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NothingGrayLight,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showPrivateTokenField) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = "Mostrar token GitHub",
+                            tint = NothingGrayLight,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showPrivateTokenField) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = tokenDraft,
+                                onValueChange = {
+                                    tokenDraft = it
+                                    onUpdateGithubToken(it)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("input_github_token"),
+                                singleLine = true,
+                                visualTransformation = if (tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                label = { Text("Personal Access Token (nunca se exporta en JSON)", style = MaterialTheme.typography.labelSmall) },
+                                trailingIcon = {
+                                    IconButton(onClick = { tokenVisible = !tokenVisible }) {
+                                        Icon(
+                                            imageVector = if (tokenVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (tokenVisible) "Ocultar token" else "Mostrar token",
+                                            tint = NothingGrayLight,
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = accent,
+                                    unfocusedBorderColor = NothingBorder,
+                                    focusedContainerColor = NothingSurfaceElevated,
+                                    unfocusedContainerColor = NothingSurfaceElevated,
+                                    focusedTextColor = NothingWhite,
+                                    unfocusedTextColor = NothingWhite,
+                                    focusedLabelColor = accent,
+                                    unfocusedLabelColor = NothingGrayLight,
+                                ),
+                            )
+                        }
+                    }
+
                     Button(
-                        onClick = onCheckForUpdate,
+                        onClick = {
+                            onResetOtaState()
+                            onCheckForUpdate()
+                        },
                         enabled = !updateCheckLoading,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -537,7 +640,7 @@ fun PermissionsScreen(
                             )
                             Text(" Buscando en GitHub...")
                         } else {
-                            Text("Buscar actualización en GitHub Releases")
+                            Text("Buscar actualización ahora")
                         }
                     }
 
@@ -552,14 +655,14 @@ fun PermissionsScreen(
                         is UpdateCheckResult.UpdateAvailable -> {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = NothingEmerald.copy(alpha = 0.14f),
+                                color = NothingEmerald.copy(alpha = 0.12f),
                                 border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.6f)),
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Text(
                                         text = "Nueva versión disponible: v${updateCheckResult.latestVersion}",
@@ -573,6 +676,137 @@ fun PermissionsScreen(
                                             color = NothingGrayLight,
                                         )
                                     }
+
+                                    when (val dl = otaDownloadState) {
+                                        is OtaDownloadState.Downloading -> {
+                                            val frac = if (dl.progressPercent >= 0) dl.progressPercent / 100f else 0f
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                if (dl.progressPercent >= 0) {
+                                                    LinearProgressIndicator(
+                                                        progress = { frac },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        color = NothingEmerald,
+                                                        trackColor = NothingSurfaceElevated,
+                                                    )
+                                                    val mbRead = String.format(java.util.Locale.US, "%.1f", dl.bytesRead / (1024f * 1024f))
+                                                    val mbTotal = if (dl.totalBytes > 0) String.format(java.util.Locale.US, " / %.1f MB", dl.totalBytes / (1024f * 1024f)) else ""
+                                                    Text(
+                                                        text = "Descargando APK: ${dl.progressPercent}% ($mbRead$mbTotal)",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = NothingWhite,
+                                                    )
+                                                } else {
+                                                    LinearProgressIndicator(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        color = NothingEmerald,
+                                                        trackColor = NothingSurfaceElevated,
+                                                    )
+                                                    Text("Descargando paquete APK...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                                                }
+                                            }
+                                        }
+
+                                        OtaDownloadState.Verifying -> {
+                                            LinearProgressIndicator(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                color = NothingEmerald,
+                                                trackColor = NothingSurfaceElevated,
+                                            )
+                                            Text("Verificando integridad y firma SHA-256...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                                        }
+
+                                        is OtaDownloadState.PermissionRequired -> {
+                                            Text(
+                                                text = "Concede permiso para instalar paquetes desde Dot Island; al volver se abrirá el instalador automáticamente.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = NothingWhite,
+                                            )
+                                            Button(
+                                                onClick = { GitHubUpdateChecker.openUnknownSourcesSettings(context) },
+                                                modifier = Modifier.fillMaxWidth().testTag("btn_grant_install_unknown"),
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
+                                            ) {
+                                                Text("Permitir orígenes desconocidos")
+                                            }
+                                        }
+
+                                        is OtaDownloadState.ReadyToInstall -> {
+                                            Button(
+                                                onClick = { onRetryInstallApk(dl.apkFile) },
+                                                modifier = Modifier.fillMaxWidth().testTag("btn_launch_apk_installer"),
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
+                                            ) {
+                                                Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Text(" Instalar APK ahora (v${dl.versionName})")
+                                            }
+                                        }
+
+                                        is OtaDownloadState.SignatureMismatch -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = NothingRed.copy(alpha = 0.16f),
+                                                border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.6f)),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NothingRed, modifier = Modifier.size(18.dp))
+                                                        Text("Firma incompatible detectada", style = MaterialTheme.typography.titleSmall, color = NothingWhite)
+                                                    }
+                                                    Text(
+                                                        text = dl.detailMessage + " Exporta tu copia JSON arriba antes de reinstalar.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = NothingGrayLight,
+                                                    )
+                                                    OutlinedButton(
+                                                        onClick = { exportJsonLauncher.launch("dot-island-backup-v${BuildConfig.VERSION_NAME}.json") },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        shape = RoundedCornerShape(50),
+                                                        border = BorderStroke(1.dp, NothingWhite.copy(alpha = 0.5f)),
+                                                    ) {
+                                                        Text("Exportar copia JSON de seguridad", color = NothingWhite)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        is OtaDownloadState.Error -> {
+                                            Text(
+                                                text = dl.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = NothingRed,
+                                            )
+                                            Button(
+                                                onClick = { onStartOtaInstall(updateCheckResult) },
+                                                modifier = Modifier.fillMaxWidth().testTag("btn_install_ota_update"),
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
+                                            ) {
+                                                Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Text(" Reintentar descarga e instalación")
+                                            }
+                                        }
+
+                                        OtaDownloadState.Idle -> {
+                                            Button(
+                                                onClick = { onStartOtaInstall(updateCheckResult) },
+                                                modifier = Modifier.fillMaxWidth().testTag("btn_install_ota_update"),
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
+                                            ) {
+                                                Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Text(" Descargar e instalar ahora (v${updateCheckResult.latestVersion})")
+                                            }
+                                        }
+                                    }
+
                                     OutlinedButton(
                                         onClick = {
                                             val targetUrl = updateCheckResult.directApkUrl ?: updateCheckResult.releaseUrl
@@ -580,16 +814,16 @@ fun PermissionsScreen(
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(50),
-                                        border = BorderStroke(1.dp, NothingEmerald),
+                                        border = BorderStroke(1.dp, NothingBorder),
                                     ) {
-                                        Text("Descargar APK / Abrir Release", color = NothingWhite)
+                                        Text("Abrir Release en navegador", color = NothingGrayLight)
                                     }
                                 }
                             }
                         }
                         is UpdateCheckResult.Error -> {
                             Text(
-                                text = "Nota: ${updateCheckResult.message}. Si tu repo es privado, descarga el APK directamente desde GitHub Releases o Actions en tu navegador.",
+                                text = "Nota: ${updateCheckResult.message}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
@@ -667,7 +901,7 @@ fun PermissionsScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v0.3") }
+            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v${BuildConfig.VERSION_NAME}") }
 
             item {
                 NothingCard(borderColor = accent.copy(alpha = 0.45f)) {
@@ -685,7 +919,7 @@ fun PermissionsScreen(
                                 ),
                             )
                             Text(
-                                text = "Versión v0.3 Beta • Nothing Phone (3a) & Nothing OS 5.0",
+                                text = "Versión v${BuildConfig.VERSION_NAME} • Nothing Phone (3a) & Nothing OS 5.0",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     color = accent,
@@ -694,7 +928,8 @@ fun PermissionsScreen(
                         }
                     }
                     CreditRow(label = "Creador / Autor", value = "Alejandro Arbós Gómez")
-                    CreditRow(label = "Versión", value = "v0.3 (${BuildConfig.VERSION_CODE})")
+                    CreditRow(label = "Versión", value = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+                    CreditRow(label = "Firma APK", value = "$installedCertShort…")
                     CreditRow(label = "Arquitectura", value = "Kotlin • Jetpack Compose • Local DataStore")
                     CreditRow(label = "Diseño", value = "Nothing OS 5.0 Dot-Matrix & Glyph 24111")
                 }
