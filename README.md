@@ -62,10 +62,9 @@ Every release built by the included GitHub Actions workflow uses a consistent si
 
 ## Building the APK
 
-### Option A: Automated GitHub Actions Build (No PC Required)
-1. Fork or push changes to `main`/`master`, or push a `v*` tag (e.g., `v1.1`).
-2. Go to **Actions → Build Dot Island APK** (runs automatically on push/tag, or trigger manually via *Run workflow*).
-3. The workflow reads `versionName` from `app/build.gradle.kts`, builds `DotIsland-vX.Y.apk`, uploads it as an artifact, and publishes it to **GitHub Releases**.
+### Option A: Manual GitHub Actions Build (No PC Required)
+1. Go to **Actions → Build Dot Island APK → Run workflow** and start the workflow manually when you want a new build.
+2. The workflow reads `versionName` from `app/build.gradle.kts`, builds `DotIsland-vX.Y.apk`, and uploads it as an artifact. When **Publish release** is enabled, it also publishes the APK to **GitHub Releases**.
 
 > **Optional Custom Release Signing:** To sign releases with your own private certificate instead of the included `debug.keystore.base64`, add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` (key alias `upload`) under **Settings → Secrets and variables → Actions**.
 
@@ -86,4 +85,4 @@ gradle :app:testDebugUnitTest
 
 - Dot Island is an independent open-source community project and is **not affiliated with or endorsed by Nothing Technology Limited**.
 - Created by **[@AlejandroArbos](https://github.com/AlejandroArbos)**.
-- Licensed under the [**MIT License**](LICENSE).
+- Licensed under [**CC BY-NC 4.0**](LICENSE).
