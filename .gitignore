@@ -11,8 +11,16 @@
 .DS_Store
 /build
 /captures
+captures/
 .externalNativeBuild
 .cxx
 local.properties
 .env
 debug.keystore
+.build-outputs/
+dist/
+app/release/
+*.apk
+*.aab
+*.jks
+*.keystore

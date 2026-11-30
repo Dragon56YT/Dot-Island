@@ -1,55 +1,89 @@
-# Dot Island v1.0
+# Dot Island
 
-**Dynamic Island nativa para Nothing Phone (3a)** inspirada en **Nothing OS 5.0**, construida 100% en **Kotlin + Jetpack Compose** con procesamiento local en el dispositivo (sin servidores ni telemetría externa).
+**A native Dynamic Island & Glyph Sync experience built for Nothing Phone (3a)**, inspired by **Nothing OS 5.0**. Written 100% in **Kotlin + Jetpack Compose** with strictly on-device processing — no servers, no analytics, and no telemetry.
 
-Autor: **Alejandro Arbós Gómez**
-
----
-
-## Novedades principales de v1.0
-
-- **Actualizador OTA integrado dentro de la app:** detecta automáticamente nuevas versiones en GitHub Releases (con diálogo de **«Instalar ahora»** / **«Más tarde»**), descarga el APK directamente en la app y verifica la firma antes de lanzar el instalador del sistema.
-- **Atajos Standby personalizables por ranura (`01`–`04`):** configura cualquier app instalada o herramienta integrada desde **Reglas → Atajos fijados** y úsalos desde la cápsula.
-- **Pomodoro real multiciclo + No Molestar automático:** lanza ciclos `25/5` desde *Lab & Tools* o el Panel Completo, alternando Focus/Descanso automáticamente y restaurando tu perfil de sonido al finalizar.
-- **Conmutador rápido Sonido / Vibración / Silencio / DND:** barra limpia de 4 botones en el Panel Standby de la isla.
-- **Detector inteligente de códigos OTP (2FA):** extrae códigos de verificación bancaria/SMS/apps y añade un botón rápido **«Copiar»** que copia al portapapeles y limpia el aviso (estrictamente oculto en pantalla bloqueada por privacidad).
-- **Puente líquido orgánico (Metaball) + Espectro FFT real:** animación orgánica entre nodos en *Split Pill* y ecualizador dot-matrix conectado en vivo a la sesión de audio.
-- **5 temas visuales + 3 densidades de cápsula (`Mini`, `Estándar`, `XL`)** con vista previa fija y aislada en *Diseño*.
-- **Respuestas rápidas de texto + dictado por voz:** chips editables de 1 toque, teclado inline y ventana translúcida de respuesta por voz.
-- **Agrupación de chats (+N) y acciones de descarte configurables:** agrupa mensajes consecutivos por remitente y elige entre *Isla + Sistema*, *Solo Isla* o *Posponer 10 min*.
-- **Bluetooth Audio + selector rápido:** muestra el auricular conectado y su batería dentro de la tarjeta multimedia y abre el selector nativo de salida al tocarlo.
-- **Modo horizontal e inmersivo inteligente:** oculta automáticamente la cápsula cuando Android esconde la barra superior (vídeos/juegos) y permite elegir en *Reglas* entre **Ocultar**, **Junto a la cámara lateral** o **Mantener arriba**.
-- **SDK real Nothing Glyph (Phone 3a / 24111):** sincronización LED trasera por reflexión segura para progreso, llamadas y alertas.
-- **Filtro por palabras clave:** silencia en la isla frases repetitivas como *"escribiendo"*, *"en línea"* o *"copia de seguridad"*.
+[![Build Dot Island APK](https://github.com/AlejandroArbos/DotIsland/actions/workflows/build-apk.yml/badge.svg)](https://github.com/AlejandroArbos/DotIsland/actions/workflows/build-apk.yml)
 
 ---
 
-## Cómo instalar y actualizar SIN perder datos ni configuración
+## Features in v1.0
 
-A partir de la firma consistente incluida en el repositorio (`debug.keystore.base64`), cada versión genera **un único APK firmado con la misma clave** (`DotIsland-v1.0.apk`, `DotIsland-v1.1.apk`, etc.) y soporte de **Android Auto Backup** + **Exportar/Importar JSON**.
+### Camera-Cutout Capsule & Visual Design
+- **Punch-hole aligned overlay:** Renders around the Nothing Phone (3a) front camera cutout across Compact, Auto-Expanded, Interactive Expanded, and Full Panel states with spring-physics motion (`DotIslandMotion`).
+- **Metaball Split Pill & Live Audio Spectrum:** Organic liquid-bridge animation between split nodes and a dot-matrix equalizer synced to active media playback.
+- **5 Themes & 3 Capsule Densities (`Mini`, `Standard`, `XL`):** Includes an isolated live phone bezel preview and an interactive drag-and-drop Calibrator.
+- **Smart Landscape & Immersive Handling:** Automatically hides when Android enters fullscreen/immersive mode (video/gaming), or lets you choose between **Hide**, **Next to side camera**, or **Keep on top**.
 
-1. **Actualizar directamente desde la app (OTA):** si hay una versión más reciente en GitHub Releases, Dot Island te avisará al abrirla o al pulsar **Sistema → Buscar actualización**, descargará el APK y abrirá **«Actualizar»** conservando tus permisos y ajustes.
-2. **Importante si ves «App no instalada» la primera vez:** si el APK que tenías antes en el móvil se compiló fuera de tu GitHub Actions (con otro keystore distinto), Android impide sobreescribirlo por seguridad. Haz **Exportar JSON** en **Sistema**, desinstala esa compilación antigua una única vez, instala el APK generado por GitHub Actions e **Importa tu JSON**. A partir de ahí todas las siguientes actualizaciones se instalarán encima sin borrar nada.
-3. **Copia de seguridad manual:** en **Sistema → Exportar JSON** puedes guardar un respaldo portátil (excluyendo el token opcional de GitHub por seguridad).
+### Nothing Phone (3a) & Glyph Interface (Ketchum `24111`)
+- **Real-time Glyph progress bar:** Mirrors active timer, Pomodoro, and download progress directly onto the rear Glyph LED strip via safe reflection against the Nothing Ketchum SDK.
+- **Essential Notifications (Glyph + Island):** Pick VIP apps or contacts to keep a subtle synchronized pulse on both the capsule and rear Glyph LED until you read the alert.
+- **Optimal Battery Charge Alert:** Configurable charge limit (`70%`–`100%`, default `80%`) with a gentle capsule alert and rear Glyph pulse to help preserve battery health.
+- **Multi-level Flashlight & SOS Strobe:** Control torch brightness levels (Android 13+ / API 33+) and toggle SOS strobe right from the capsule or Lab tools.
+
+### Productivity & Capsule Utilities
+- **Multiple Simultaneous Timers:** Run up to 4 timers at once (e.g., kitchen timer + Pomodoro) and swipe horizontally between them in the capsule.
+- **Multi-Cycle Pomodoro + Auto-DND:** Launch `25/5` focus/break cycles and automatically restore your ringer profile when finished.
+- **Clip Vault (Ephemeral Quick Clipboard & Notes):** Keeps your last 5 copied snippets, extracted OTPs, or quick notes inside a dedicated Full Panel tab (**strictly hidden on the lockscreen**).
+- **Standby Shortcuts (`01`–`04`) & Sound Profile Bar:** Pin any installed app or built-in tool, plus 1-tap Ring / Vibrate / Silent / DND toggles.
+- **Quick Text & Voice Replies + M4A Audio Recorder:** Editable 1-tap quick-reply chips, inline reply input, translucent voice dictation window, and on-device audio recording.
+
+### Notifications, Live Activities & Privacy
+- **Live Activities via Persistent Notifications:** Dedicated capsule cards for live sports scores, package deliveries, and flight status updates.
+- **Anti-Burst Spam Summary:** Automatically silences repeated vibrations during message bursts within 30 seconds while keeping a live counter on the capsule.
+- **2FA OTP Extractor:** Detects verification codes from SMS/banking/auth notifications and surfaces a 1-tap **Copy** button that auto-dismisses the alert (strictly hidden on the lockscreen).
+- **Per-App Rules, Chat Grouping (`+N`) & Keyword Filters:** Set apps to *Island + System*, *Island Only*, or *Blocked*, and filter repetitive phrases like *"typing..."* or *"backing up"*.
+- **Lockscreen Privacy & Bluetooth Battery:** Mask/hide sensitive alerts, Clip Vault, and notifications on lockscreen; view connected Bluetooth headset battery and open the native audio switcher.
+
+### System Tools & In-App OTA Updater
+- **In-App GitHub Releases Updater:** Checks your configured GitHub repository for new releases, shows release notes with **Install now / Later**, downloads the APK in-app, verifies its signature, and launches the Android package installer.
+- **JSON Backup & Restore:** Export and import your full configuration (optional private GitHub PAT tokens are never included in exports).
 
 ---
 
-## Compilar el APK automáticamente en GitHub (sin PC)
+## Privacy & Permissions
 
-1. Sube tus cambios a tu repositorio de GitHub (`main` o `master`) o crea un tag `v*` (por ejemplo `v1.1`).
-2. Entra en **Actions → Build Dot Island APK** (se ejecuta automáticamente al hacer push o manualmente pulsando *Run workflow*).
-3. El workflow lee automáticamente `versionName` desde `app/build.gradle.kts`, compila **`DotIsland-vX.Y.apk`** y lo publica en **Releases** bajo el tag `vX.Y`.
-
-> **Firma `release` propia (opcional):** Si prefieres firmar tus APKs con tu propio certificado privado en lugar del `debug.keystore.base64` incluido en el repo, añade en **Settings → Secrets and variables → Actions** los secretos `KEYSTORE_BASE64`, `STORE_PASSWORD` y `KEY_PASSWORD` (alias `upload`).
+- **100% Local Processing:** All notification parsing, OTP detection, Clip Vault storage, and Glyph synchronization happen locally on your device.
+- **Accessibility Service (`TYPE_ACCESSIBILITY_OVERLAY`):** Used solely to render the floating capsule above the status bar and receive taps over the camera cutout area. It does not read screen content, passwords, or keystrokes outside the capsule.
+- **Android 13–17 Restricted Settings:** Because sideloaded APKs outside Google Play restrict Accessibility and Notification Access by default:
+  1. Long-press the **Dot Island** icon in your app drawer → **App info (ⓘ)**.
+  2. Tap the **⋮** menu in the top-right corner → **Allow restricted settings**.
+  3. Return to **Dot Island → System** and enable **Accessibility**, **Notification Access**, and optionally **Do Not Disturb Access** (for Pomodoro Auto-DND).
 
 ---
 
-## Permisos y solución de «Ajuste restringido» en Android 13–17
+## Installation & Updating Without Losing Data
 
-Al instalar mediante `.apk` fuera de Google Play, Android restringe inicialmente **Accesibilidad** y **Acceso a notificaciones**:
+Every release built by the included GitHub Actions workflow uses a consistent signing key (`debug.keystore.base64` by default, or your own release keystore secrets), allowing seamless updates (`DotIsland-v1.0.apk`, `DotIsland-v1.1.apk`, etc.) alongside **Android Auto Backup** and **JSON Export/Import**.
 
-1. Mantén pulsado el icono de **Dot Island** en el cajón de aplicaciones.
-2. Pulsa el botón de información (**ⓘ Info de la app**).
-3. Toca los tres puntos (**⋮**) en la esquina superior derecha.
-4. Selecciona **«Permitir ajustes restringidos»**.
-5. Vuelve a **Dot Island → Sistema** y activa Accesibilidad, Acceso a notificaciones y, opcionalmente, **Control de No Molestar (DND)** para el modo Pomodoro.
+1. Download the latest APK from [**Releases**](https://github.com/AlejandroArbos/DotIsland/releases) (or update directly inside **Dot Island → System → Check for updates**).
+2. **If you previously installed an APK signed with a different key:** Android blocks installing over a mismatched signature. Use **Export JSON** in **System**, uninstall the older build once, install the GitHub Release APK, and **Import JSON**. All future updates will install cleanly in-place.
+
+---
+
+## Building the APK
+
+### Option A: Automated GitHub Actions Build (No PC Required)
+1. Fork or push changes to `main`/`master`, or push a `v*` tag (e.g., `v1.1`).
+2. Go to **Actions → Build Dot Island APK** (runs automatically on push/tag, or trigger manually via *Run workflow*).
+3. The workflow reads `versionName` from `app/build.gradle.kts`, builds `DotIsland-vX.Y.apk`, uploads it as an artifact, and publishes it to **GitHub Releases**.
+
+> **Optional Custom Release Signing:** To sign releases with your own private certificate instead of the included `debug.keystore.base64`, add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` (key alias `upload`) under **Settings → Secrets and variables → Actions**.
+
+### Option B: Local Build
+Requires JDK 21 and Android SDK (API 36):
+
+```bash
+# Build debug APK
+gradle :app:assembleDebug
+
+# Run unit & Robolectric test suite
+gradle :app:testDebugUnitTest
+```
+
+---
+
+## Disclaimer & License
+
+- Dot Island is an independent open-source community project and is **not affiliated with or endorsed by Nothing Technology Limited**.
+- Created by **[@AlejandroArbos](https://github.com/AlejandroArbos)**.
+- Licensed under the [**MIT License**](LICENSE).

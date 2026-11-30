@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       run_tests:
-        description: "Ejecutar tests unitarios y Robolectric antes de empaquetar"
+        description: "Run unit and Robolectric tests before packaging"
         required: false
         default: false
         type: boolean
       publish_release:
-        description: "Publicar APK único con firma estable en GitHub Releases"
+        description: "Publish single consistently-signed APK to GitHub Releases"
         required: false
         default: true
         type: boolean
@@ -103,11 +103,11 @@ jobs:
             gradle :app:assembleRelease --no-daemon --stacktrace
             cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
             rm -f my-upload-key.jks
-            echo "APK generado con firma release estable ($APK_OUT)."
+            echo "APK built using release signing secrets ($APK_OUT)."
           else
             gradle :app:assembleDebug --no-daemon --stacktrace
             cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
-            echo "APK generado con la firma consistente incluida en debug.keystore.base64 ($APK_OUT)."
+            echo "APK built using consistent repository keystore from debug.keystore.base64 ($APK_OUT)."
           fi
 
       - name: Upload APK Artifact
@@ -133,5 +133,5 @@ jobs:
           else
             gh release create "$TAG_NAME" "${APK_OUT}" \
               --title "$RELEASE_TITLE" \
-              --notes "Dot Island ${TAG_NAME} • APK único con firma consistente para actualizar directamente desde la app sin perder ajustes ni permisos."
+              --notes "Dot Island ${TAG_NAME} • Single consistently-signed APK for seamless in-app OTA updates without losing settings or permissions."
           fi
