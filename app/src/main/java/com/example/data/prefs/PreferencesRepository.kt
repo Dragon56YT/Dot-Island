@@ -83,6 +83,14 @@ class PreferencesRepository(private val context: Context) {
         val EDGE_SWIPE_CONTROL = stringPreferencesKey("edge_swipe_control")
         val STANDBY_SHORTCUTS = stringPreferencesKey("standby_shortcuts")
         val ENABLE_GLYPH_SYNC = booleanPreferencesKey("enable_glyph_sync")
+        val ENABLE_GLYPH_PROGRESS_BAR = booleanPreferencesKey("enable_glyph_progress_bar")
+        val ESSENTIAL_PACKAGES = stringSetPreferencesKey("essential_packages")
+        val ESSENTIAL_SENDERS = stringPreferencesKey("essential_senders")
+        val ENABLE_OPTIMAL_CHARGE_ALARM = booleanPreferencesKey("enable_optimal_charge_alarm")
+        val OPTIMAL_CHARGE_TARGET_PERCENT = intPreferencesKey("optimal_charge_target_percent")
+        val ENABLE_CLIP_VAULT = booleanPreferencesKey("enable_clip_vault")
+        val ENABLE_BURST_ANTI_SPAM = booleanPreferencesKey("enable_burst_anti_spam")
+        val ENABLE_LIVE_ACTIVITIES = booleanPreferencesKey("enable_live_activities")
         val ENABLE_NETWORK_SPEED_MONITOR = booleanPreferencesKey("enable_network_speed_monitor")
         val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
@@ -154,20 +162,20 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ONBOARDING_COMPLETED] = updated.onboardingCompleted
             prefs[Keys.OVERLAY_RENDER_MODE] = updated.overlayRenderMode.name
             prefs[Keys.CAPSULE_DENSITY] = updated.capsuleDensity.name
-            prefs[Keys.COMPACT_WIDTH_DP] = updated.compactWidthDp
-            prefs[Keys.COMPACT_HEIGHT_DP] = updated.compactHeightDp
-            prefs[Keys.VERTICAL_OFFSET_DP] = updated.verticalOffsetDp
-            prefs[Keys.HORIZONTAL_OFFSET_DP] = updated.horizontalOffsetDp
-            prefs[Keys.CORNER_RADIUS_DP] = updated.cornerRadiusDp
-            prefs[Keys.TRANSPARENCY_ALPHA] = updated.transparencyAlpha
+            prefs[Keys.COMPACT_WIDTH_DP] = safeFloat(updated.compactWidthDp, 136f, 96f, 200f)
+            prefs[Keys.COMPACT_HEIGHT_DP] = safeFloat(updated.compactHeightDp, 36f, 28f, 48f)
+            prefs[Keys.VERTICAL_OFFSET_DP] = safeFloat(updated.verticalOffsetDp, 0f, -30f, 32f)
+            prefs[Keys.HORIZONTAL_OFFSET_DP] = safeFloat(updated.horizontalOffsetDp, 0f, -60f, 60f)
+            prefs[Keys.CORNER_RADIUS_DP] = safeFloat(updated.cornerRadiusDp, 24f, 12f, 36f)
+            prefs[Keys.TRANSPARENCY_ALPHA] = safeFloat(updated.transparencyAlpha, 0.94f, 0.6f, 1.0f)
             prefs[Keys.ACCENT_COLOR_ID] = updated.accentColorId
             prefs[Keys.SHOW_CAMERA_CUTOUT] = updated.showCameraCutoutHole
             prefs[Keys.EXPAND_BELOW_CAMERA] = updated.expandBelowCamera
             prefs[Keys.ENABLE_LIQUID_METABALL] = updated.enableLiquidMetaball
             prefs[Keys.ENABLE_REAL_AUDIO_VISUALIZER] = updated.enableRealAudioVisualizer
             prefs[Keys.ANIMATION_PROFILE] = updated.animationProfile.name
-            prefs[Keys.ANIMATION_SPEED] = updated.animationSpeed
-            prefs[Keys.ANIMATION_INTENSITY] = updated.animationIntensity
+            prefs[Keys.ANIMATION_SPEED] = safeFloat(updated.animationSpeed, 1.0f, 0.6f, 1.6f)
+            prefs[Keys.ANIMATION_INTENSITY] = safeFloat(updated.animationIntensity, 1.0f, 0.3f, 1.5f)
             prefs[Keys.DOT_MATRIX_EFFECTS] = updated.enableDotMatrixEffects
             prefs[Keys.MICRO_INTERACTIONS] = updated.enableMicroInteractions
             prefs[Keys.HAPTICS_ENABLED] = updated.enableHaptics
@@ -204,6 +212,14 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.EDGE_SWIPE_CONTROL] = updated.edgeSwipeControl.name
             prefs[Keys.STANDBY_SHORTCUTS] = encodeStringList(updated.standbyShortcuts)
             prefs[Keys.ENABLE_GLYPH_SYNC] = updated.enableGlyphSync
+            prefs[Keys.ENABLE_GLYPH_PROGRESS_BAR] = updated.enableGlyphProgressBar
+            prefs[Keys.ESSENTIAL_PACKAGES] = updated.essentialPackages.filter { it.isNotBlank() }.toSet()
+            prefs[Keys.ESSENTIAL_SENDERS] = encodeStringList(updated.essentialSenders)
+            prefs[Keys.ENABLE_OPTIMAL_CHARGE_ALARM] = updated.enableOptimalChargeAlarm
+            prefs[Keys.OPTIMAL_CHARGE_TARGET_PERCENT] = updated.optimalChargeTargetPercent.coerceIn(70, 100)
+            prefs[Keys.ENABLE_CLIP_VAULT] = updated.enableClipVault
+            prefs[Keys.ENABLE_BURST_ANTI_SPAM] = updated.enableBurstAntiSpam
+            prefs[Keys.ENABLE_LIVE_ACTIVITIES] = updated.enableLiveActivities
             prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] = updated.enableNetworkSpeedMonitor
             prefs[Keys.UPDATE_REPO_SLUG] = updated.updateRepoSlug.trim().ifBlank { "AlejandroArbos/DotIsland" }
             prefs[Keys.AUTO_CHECK_UPDATES] = updated.autoCheckUpdates
@@ -287,12 +303,12 @@ class PreferencesRepository(private val context: Context) {
             capsuleDensity = prefs[Keys.CAPSULE_DENSITY]?.let { name ->
                 CapsuleDensity.entries.firstOrNull { it.name == name }
             } ?: CapsuleDensity.STANDARD,
-            compactWidthDp = prefs[Keys.COMPACT_WIDTH_DP] ?: 136f,
-            compactHeightDp = prefs[Keys.COMPACT_HEIGHT_DP] ?: 36f,
-            verticalOffsetDp = prefs[Keys.VERTICAL_OFFSET_DP] ?: 0f,
-            horizontalOffsetDp = prefs[Keys.HORIZONTAL_OFFSET_DP] ?: 0f,
-            cornerRadiusDp = prefs[Keys.CORNER_RADIUS_DP] ?: 24f,
-            transparencyAlpha = prefs[Keys.TRANSPARENCY_ALPHA] ?: 0.94f,
+            compactWidthDp = safeFloat(prefs[Keys.COMPACT_WIDTH_DP] ?: 136f, 136f, 96f, 200f),
+            compactHeightDp = safeFloat(prefs[Keys.COMPACT_HEIGHT_DP] ?: 36f, 36f, 28f, 48f),
+            verticalOffsetDp = safeFloat(prefs[Keys.VERTICAL_OFFSET_DP] ?: 0f, 0f, -30f, 32f),
+            horizontalOffsetDp = safeFloat(prefs[Keys.HORIZONTAL_OFFSET_DP] ?: 0f, 0f, -60f, 60f),
+            cornerRadiusDp = safeFloat(prefs[Keys.CORNER_RADIUS_DP] ?: 24f, 24f, 12f, 36f),
+            transparencyAlpha = safeFloat(prefs[Keys.TRANSPARENCY_ALPHA] ?: 0.94f, 0.94f, 0.6f, 1.0f),
             accentColorId = prefs[Keys.ACCENT_COLOR_ID] ?: "nothing_red",
             showCameraCutoutHole = prefs[Keys.SHOW_CAMERA_CUTOUT] ?: true,
             expandBelowCamera = prefs[Keys.EXPAND_BELOW_CAMERA] ?: true,
@@ -304,8 +320,8 @@ class PreferencesRepository(private val context: Context) {
             animationProfile = prefs[Keys.ANIMATION_PROFILE]?.let { name ->
                 AnimationProfile.entries.firstOrNull { it.name == name }
             } ?: AnimationProfile.ULTRA,
-            animationSpeed = prefs[Keys.ANIMATION_SPEED] ?: 1.0f,
-            animationIntensity = prefs[Keys.ANIMATION_INTENSITY] ?: 1.0f,
+            animationSpeed = safeFloat(prefs[Keys.ANIMATION_SPEED] ?: 1.0f, 1.0f, 0.6f, 1.6f),
+            animationIntensity = safeFloat(prefs[Keys.ANIMATION_INTENSITY] ?: 1.0f, 1.0f, 0.3f, 1.5f),
             enableDotMatrixEffects = prefs[Keys.DOT_MATRIX_EFFECTS] ?: true,
             enableMicroInteractions = prefs[Keys.MICRO_INTERACTIONS] ?: true,
             enableHaptics = prefs[Keys.HAPTICS_ENABLED] ?: true,
@@ -358,6 +374,17 @@ class PreferencesRepository(private val context: Context) {
                 fallback = StandbyShortcutCatalog.DEFAULT_SHORTCUTS,
             ),
             enableGlyphSync = prefs[Keys.ENABLE_GLYPH_SYNC] ?: false,
+            enableGlyphProgressBar = prefs[Keys.ENABLE_GLYPH_PROGRESS_BAR] ?: true,
+            essentialPackages = prefs[Keys.ESSENTIAL_PACKAGES] ?: emptySet(),
+            essentialSenders = decodeStringList(
+                prefs[Keys.ESSENTIAL_SENDERS],
+                fallback = emptyList(),
+            ),
+            enableOptimalChargeAlarm = prefs[Keys.ENABLE_OPTIMAL_CHARGE_ALARM] ?: true,
+            optimalChargeTargetPercent = (prefs[Keys.OPTIMAL_CHARGE_TARGET_PERCENT] ?: 80).coerceIn(70, 100),
+            enableClipVault = prefs[Keys.ENABLE_CLIP_VAULT] ?: true,
+            enableBurstAntiSpam = prefs[Keys.ENABLE_BURST_ANTI_SPAM] ?: true,
+            enableLiveActivities = prefs[Keys.ENABLE_LIVE_ACTIVITIES] ?: true,
             enableNetworkSpeedMonitor = prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] ?: true,
             updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() } ?: "AlejandroArbos/DotIsland",
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
@@ -415,6 +442,20 @@ class PreferencesRepository(private val context: Context) {
     }
 
     companion object {
+        private fun safeFloat(value: Float, fallback: Float, min: Float, max: Float): Float =
+            if (value.isFinite()) value.coerceIn(min, max) else fallback.coerceIn(min, max)
+
+        private fun safeJsonFloat(
+            obj: JSONObject,
+            key: String,
+            fallback: Float,
+            min: Float,
+            max: Float,
+        ): Float {
+            val raw = obj.optDouble(key, fallback.toDouble()).toFloat()
+            return safeFloat(raw, fallback, min, max)
+        }
+
         fun exportConfigJson(prefs: IslandPreferences): String {
             val root = JSONObject().apply {
                 put("schemaVersion", 3)
@@ -465,6 +506,14 @@ class PreferencesRepository(private val context: Context) {
                 put("showBluetoothAudioBattery", prefs.showBluetoothAudioBattery)
                 put("edgeSwipeControl", prefs.edgeSwipeControl.name)
                 put("enableGlyphSync", prefs.enableGlyphSync)
+                put("enableGlyphProgressBar", prefs.enableGlyphProgressBar)
+                put("essentialPackages", JSONArray(prefs.essentialPackages.toList()))
+                put("essentialSenders", JSONArray(prefs.essentialSenders))
+                put("enableOptimalChargeAlarm", prefs.enableOptimalChargeAlarm)
+                put("optimalChargeTargetPercent", prefs.optimalChargeTargetPercent)
+                put("enableClipVault", prefs.enableClipVault)
+                put("enableBurstAntiSpam", prefs.enableBurstAntiSpam)
+                put("enableLiveActivities", prefs.enableLiveActivities)
                 put("enableNetworkSpeedMonitor", prefs.enableNetworkSpeedMonitor)
                 put("updateRepoSlug", prefs.updateRepoSlug)
                 put("autoCheckUpdates", prefs.autoCheckUpdates)
@@ -532,12 +581,12 @@ class PreferencesRepository(private val context: Context) {
                 capsuleDensity = CapsuleDensity.entries.firstOrNull {
                     it.name == obj.optString("capsuleDensity")
                 } ?: current.capsuleDensity,
-                compactWidthDp = obj.optDouble("compactWidthDp", current.compactWidthDp.toDouble()).toFloat().coerceIn(96f, 200f),
-                compactHeightDp = obj.optDouble("compactHeightDp", current.compactHeightDp.toDouble()).toFloat().coerceIn(28f, 44f),
-                verticalOffsetDp = obj.optDouble("verticalOffsetDp", current.verticalOffsetDp.toDouble()).toFloat().coerceIn(-30f, 30f),
-                horizontalOffsetDp = obj.optDouble("horizontalOffsetDp", current.horizontalOffsetDp.toDouble()).toFloat().coerceIn(-60f, 60f),
-                cornerRadiusDp = obj.optDouble("cornerRadiusDp", current.cornerRadiusDp.toDouble()).toFloat().coerceIn(12f, 32f),
-                transparencyAlpha = obj.optDouble("transparencyAlpha", current.transparencyAlpha.toDouble()).toFloat().coerceIn(0.6f, 1.0f),
+                compactWidthDp = safeJsonFloat(obj, "compactWidthDp", current.compactWidthDp, 96f, 200f),
+                compactHeightDp = safeJsonFloat(obj, "compactHeightDp", current.compactHeightDp, 28f, 48f),
+                verticalOffsetDp = safeJsonFloat(obj, "verticalOffsetDp", current.verticalOffsetDp, -30f, 32f),
+                horizontalOffsetDp = safeJsonFloat(obj, "horizontalOffsetDp", current.horizontalOffsetDp, -60f, 60f),
+                cornerRadiusDp = safeJsonFloat(obj, "cornerRadiusDp", current.cornerRadiusDp, 12f, 36f),
+                transparencyAlpha = safeJsonFloat(obj, "transparencyAlpha", current.transparencyAlpha, 0.6f, 1.0f),
                 accentColorId = obj.optString("accentColorId", current.accentColorId).ifBlank { current.accentColorId },
                 showCameraCutoutHole = obj.optBoolean("showCameraCutoutHole", current.showCameraCutoutHole),
                 expandBelowCamera = obj.optBoolean("expandBelowCamera", current.expandBelowCamera),
@@ -549,8 +598,8 @@ class PreferencesRepository(private val context: Context) {
                 animationProfile = AnimationProfile.entries.firstOrNull {
                     it.name == obj.optString("animationProfile")
                 } ?: current.animationProfile,
-                animationSpeed = obj.optDouble("animationSpeed", current.animationSpeed.toDouble()).toFloat().coerceIn(0.6f, 1.6f),
-                animationIntensity = obj.optDouble("animationIntensity", current.animationIntensity.toDouble()).toFloat().coerceIn(0.3f, 1.5f),
+                animationSpeed = safeJsonFloat(obj, "animationSpeed", current.animationSpeed, 0.6f, 1.6f),
+                animationIntensity = safeJsonFloat(obj, "animationIntensity", current.animationIntensity, 0.3f, 1.5f),
                 enableDotMatrixEffects = obj.optBoolean("enableDotMatrixEffects", current.enableDotMatrixEffects),
                 enableMicroInteractions = obj.optBoolean("enableMicroInteractions", current.enableMicroInteractions),
                 enableHaptics = obj.optBoolean("enableHaptics", current.enableHaptics),
@@ -594,6 +643,22 @@ class PreferencesRepository(private val context: Context) {
                     it.name == obj.optString("edgeSwipeControl")
                 } ?: current.edgeSwipeControl,
                 enableGlyphSync = obj.optBoolean("enableGlyphSync", current.enableGlyphSync),
+                enableGlyphProgressBar = obj.optBoolean("enableGlyphProgressBar", current.enableGlyphProgressBar),
+                essentialPackages = if (obj.has("essentialPackages")) {
+                    readStringList("essentialPackages", emptyList()).toSet()
+                } else {
+                    current.essentialPackages
+                },
+                essentialSenders = if (obj.has("essentialSenders")) {
+                    readStringList("essentialSenders", emptyList())
+                } else {
+                    current.essentialSenders
+                },
+                enableOptimalChargeAlarm = obj.optBoolean("enableOptimalChargeAlarm", current.enableOptimalChargeAlarm),
+                optimalChargeTargetPercent = obj.optInt("optimalChargeTargetPercent", current.optimalChargeTargetPercent).coerceIn(70, 100),
+                enableClipVault = obj.optBoolean("enableClipVault", current.enableClipVault),
+                enableBurstAntiSpam = obj.optBoolean("enableBurstAntiSpam", current.enableBurstAntiSpam),
+                enableLiveActivities = obj.optBoolean("enableLiveActivities", current.enableLiveActivities),
                 enableNetworkSpeedMonitor = obj.optBoolean("enableNetworkSpeedMonitor", current.enableNetworkSpeedMonitor),
                 updateRepoSlug = obj.optString("updateRepoSlug", current.updateRepoSlug).ifBlank { current.updateRepoSlug },
                 autoCheckUpdates = obj.optBoolean("autoCheckUpdates", current.autoCheckUpdates),

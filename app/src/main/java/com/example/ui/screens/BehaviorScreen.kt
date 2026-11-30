@@ -12,31 +12,39 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +71,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,6 +105,7 @@ import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val BEHAVIOR_TABS = listOf(
@@ -144,6 +155,14 @@ fun BehaviorScreen(
     onEnableGlyphSyncChange: (Boolean) -> Unit,
     onTestGlyphPulse: () -> Unit,
     onEnableNetworkSpeedMonitorChange: (Boolean) -> Unit,
+    onEnableGlyphProgressBarChange: (Boolean) -> Unit = {},
+    onAddEssentialSender: (String) -> Unit = {},
+    onRemoveEssentialSender: (String) -> Unit = {},
+    onEnableOptimalChargeAlarmChange: (Boolean) -> Unit = {},
+    onOptimalChargeTargetPercentChange: (Int) -> Unit = {},
+    onEnableClipVaultChange: (Boolean) -> Unit = {},
+    onEnableBurstAntiSpamChange: (Boolean) -> Unit = {},
+    onEnableLiveActivitiesChange: (Boolean) -> Unit = {},
     onMovePriorityUp: (IslandEventCategory) -> Unit,
     onMovePriorityDown: (IslandEventCategory) -> Unit,
     onOpenAppsFilter: () -> Unit,
@@ -154,6 +173,15 @@ fun BehaviorScreen(
     var showPresetsEditor by remember { mutableStateOf(false) }
     var editingShortcutSlot by remember { mutableStateOf<Int?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var essentialSenderDraft by remember { mutableStateOf("") }
+    var glyphPulseSent by remember { mutableStateOf(false) }
+
+    LaunchedEffect(glyphPulseSent) {
+        if (glyphPulseSent) {
+            delay(1500L)
+            glyphPulseSent = false
+        }
+    }
 
     val appLabelMap = remember(installedApps) {
         installedApps.associate { it.packageName to it.appName }
@@ -232,6 +260,7 @@ fun BehaviorScreen(
                         val active = selectedTab == idx
                         Surface(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { selectedTab = idx }
                                 .testTag("behavior_tab_$idx"),
@@ -239,14 +268,18 @@ fun BehaviorScreen(
                             color = if (active) accent else NothingCharcoal,
                             border = BorderStroke(1.dp, if (active) accent else NothingBorder),
                         ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = if (active && accent == NothingWhite) NothingObsidian else NothingWhite,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                ),
+                            Box(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = if (active && accent == NothingWhite) NothingObsidian else NothingWhite,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -318,6 +351,27 @@ fun BehaviorScreen(
                                 testTag = "switch_smart_grouping",
                             )
                             NothingSwitchRow(
+                                title = "Resumen anti-ráfagas (30s)",
+                                subtitle = "Si un chat envía 4+ avisos en 30s, silencia vibraciones repetidas manteniendo un contador vivo",
+                                checked = prefs.enableBurstAntiSpam,
+                                onCheckedChange = onEnableBurstAntiSpamChange,
+                                testTag = "switch_burst_anti_spam",
+                            )
+                            NothingSwitchRow(
+                                title = "Live Activities (Deportes, Paquetes, Vuelos)",
+                                subtitle = "Tarjetas dedicadas para marcadores en curso, seguimiento de envíos y estado de vuelos",
+                                checked = prefs.enableLiveActivities,
+                                onCheckedChange = onEnableLiveActivitiesChange,
+                                testTag = "switch_live_activities",
+                            )
+                            NothingSwitchRow(
+                                title = "Clip Vault (últimos 5 clips y OTP)",
+                                subtitle = "Guarda los últimos 5 textos copiados o códigos OTP en el Panel completo (oculto en bloqueo)",
+                                checked = prefs.enableClipVault,
+                                onCheckedChange = onEnableClipVaultChange,
+                                testTag = "switch_clip_vault",
+                            )
+                            NothingSwitchRow(
                                 title = "Expansión automática",
                                 subtitle = "Muestra una vista rápida cuando entra un evento relevante",
                                 checked = prefs.autoExpandOnEvent,
@@ -331,6 +385,131 @@ fun BehaviorScreen(
                                 steps = 11,
                                 onValueChange = { onNotificationDurationChange(it.roundToInt()) },
                             )
+                        }
+                    }
+
+                    item { NothingSectionHeader(title = "Essential Notifications (VIP)", trailing = "${prefs.essentialPackages.size} APPS") }
+
+                    item {
+                        NothingCard(borderColor = accent.copy(alpha = 0.35f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.Star, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Apps y contactos prioritarios", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    Text(
+                                        text = "Mantienen pulso discreto en la cápsula y el Glyph trasero hasta que leas el aviso.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NothingGrayLight,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = essentialSenderDraft,
+                                    onValueChange = { essentialSenderDraft = it },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("essential_sender_input"),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            if (essentialSenderDraft.isNotBlank() && prefs.essentialSenders.size < 8) {
+                                                onAddEssentialSender(essentialSenderDraft)
+                                                essentialSenderDraft = ""
+                                            }
+                                        },
+                                    ),
+                                    placeholder = { Text("Contacto VIP (ej: Mamá, Trabajo)", color = NothingGrayLight) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = accent,
+                                        unfocusedBorderColor = NothingBorder,
+                                        focusedContainerColor = NothingSurfaceElevated,
+                                        unfocusedContainerColor = NothingSurfaceElevated,
+                                        focusedTextColor = NothingWhite,
+                                        unfocusedTextColor = NothingWhite,
+                                    ),
+                                )
+                                val canAddVip = prefs.essentialSenders.size < 8
+                                Surface(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(enabled = canAddVip) {
+                                            if (essentialSenderDraft.isNotBlank()) {
+                                                onAddEssentialSender(essentialSenderDraft)
+                                                essentialSenderDraft = ""
+                                            }
+                                        }
+                                        .testTag("essential_sender_add_button"),
+                                    shape = RoundedCornerShape(50),
+                                    color = if (canAddVip) accent else NothingSurfaceElevated,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = "Añadir contacto VIP",
+                                            tint = if (!canAddVip) NothingGrayLight else if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                                        )
+                                    }
+                                }
+                            }
+                            if (prefs.essentialSenders.size >= 8) {
+                                Text(
+                                    text = "Límite máximo alcanzado (8/8 contactos VIP)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NothingGrayLight,
+                                )
+                            }
+                            if (prefs.essentialSenders.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    prefs.essentialSenders.forEach { sender ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable { onRemoveEssentialSender(sender) }
+                                                .testTag("essential_sender_chip_$sender"),
+                                            shape = RoundedCornerShape(50),
+                                            color = accent.copy(alpha = 0.2f),
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text("★ $sender", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                                                Icon(Icons.Rounded.Close, contentDescription = "Quitar VIP $sender", tint = accent, modifier = Modifier.size(12.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenAppsFilter,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("btn_open_vip_apps"),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                            ) {
+                                Text(
+                                    text = if (prefs.essentialPackages.isEmpty()) "Elegir apps VIP en Reglas por app" else "${prefs.essentialPackages.size} apps VIP • Editar lista",
+                                    color = NothingWhite,
+                                )
+                            }
                         }
                     }
 
@@ -407,7 +586,7 @@ fun BehaviorScreen(
                                                     text = "0${index + 1}",
                                                     style = MaterialTheme.typography.labelLarge.copy(
                                                         fontFamily = DotoFontFamily,
-                                                        color = if (isCall) NothingEmerald else if (index < 3) accent else NothingGray,
+                                                        color = if (isCall) NothingEmerald else if (index < 3) accent else NothingGrayLight,
                                                     ),
                                                 )
                                                 Text(
@@ -435,14 +614,14 @@ fun BehaviorScreen(
                                                 IconButton(onClick = { onMovePriorityUp(category) }, enabled = !isCall && index > 1) {
                                                     Icon(
                                                         Icons.Rounded.ArrowUpward,
-                                                        contentDescription = "Subir prioridad",
+                                                        contentDescription = "Subir prioridad de ${category.displayName}",
                                                         tint = if (!isCall && index > 1) NothingWhite else NothingGray.copy(alpha = 0.28f),
                                                     )
                                                 }
                                                 IconButton(onClick = { onMovePriorityDown(category) }, enabled = !isCall && index < displayOrder.lastIndex) {
                                                     Icon(
                                                         Icons.Rounded.ArrowDownward,
-                                                        contentDescription = "Bajar prioridad",
+                                                        contentDescription = "Bajar prioridad de ${category.displayName}",
                                                         tint = if (!isCall && index < displayOrder.lastIndex) NothingWhite else NothingGray.copy(alpha = 0.28f),
                                                     )
                                                 }
@@ -590,7 +769,8 @@ fun BehaviorScreen(
                                 border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
                             ) {
                                 Icon(Icons.Rounded.Edit, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                                Text(" Personalizar chips de respuesta", color = NothingWhite)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Personalizar chips de respuesta", color = NothingWhite)
                             }
                         }
                     }
@@ -712,9 +892,10 @@ fun BehaviorScreen(
                                                     .background(accent.copy(alpha = 0.14f)),
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                if (appInfo?.icon != null) {
+                                                val iconBmp = appInfo?.icon?.takeIf { !it.isRecycled }
+                                                if (iconBmp != null) {
                                                     Image(
-                                                        bitmap = appInfo.icon.asImageBitmap(),
+                                                        bitmap = iconBmp.asImageBitmap(),
                                                         contentDescription = label,
                                                         modifier = Modifier
                                                             .size(22.dp)
@@ -753,7 +934,7 @@ fun BehaviorScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                                        contentDescription = "Mover ranura a la izquierda",
+                                                        contentDescription = "Mover $label a la izquierda",
                                                         tint = if (idx > 0) NothingWhite else NothingGray.copy(alpha = 0.3f),
                                                     )
                                                 }
@@ -764,7 +945,7 @@ fun BehaviorScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                        contentDescription = "Mover ranura a la derecha",
+                                                        contentDescription = "Mover $label a la derecha",
                                                         tint = if (idx < activeSlots.lastIndex) NothingWhite else NothingGray.copy(alpha = 0.3f),
                                                     )
                                                 }
@@ -783,7 +964,8 @@ fun BehaviorScreen(
                                 border = BorderStroke(1.dp, NothingBorder),
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
-                                Text(" Restablecer 4 atajos por defecto", color = NothingWhite)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Restablecer 4 atajos por defecto", color = NothingWhite)
                             }
                         }
                     }
@@ -803,16 +985,38 @@ fun BehaviorScreen(
                                 onCheckedChange = onEnableGlyphSyncChange,
                                 testTag = "switch_glyph_sync",
                             )
+                            NothingSwitchRow(
+                                title = "Progreso en tiempo real en LEDs Glyph",
+                                subtitle = "Refleja avance de temporizadores, Pomodoro, descargas y envíos en la tira trasera",
+                                checked = prefs.enableGlyphProgressBar,
+                                onCheckedChange = onEnableGlyphProgressBarChange,
+                                testTag = "switch_glyph_progress_bar",
+                            )
                             OutlinedButton(
-                                onClick = onTestGlyphPulse,
+                                onClick = {
+                                    onTestGlyphPulse()
+                                    glyphPulseSent = true
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("btn_test_glyph_pulse"),
                                 shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (glyphPulseSent) NothingEmerald.copy(alpha = 0.7f) else accent.copy(alpha = 0.65f),
+                                ),
                             ) {
-                                Icon(Icons.Rounded.Flare, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                                Text(" Probar pulso Glyph", color = NothingWhite)
+                                Icon(
+                                    imageVector = if (glyphPulseSent) Icons.Rounded.Check else Icons.Rounded.Flare,
+                                    contentDescription = null,
+                                    tint = if (glyphPulseSent) NothingEmerald else accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (glyphPulseSent) "Pulso enviado ✓" else "Probar pulso Glyph",
+                                    color = if (glyphPulseSent) NothingEmerald else NothingWhite,
+                                )
                             }
                             NothingSwitchRow(
                                 title = "Monitor de descarga y red en vivo",
@@ -821,6 +1025,38 @@ fun BehaviorScreen(
                                 onCheckedChange = onEnableNetworkSpeedMonitorChange,
                                 testTag = "switch_network_monitor",
                             )
+                        }
+                    }
+
+                    item { NothingSectionHeader(title = "Batería & Carga óptima", trailing = "${prefs.optimalChargeTargetPercent}%") }
+
+                    item {
+                        NothingCard {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = NothingEmerald, modifier = Modifier.size(18.dp))
+                                Text("Salud de batería en Phone (3a)", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            }
+                            NothingSwitchRow(
+                                title = "Alarma de carga óptima",
+                                subtitle = "Aviso suave en la isla y pulso Glyph una vez por sesión al alcanzar tu límite",
+                                checked = prefs.enableOptimalChargeAlarm,
+                                onCheckedChange = onEnableOptimalChargeAlarmChange,
+                                testTag = "switch_optimal_charge_alarm",
+                            )
+                            if (prefs.enableOptimalChargeAlarm) {
+                                NothingSliderRow(
+                                    label = "Límite objetivo de carga",
+                                    valueText = "${prefs.optimalChargeTargetPercent}%",
+                                    value = prefs.optimalChargeTargetPercent.toFloat(),
+                                    valueRange = 70f..100f,
+                                    steps = 29,
+                                    onValueChange = { onOptimalChargeTargetPercentChange(it.roundToInt()) },
+                                    modifier = Modifier.testTag("optimal_charge_slider"),
+                                )
+                            }
                         }
                     }
                 }
@@ -1132,7 +1368,8 @@ private fun StandbyShortcutPickerDialog(
                         .fillMaxWidth()
                         .testTag("shortcut_picker_search"),
                     singleLine = true,
-                    placeholder = { Text("Buscar app o herramienta...", style = MaterialTheme.typography.bodySmall) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    placeholder = { Text("Buscar app o herramienta...", style = MaterialTheme.typography.bodySmall, color = NothingGrayLight) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1160,7 +1397,7 @@ private fun StandbyShortcutPickerDialog(
                             Text(
                                 text = "HERRAMIENTAS INTEGRADAS",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = NothingGray,
+                                    color = NothingGrayLight,
                                     fontSize = 10.sp,
                                 ),
                                 modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
@@ -1208,7 +1445,7 @@ private fun StandbyShortcutPickerDialog(
                         Text(
                             text = "APLICACIONES INSTALADAS",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = NothingGray,
+                                color = NothingGrayLight,
                                 fontSize = 10.sp,
                             ),
                             modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
@@ -1243,9 +1480,10 @@ private fun StandbyShortcutPickerDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    if (appInfo.icon != null) {
+                                    val iconBmp = appInfo.icon?.takeIf { !it.isRecycled }
+                                    if (iconBmp != null) {
                                         Image(
-                                            bitmap = appInfo.icon.asImageBitmap(),
+                                            bitmap = iconBmp.asImageBitmap(),
                                             contentDescription = appInfo.appName,
                                             modifier = Modifier
                                                 .size(24.dp)
@@ -1265,7 +1503,7 @@ private fun StandbyShortcutPickerDialog(
                                         Text(
                                             text = appInfo.packageName,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = NothingGray,
+                                            color = NothingGrayLight,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

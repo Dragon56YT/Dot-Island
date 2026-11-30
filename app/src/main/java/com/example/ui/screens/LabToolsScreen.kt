@@ -25,10 +25,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Flare
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -40,9 +46,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.engine.DemoScenario
@@ -61,6 +71,7 @@ import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.RecorderSnapshot
 import com.example.data.prefs.AnimationProfile
 import com.example.data.prefs.IslandPreferences
+import com.example.domain.model.ClipVaultItem
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import com.example.ui.components.NothingCard
@@ -76,13 +87,14 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
-import com.example.ui.theme.NothingGray
+import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingPitchBlack
 import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
+import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
 
@@ -97,14 +109,22 @@ fun LabToolsScreen(
     islandState: IslandState,
     permissions: PermissionStatusSnapshot,
     timerSnapshot: InternalTimerSnapshot,
+    timerSnapshots: List<InternalTimerSnapshot> = emptyList(),
     recorderSnapshot: RecorderSnapshot,
     onStartTimer: (Long, String) -> Unit,
     onStartStopwatch: () -> Unit,
     onStartPomodoro: () -> Unit = {},
-    onSkipPomodoroPhase: () -> Unit = {},
-    onToggleTimerPause: () -> Unit,
-    onAddTimerMinute: () -> Unit,
-    onStopTimer: () -> Unit,
+    onSkipPomodoroPhase: (String?) -> Unit = {},
+    onToggleTimerPause: (String?) -> Unit,
+    onAddTimerMinute: (String?) -> Unit,
+    onStopTimer: (String?) -> Unit,
+    onToggleFlashlight: () -> Unit = {},
+    onSetTorchStrengthLevel: (Int) -> Unit = {},
+    onToggleTorchSos: () -> Unit = {},
+    onAddQuickClipNote: (String) -> Unit = {},
+    onCopyClipItem: (ClipVaultItem) -> Unit = {},
+    onDeleteClipItem: (String) -> Unit = {},
+    onClearClipVault: () -> Unit = {},
     onStartRecording: () -> Boolean,
     onToggleRecordingPause: () -> Unit,
     onStopRecording: () -> Unit,
@@ -125,7 +145,29 @@ fun LabToolsScreen(
     contentPadding: PaddingValues,
 ) {
     val accent = LocalIslandAccent.current
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var demoStage by remember { mutableStateOf(IslandStage.COMPACT) }
+    var clipDraft by remember { mutableStateOf("") }
+    var copiedClipId by remember { mutableStateOf<String?>(null) }
+    var glyphPulseSent by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedClipId) {
+        if (copiedClipId != null) {
+            delay(1500L)
+            copiedClipId = null
+        }
+    }
+    LaunchedEffect(glyphPulseSent) {
+        if (glyphPulseSent) {
+            delay(1500L)
+            glyphPulseSent = false
+        }
+    }
+
+    val activeTimers = remember(timerSnapshots, timerSnapshot) {
+        val list = timerSnapshots.filter { it.active }
+        if (list.isNotEmpty()) list else if (timerSnapshot.active) listOf(timerSnapshot) else emptyList()
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -134,8 +176,8 @@ fun LabToolsScreen(
         if (granted) onStartRecording()
     }
 
-    val springSpec = remember(prefs.animationProfile, prefs.animationSpeed, prefs.animationIntensity) {
-        DotIslandMotion.dpSpring(prefs)
+    val springSpec = remember(prefs.animationProfile, prefs.animationSpeed, prefs.animationIntensity, reducedMotion) {
+        DotIslandMotion.dpSpring(prefs, reducedMotion = reducedMotion)
     }
     val demoWidth by animateDpAsState(
         targetValue = when (demoStage) {
@@ -211,35 +253,112 @@ fun LabToolsScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Timer, contentDescription = null, tint = accent)
-                            Text("Temporizador & Cronómetro", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                        }
-                        if (timerSnapshot.active) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            Column {
+                                Text("Múltiples Temporizadores", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                 Text(
-                                    text = InternalTimerEngine.formatDuration(timerSnapshot.currentMs),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = DotoFontFamily,
-                                        color = accent,
-                                    ),
-                                )
-                                val timerProg = if (timerSnapshot.totalMs > 0L) {
-                                    (timerSnapshot.currentMs.toFloat() / timerSnapshot.totalMs).coerceIn(0f, 1f)
-                                } else {
-                                    0.5f
-                                }
-                                DotMatrixCircularRing(
-                                    progress = timerProg,
-                                    accentColor = accent,
-                                    modifier = Modifier.size(30.dp),
+                                    text = if (activeTimers.isEmpty()) "Hasta 4 simultáneos (ej. Pomodoro + 5m)" else "${activeTimers.size}/4 activos · Swipe en isla",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingGrayLight,
                                 )
                             }
                         }
                     }
 
-                    if (!timerSnapshot.active) {
+                    if (activeTimers.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            activeTimers.forEach { snap ->
+                                val isPomodoro = snap.timerId == InternalTimerEngine.INTERNAL_POMODORO_EVENT_ID
+                                val timerProg = if (snap.totalMs > 0L) {
+                                    (snap.currentMs.toFloat() / snap.totalMs).coerceIn(0f, 1f)
+                                } else {
+                                    0.5f
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = NothingSurfaceElevated,
+                                    border = BorderStroke(1.dp, NothingBorder),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(snap.label, style = MaterialTheme.typography.titleSmall, color = NothingWhite)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = InternalTimerEngine.formatDuration(snap.currentMs),
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontFamily = DotoFontFamily,
+                                                        color = accent,
+                                                    ),
+                                                )
+                                                DotMatrixCircularRing(
+                                                    progress = timerProg,
+                                                    accentColor = accent,
+                                                    modifier = Modifier.size(26.dp),
+                                                )
+                                            }
+                                        }
+                                        val buttonContentTint = if (accent == NothingWhite) NothingObsidian else NothingWhite
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Button(
+                                                onClick = { onToggleTimerPause(snap.timerId) },
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = accent,
+                                                    contentColor = buttonContentTint,
+                                                ),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (snap.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = null,
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(if (snap.isRunning) "Pausar" else "Reanudar")
+                                            }
+                                            if (isPomodoro) {
+                                                OutlinedButton(
+                                                    onClick = { onSkipPomodoroPhase(snap.timerId) },
+                                                    shape = RoundedCornerShape(50),
+                                                ) {
+                                                    Text("Saltar", color = NothingWhite)
+                                                }
+                                            } else if (!snap.isStopwatch) {
+                                                OutlinedButton(
+                                                    onClick = { onAddTimerMinute(snap.timerId) },
+                                                    shape = RoundedCornerShape(50),
+                                                ) {
+                                                    Text("+1m", color = NothingWhite)
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onStopTimer(snap.timerId) },
+                                                modifier = Modifier.weight(0.8f),
+                                                shape = RoundedCornerShape(50),
+                                            ) {
+                                                Icon(Icons.Rounded.Stop, contentDescription = null, tint = NothingWhite)
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Parar", color = NothingWhite, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (activeTimers.size < InternalTimerEngine.MAX_CONCURRENT_TIMERS) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -260,52 +379,218 @@ fun LabToolsScreen(
                                 LabQuickActionChip("Crono", Modifier.weight(1f)) { onStartStopwatch() }
                             }
                         }
-                    } else {
-                        val buttonContentTint = if (accent == NothingWhite) NothingObsidian else NothingWhite
-                        val isPomodoro = timerSnapshot.label.startsWith("Focus ") || timerSnapshot.label.startsWith("Descanso ")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = onToggleTimerPause,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = accent,
-                                    contentColor = buttonContentTint,
-                                ),
-                            ) {
-                                Icon(
-                                    imageVector = if (timerSnapshot.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
+                    }
+                }
+            }
+
+            item {
+                NothingCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.FlashlightOn, contentDescription = null, tint = accent)
+                            Column {
+                                Text("Linterna & Estrobo SOS", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                Text(
+                                    text = if (islandState.torchMaxStrengthLevel > 1) {
+                                        "Nivel ${islandState.torchStrengthLevel}/${islandState.torchMaxStrengthLevel} + modo SOS"
+                                    } else {
+                                        "Control directo del flash trasero y señal Morse SOS"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingGrayLight,
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (timerSnapshot.isRunning) "Pausar" else "Reanudar")
                             }
-                            if (isPomodoro) {
-                                OutlinedButton(
-                                    onClick = onSkipPomodoroPhase,
-                                    shape = RoundedCornerShape(50),
-                                ) {
-                                    Text("Saltar", color = NothingWhite)
-                                }
-                            } else if (!timerSnapshot.isStopwatch) {
-                                OutlinedButton(
-                                    onClick = onAddTimerMinute,
-                                    shape = RoundedCornerShape(50),
-                                ) {
-                                    Text("+1m", color = NothingWhite)
-                                }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onToggleFlashlight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("lab_torch_toggle"),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (islandState.isTorchOn) accent else NothingSurfaceElevated,
+                                contentColor = if (islandState.isTorchOn && accent == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                        ) {
+                            Text(if (islandState.isTorchOn) "Apagar flash" else "Encender flash")
+                        }
+                        OutlinedButton(
+                            onClick = onToggleTorchSos,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("lab_torch_sos_button"),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, if (islandState.isTorchSosActive) NothingRed else NothingBorder),
+                        ) {
+                            Text(
+                                text = if (islandState.isTorchSosActive) "Detener SOS" else "Modo SOS",
+                                color = if (islandState.isTorchSosActive) NothingRed else NothingWhite,
+                            )
+                        }
+                    }
+                    if (islandState.torchMaxStrengthLevel > 1) {
+                        NothingSliderRow(
+                            label = "Intensidad de flash",
+                            valueText = "${islandState.torchStrengthLevel}/${islandState.torchMaxStrengthLevel}",
+                            value = islandState.torchStrengthLevel.toFloat().coerceIn(1f, islandState.torchMaxStrengthLevel.toFloat()),
+                            valueRange = 1f..islandState.torchMaxStrengthLevel.toFloat(),
+                            steps = (islandState.torchMaxStrengthLevel - 2).coerceAtLeast(0),
+                            onValueChange = { onSetTorchStrengthLevel(it.toInt()) },
+                            modifier = Modifier.testTag("lab_torch_strength_slider"),
+                        )
+                    }
+                }
+            }
+
+            item {
+                NothingCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = accent)
+                            Column {
+                                Text("Clip Vault (${islandState.clipVault.size}/5)", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                Text("Notas rápidas y últimos textos copiados", style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
                             }
-                            OutlinedButton(
-                                onClick = onStopTimer,
-                                modifier = Modifier.weight(0.85f),
-                                shape = RoundedCornerShape(50),
+                        }
+                        if (islandState.clipVault.isNotEmpty()) {
+                            OutlinedButton(onClick = onClearClipVault, shape = RoundedCornerShape(50)) {
+                                Text("Vaciar", color = NothingGrayLight)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = clipDraft,
+                            onValueChange = { clipDraft = it },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("lab_clip_note_input"),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (clipDraft.isNotBlank()) {
+                                        onAddQuickClipNote(clipDraft)
+                                        clipDraft = ""
+                                    }
+                                },
+                            ),
+                            placeholder = { Text("Nota rápida o recordatorio...", color = NothingGrayLight) },
+                            shape = RoundedCornerShape(50),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = NothingBorder,
+                                focusedContainerColor = NothingSurfaceElevated,
+                                unfocusedContainerColor = NothingSurfaceElevated,
+                                focusedTextColor = NothingWhite,
+                                unfocusedTextColor = NothingWhite,
+                            ),
+                        )
+                        Button(
+                            onClick = {
+                                if (clipDraft.isNotBlank()) {
+                                    onAddQuickClipNote(clipDraft)
+                                    clipDraft = ""
+                                }
+                            },
+                            modifier = Modifier.testTag("lab_clip_note_add_button"),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                        ) {
+                            Text("Guardar")
+                        }
+                    }
+                    if (islandState.clipVault.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NothingSurfaceElevated.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, NothingBorder),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Sin clips guardados. Copia texto, recibe un OTP o guarda una nota rápida arriba.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        islandState.clipVault.forEach { clip ->
+                            val isCopied = copiedClipId == clip.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(NothingSurfaceElevated)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Icons.Rounded.Stop, contentDescription = null, tint = NothingWhite)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Parar", color = NothingWhite, maxLines = 1)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = clip.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NothingWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (isCopied) {
+                                            "Copiado al portapapeles ✓"
+                                        } else if (clip.isOtp) {
+                                            "OTP • ${clip.sourceLabel}"
+                                        } else {
+                                            clip.sourceLabel
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isCopied) NothingEmerald else NothingGrayLight,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        onCopyClipItem(clip)
+                                        copiedClipId = clip.id
+                                    },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copiar ${clip.text}",
+                                        tint = if (isCopied) NothingEmerald else accent,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteClipItem(clip.id) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Eliminar ${clip.text}",
+                                        tint = NothingGrayLight,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -422,18 +707,18 @@ fun LabToolsScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(rec.displayName, style = MaterialTheme.typography.bodyMedium, color = NothingWhite)
-                                        Text("${rec.sizeKb} KB • M4A", style = MaterialTheme.typography.labelSmall, color = NothingGray)
+                                        Text("${rec.sizeKb} KB • M4A", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight)
                                     }
                                     Row {
                                         IconButton(onClick = { onTogglePlayback(rec.file) }) {
                                             Icon(
                                                 imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                                contentDescription = if (isPlaying) "Detener" else "Reproducir",
+                                                contentDescription = if (isPlaying) "Detener ${rec.displayName}" else "Reproducir ${rec.displayName}",
                                                 tint = accent,
                                             )
                                         }
                                         IconButton(onClick = { onDeleteRecording(rec.file) }) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar", tint = NothingGrayLight)
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar ${rec.displayName}", tint = NothingGrayLight)
                                         }
                                     }
                                 }
@@ -523,25 +808,37 @@ fun LabToolsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onTestGlyphPulse),
+                                .clickable {
+                                    onTestGlyphPulse()
+                                    glyphPulseSent = true
+                                },
                             shape = RoundedCornerShape(50),
                             color = NothingSurfaceElevated,
-                            border = BorderStroke(1.dp, NothingBorder),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (glyphPulseSent) NothingEmerald.copy(alpha = 0.7f) else NothingBorder,
+                            ),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
-                                Icon(Icons.Rounded.Flare, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                                Icon(
+                                    imageVector = if (glyphPulseSent) Icons.Rounded.Check else Icons.Rounded.Flare,
+                                    contentDescription = null,
+                                    tint = if (glyphPulseSent) NothingEmerald else accent,
+                                    modifier = Modifier.size(15.dp),
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Pulso Glyph",
+                                    text = if (glyphPulseSent) "Pulso enviado ✓" else "Pulso Glyph",
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = NothingWhite,
+                                        color = if (glyphPulseSent) NothingEmerald else NothingWhite,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -659,11 +956,13 @@ fun LabToolsScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = listOf("Compact", "Auto", "Controles", "Panel")[idx],
+                                        text = listOf("Compacta", "Auto", "Controles", "Panel")[idx],
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = if (active && accent == NothingWhite) NothingObsidian else NothingWhite,
                                             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                                         ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }

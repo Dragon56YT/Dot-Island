@@ -18,8 +18,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+import android.os.Looper
 import com.example.data.prefs.IslandPreferences
+import org.junit.After
 import org.junit.Before
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -29,6 +32,19 @@ class ExampleRobolectricTest {
     fun resetPreferences() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         PreferencesRepository(context).update { IslandPreferences() }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @After
+    fun tearDown() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        (context as? DotIslandApplication)?.let { app ->
+            app.timerEngine.stopAndClear()
+            app.eventManager.clearDemoEvents()
+            app.eventManager.clearRecentNotifications()
+        }
+        PreferencesRepository(context).update { IslandPreferences() }
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
@@ -43,21 +59,24 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
+        try {
+            manager.triggerDemoScenario(DemoScenario.CALL)
+            assertEquals(IslandEventCategory.CALL, manager.state.value.primaryEvent?.category)
 
-        manager.triggerDemoScenario(DemoScenario.CALL)
-        assertEquals(IslandEventCategory.CALL, manager.state.value.primaryEvent?.category)
+            // Incoming notification, charging or navigation must queue behind an active/ringing call
+            manager.triggerDemoScenario(DemoScenario.NOTIFICATION)
+            assertEquals(IslandEventCategory.CALL, manager.state.value.primaryEvent?.category)
+            assertEquals(2, manager.state.value.activeEvents.size)
 
-        // Incoming notification, charging or navigation must queue behind an active/ringing call
-        manager.triggerDemoScenario(DemoScenario.NOTIFICATION)
-        assertEquals(IslandEventCategory.CALL, manager.state.value.primaryEvent?.category)
-        assertEquals(2, manager.state.value.activeEvents.size)
+            manager.triggerDemoScenario(DemoScenario.NAVIGATION)
+            assertEquals(IslandEventCategory.CALL, manager.state.value.primaryEvent?.category)
 
-        manager.triggerDemoScenario(DemoScenario.NAVIGATION)
-        assertEquals(IslandEventCategory.CALL, manager.state.value.primaryEvent?.category)
-
-        manager.clearDemoEvents()
-        assertFalse(manager.state.value.hasDemoEvents)
-        assertTrue(manager.state.value.activeEvents.isEmpty())
+            manager.clearDemoEvents()
+            assertFalse(manager.state.value.hasDemoEvents)
+            assertTrue(manager.state.value.activeEvents.isEmpty())
+        } finally {
+            manager.release()
+        }
     }
 
     @Test
@@ -65,39 +84,42 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
+        try {
+            // Music is playing, then navigation starts -> navigation surfaces
+            manager.triggerDemoScenario(DemoScenario.MUSIC)
+            assertEquals("demo_media", manager.state.value.primaryEvent?.id)
 
-        // Music is playing, then navigation starts -> navigation surfaces
-        manager.triggerDemoScenario(DemoScenario.MUSIC)
-        assertEquals("demo_media", manager.state.value.primaryEvent?.id)
+            manager.triggerDemoScenario(DemoScenario.NAVIGATION)
+            assertEquals("demo_nav", manager.state.value.primaryEvent?.id)
 
-        manager.triggerDemoScenario(DemoScenario.NAVIGATION)
-        assertEquals("demo_nav", manager.state.value.primaryEvent?.id)
+            // Notification arrives while Navigation is active -> Notification surfaces immediately
+            manager.triggerDemoScenario(DemoScenario.NOTIFICATION)
+            assertEquals("demo_notif", manager.state.value.primaryEvent?.id)
 
-        // Notification arrives while Navigation is active -> Notification surfaces immediately
-        manager.triggerDemoScenario(DemoScenario.NOTIFICATION)
-        assertEquals("demo_notif", manager.state.value.primaryEvent?.id)
+            // Background 1s progress update to Music must NOT hijack focus away from Notification
+            val currentMusic = manager.state.value.activeEvents
+                .first { it.id == "demo_media" } as com.example.domain.model.IslandEvent.MediaEvent
+            manager.upsertEvent(currentMusic.copy(positionMs = currentMusic.positionMs + 1000L), autoExpandIfAllowed = false)
+            assertEquals("demo_notif", manager.state.value.primaryEvent?.id)
 
-        // Background 1s progress update to Music must NOT hijack focus away from Notification
-        val currentMusic = manager.state.value.activeEvents
-            .first { it.id == "demo_media" } as com.example.domain.model.IslandEvent.MediaEvent
-        manager.upsertEvent(currentMusic.copy(positionMs = currentMusic.positionMs + 1000L), autoExpandIfAllowed = false)
-        assertEquals("demo_notif", manager.state.value.primaryEvent?.id)
+            // Charger plugged in surfaces over notification
+            manager.triggerDemoScenario(DemoScenario.CHARGING)
+            assertEquals("demo_battery", manager.state.value.primaryEvent?.id)
 
-        // Charger plugged in surfaces over notification
-        manager.triggerDemoScenario(DemoScenario.CHARGING)
-        assertEquals("demo_battery", manager.state.value.primaryEvent?.id)
+            // Pomodoro/Timer surfaces over Music cleanly
+            manager.triggerDemoScenario(DemoScenario.POMODORO)
+            assertEquals("demo_extra", manager.state.value.primaryEvent?.id)
 
-        // Pomodoro/Timer surfaces over Music cleanly
-        manager.triggerDemoScenario(DemoScenario.POMODORO)
-        assertEquals("demo_extra", manager.state.value.primaryEvent?.id)
+            // Dismissing temporary events returns smoothly to persistent Navigation
+            manager.removeEvent("demo_extra")
+            manager.removeEvent("demo_battery")
+            manager.removeEvent("demo_notif")
+            assertEquals("demo_nav", manager.state.value.primaryEvent?.id)
 
-        // Dismissing temporary events returns smoothly to persistent Navigation
-        manager.removeEvent("demo_extra")
-        manager.removeEvent("demo_battery")
-        manager.removeEvent("demo_notif")
-        assertEquals("demo_nav", manager.state.value.primaryEvent?.id)
-
-        manager.clearDemoEvents()
+            manager.clearDemoEvents()
+        } finally {
+            manager.release()
+        }
     }
 
     @Test
@@ -105,20 +127,23 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
+        try {
+            assertEquals(IslandStage.COMPACT, manager.state.value.stage)
 
-        assertEquals(IslandStage.COMPACT, manager.state.value.stage)
+            manager.triggerDemoScenario(DemoScenario.MUSIC)
+            assertEquals(IslandStage.AUTO_EXPANDED, manager.state.value.stage)
 
-        manager.triggerDemoScenario(DemoScenario.MUSIC)
-        assertEquals(IslandStage.AUTO_EXPANDED, manager.state.value.stage)
+            manager.onIslandTap()
+            assertEquals(IslandStage.INTERACTIVE_EXPANDED, manager.state.value.stage)
 
-        manager.onIslandTap()
-        assertEquals(IslandStage.INTERACTIVE_EXPANDED, manager.state.value.stage)
+            manager.onIslandLongPress()
+            assertEquals(IslandStage.FULL_PANEL, manager.state.value.stage)
 
-        manager.onIslandLongPress()
-        assertEquals(IslandStage.FULL_PANEL, manager.state.value.stage)
-
-        manager.collapseToCompact()
-        assertEquals(IslandStage.COMPACT, manager.state.value.stage)
+            manager.collapseToCompact()
+            assertEquals(IslandStage.COMPACT, manager.state.value.stage)
+        } finally {
+            manager.release()
+        }
     }
 
     @Test
@@ -151,12 +176,15 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
+        try {
+            manager.triggerDemoScenario(DemoScenario.MUSIC)
+            manager.seekDemoMedia(0.5f)
 
-        manager.triggerDemoScenario(DemoScenario.MUSIC)
-        manager.seekDemoMedia(0.5f)
-
-        val media = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.MediaEvent
-        assertEquals(106_000L, media.positionMs)
+            val media = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.MediaEvent
+            assertEquals(106_000L, media.positionMs)
+        } finally {
+            manager.release()
+        }
     }
 
     @Test
@@ -180,17 +208,20 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
+        try {
+            manager.triggerDemoScenario(DemoScenario.RECORDING)
+            val initial = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.RecordingEvent
+            assertFalse(initial.isPaused)
 
-        manager.triggerDemoScenario(DemoScenario.RECORDING)
-        val initial = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.RecordingEvent
-        assertFalse(initial.isPaused)
+            manager.toggleDemoRecordingPause()
+            val paused = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.RecordingEvent
+            assertTrue(paused.isPaused)
 
-        manager.toggleDemoRecordingPause()
-        val paused = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.RecordingEvent
-        assertTrue(paused.isPaused)
-
-        manager.clearDemoEvents()
-        assertTrue(manager.state.value.activeEvents.isEmpty())
+            manager.clearDemoEvents()
+            assertTrue(manager.state.value.activeEvents.isEmpty())
+        } finally {
+            manager.release()
+        }
     }
 
     @Test
@@ -198,24 +229,27 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
+        try {
+            manager.triggerDemoScenario(DemoScenario.MUSIC)
+            manager.triggerDemoScenario(DemoScenario.TIMER)
+            manager.triggerDemoScenario(DemoScenario.CALL)
 
-        manager.triggerDemoScenario(DemoScenario.MUSIC)
-        manager.triggerDemoScenario(DemoScenario.TIMER)
-        manager.triggerDemoScenario(DemoScenario.CALL)
+            assertEquals("demo_call", manager.state.value.primaryEvent?.id)
+            manager.cycleNextEvent()
+            val afterNext = manager.state.value.primaryEvent?.id
+            assertTrue(afterNext != "demo_call")
+            manager.cyclePreviousEvent()
+            assertEquals("demo_call", manager.state.value.primaryEvent?.id)
 
-        assertEquals("demo_call", manager.state.value.primaryEvent?.id)
-        manager.cycleNextEvent()
-        val afterNext = manager.state.value.primaryEvent?.id
-        assertTrue(afterNext != "demo_call")
-        manager.cyclePreviousEvent()
-        assertEquals("demo_call", manager.state.value.primaryEvent?.id)
-
-        manager.collapseToCompact()
-        assertEquals(IslandStage.COMPACT, manager.state.value.stage)
-        manager.expandOneStep()
-        assertEquals(IslandStage.INTERACTIVE_EXPANDED, manager.state.value.stage)
-        manager.expandOneStep()
-        assertEquals(IslandStage.FULL_PANEL, manager.state.value.stage)
+            manager.collapseToCompact()
+            assertEquals(IslandStage.COMPACT, manager.state.value.stage)
+            manager.expandOneStep()
+            assertEquals(IslandStage.INTERACTIVE_EXPANDED, manager.state.value.stage)
+            manager.expandOneStep()
+            assertEquals(IslandStage.FULL_PANEL, manager.state.value.stage)
+        } finally {
+            manager.release()
+        }
     }
 
     @Test
@@ -223,27 +257,30 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
+        try {
+            manager.upsertEvent(
+                com.example.domain.model.IslandEvent.NotificationEvent(
+                    id = "notif_test_1",
+                    packageName = "com.chat.noisy",
+                    appName = "Chat",
+                    sender = "Alex",
+                    message = "Hola",
+                ),
+            )
+            assertEquals(1, manager.state.value.activeEvents.size)
 
-        manager.upsertEvent(
-            com.example.domain.model.IslandEvent.NotificationEvent(
-                id = "notif_test_1",
-                packageName = "com.chat.noisy",
-                appName = "Chat",
-                sender = "Alex",
-                message = "Hola",
-            ),
-        )
-        assertEquals(1, manager.state.value.activeEvents.size)
+            manager.muteNotificationPackage("com.chat.noisy")
+            assertTrue(manager.state.value.activeEvents.isEmpty())
+            val updatedPrefs = kotlinx.coroutines.withTimeout(10_000L) {
+                prefsRepo.preferencesFlow.first { "com.chat.noisy" in it.blockedNotificationPackages }
+            }
+            assertTrue("com.chat.noisy" in updatedPrefs.blockedNotificationPackages)
 
-        manager.muteNotificationPackage("com.chat.noisy")
-        assertTrue(manager.state.value.activeEvents.isEmpty())
-        val updatedPrefs = kotlinx.coroutines.withTimeout(10_000L) {
-            prefsRepo.preferencesFlow.first { "com.chat.noisy" in it.blockedNotificationPackages }
+            manager.setScreenInteractive(false)
+            assertFalse(manager.state.value.isScreenInteractive)
+        } finally {
+            manager.release()
         }
-        assertTrue("com.chat.noisy" in updatedPrefs.blockedNotificationPackages)
-
-        manager.setScreenInteractive(false)
-        assertFalse(manager.state.value.isScreenInteractive)
     }
 
     @Test
@@ -252,23 +289,27 @@ class ExampleRobolectricTest {
         val prefsRepo = PreferencesRepository(context)
         val manager = IslandEventManager(context, prefsRepo)
         val timerEngine = com.example.core.system.InternalTimerEngine(manager)
+        try {
+            timerEngine.startCountdown(durationSeconds = 120L, label = "Focus")
+            val initialSnap = timerEngine.snapshot.value
+            assertEquals(120_000L, initialSnap.totalMs)
 
-        timerEngine.startCountdown(durationSeconds = 120L, label = "Focus")
-        val initialSnap = timerEngine.snapshot.value
-        assertEquals(120_000L, initialSnap.totalMs)
+            timerEngine.addTimeSeconds(60L)
+            val extendedSnap = timerEngine.snapshot.value
+            assertEquals(180_000L, extendedSnap.totalMs)
+            assertTrue(extendedSnap.currentMs > 120_000L)
+            timerEngine.stopAndClear()
 
-        timerEngine.addTimeSeconds(60L)
-        val extendedSnap = timerEngine.snapshot.value
-        assertEquals(180_000L, extendedSnap.totalMs)
-        assertTrue(extendedSnap.currentMs > 120_000L)
-        timerEngine.stopAndClear()
-
-        manager.triggerDemoScenario(DemoScenario.TIMER)
-        val demoBefore = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.TimerEvent
-        manager.addTimeToDemoTimer(60L)
-        val demoAfter = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.TimerEvent
-        assertEquals(demoBefore.totalMs + 60_000L, demoAfter.totalMs)
-        assertEquals(demoBefore.currentMs + 60_000L, demoAfter.currentMs)
-        manager.clearDemoEvents()
+            manager.triggerDemoScenario(DemoScenario.TIMER)
+            val demoBefore = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.TimerEvent
+            manager.addTimeToDemoTimer(60L)
+            val demoAfter = manager.state.value.primaryEvent as com.example.domain.model.IslandEvent.TimerEvent
+            assertEquals(demoBefore.totalMs + 60_000L, demoAfter.totalMs)
+            assertEquals(demoBefore.currentMs + 60_000L, demoAfter.currentMs)
+            manager.clearDemoEvents()
+        } finally {
+            timerEngine.stopAndClear()
+            manager.release()
+        }
     }
 }

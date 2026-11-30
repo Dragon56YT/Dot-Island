@@ -11,11 +11,13 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PointMode
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.domain.model.TurnDirection
 import com.example.ui.theme.NothingGrayDim
@@ -33,8 +35,9 @@ fun DotMatrixEqualizer(
     enableAnimation: Boolean = true,
     spectrumBands: List<Float> = emptyList(),
 ) {
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
     val hasRealBands = isPlaying && spectrumBands.isNotEmpty()
-    val active = isPlaying && enableAnimation && !hasRealBands
+    val active = isPlaying && enableAnimation && !reducedMotion && !hasRealBands
     val phase = if (active) {
         val transition = rememberInfiniteTransition(label = "eq")
         val animated by transition.animateFloat(
@@ -108,7 +111,8 @@ fun DotMatrixWaveform(
     modifier: Modifier = Modifier,
     enableAnimation: Boolean = true,
 ) {
-    val animate = isActive && enableAnimation
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    val animate = isActive && enableAnimation && !reducedMotion
     val phase = if (animate) {
         val transition = rememberInfiniteTransition(label = "wave")
         val animated by transition.animateFloat(
@@ -232,7 +236,9 @@ fun DotMatrixLedPulse(
     showHalo: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val pulse = if (isPulsing) {
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    val effectivePulsing = isPulsing && !reducedMotion
+    val pulse = if (effectivePulsing) {
         val transition = rememberInfiniteTransition(label = "led")
         val animated by transition.animateFloat(
             initialValue = 0.35f,
@@ -252,7 +258,7 @@ fun DotMatrixLedPulse(
         if (size.width <= 1f || size.height <= 1f) return@Canvas
         val c = Offset(size.width / 2f, size.height / 2f)
         val coreR = minOf(size.width, size.height) * 0.27f
-        if (showHalo && isPulsing) {
+        if (showHalo && effectivePulsing) {
             drawCircle(
                 color = color.copy(alpha = 0.16f * pulse),
                 radius = minOf(size.width, size.height) * (0.44f + 0.14f * pulse),
@@ -265,7 +271,7 @@ fun DotMatrixLedPulse(
             )
         }
         drawCircle(
-            color = if (isPulsing) color.copy(alpha = 0.68f + 0.32f * pulse) else color,
+            color = if (effectivePulsing) color.copy(alpha = 0.68f + 0.32f * pulse) else color,
             radius = coreR,
             center = c,
         )
@@ -396,6 +402,10 @@ fun DotMatrixTurnGlyph(
     }
 }
 
+private class DotPointBufferHolder {
+    var coords: FloatArray = FloatArray(0)
+}
+
 @Composable
 fun DotMatrixGridBackdrop(
     modifier: Modifier = Modifier,
@@ -403,28 +413,42 @@ fun DotMatrixGridBackdrop(
     spacingPx: Float = 30f,
 ) {
     val safeSpacing = spacingPx.coerceAtLeast(12f)
+    val bufferHolder = remember { DotPointBufferHolder() }
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeWidth = 2.4f
+        }
+    }
+    paint.color = dotColor.toArgb()
+
     Canvas(modifier = modifier) {
         if (size.width <= 2f || size.height <= 2f) return@Canvas
         val cols = (size.width / safeSpacing).toInt().coerceIn(1, 140)
         val rows = (size.height / safeSpacing).toInt().coerceIn(1, 220)
-        val points = ArrayList<Offset>((cols + 1) * (rows + 1))
+        val neededFloats = (cols + 1) * (rows + 1) * 2
+        if (bufferHolder.coords.size < neededFloats) {
+            bufferHolder.coords = FloatArray(neededFloats)
+        }
+        val buf = bufferHolder.coords
+        var idx = 0
         for (x in 0..cols) {
             val px = x * safeSpacing + safeSpacing * 0.5f
             if (px > size.width) break
             for (y in 0..rows) {
                 val py = y * safeSpacing + safeSpacing * 0.5f
                 if (py > size.height) break
-                points.add(Offset(px, py))
+                if (idx + 1 < buf.size) {
+                    buf[idx++] = px
+                    buf[idx++] = py
+                }
             }
         }
-        if (points.isNotEmpty()) {
-            drawPoints(
-                points = points,
-                pointMode = PointMode.Points,
-                color = dotColor,
-                strokeWidth = 2.4f,
-                cap = StrokeCap.Round,
-            )
+        if (idx >= 2) {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawPoints(buf, 0, idx, paint)
+            }
         }
     }
 }

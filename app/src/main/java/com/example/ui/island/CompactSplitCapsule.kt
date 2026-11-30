@@ -258,9 +258,10 @@ private fun SplitEventGlyph(
 ) {
     when (event) {
         is IslandEvent.MediaEvent -> {
-            if (event.albumArt != null) {
+            val art = event.albumArt?.takeIf { !it.isRecycled }
+            if (art != null) {
                 Image(
-                    bitmap = event.albumArt.asImageBitmap(),
+                    bitmap = art.asImageBitmap(),
                     contentDescription = event.title,
                     modifier = Modifier
                         .size(18.dp)
@@ -308,9 +309,10 @@ private fun SplitEventGlyph(
             )
         }
         is IslandEvent.NotificationEvent -> {
-            if (event.appIcon != null) {
+            val iconBmp = event.appIcon?.takeIf { !it.isRecycled }
+            if (iconBmp != null) {
                 Image(
-                    bitmap = event.appIcon.asImageBitmap(),
+                    bitmap = iconBmp.asImageBitmap(),
                     contentDescription = event.appName,
                     modifier = Modifier
                         .size(16.dp)
@@ -341,6 +343,14 @@ private fun SplitEventGlyph(
                 modifier = Modifier.size(14.dp),
             )
         }
+        is IslandEvent.LiveActivityEvent -> {
+            Icon(
+                imageVector = liveActivityIcon(event.kind),
+                contentDescription = event.kind.label,
+                tint = NothingEmerald,
+                modifier = Modifier.size(14.dp),
+            )
+        }
         is IslandEvent.SystemExtraEvent -> {
             Icon(
                 imageVector = splitSystemExtraIcon(event.kind),
@@ -361,6 +371,7 @@ private fun compactSplitPrimaryMetric(event: IslandEvent): String = when (event)
     is IslandEvent.BatteryEvent -> "${event.levelPercent}%"
     is IslandEvent.BluetoothEvent -> event.batteryPercent?.let { "$it%" } ?: "BT"
     is IslandEvent.NotificationEvent -> event.appName.take(5).uppercase()
+    is IslandEvent.LiveActivityEvent -> event.primaryMetric.take(6)
     is IslandEvent.SystemExtraEvent -> if (event.kind == SystemExtraKind.NETWORK_SPEED) "NET" else "SYS"
 }
 
@@ -373,6 +384,7 @@ private fun compactSplitSecondaryMetric(event: IslandEvent): String = when (even
     is IslandEvent.BatteryEvent -> "${event.levelPercent}%"
     is IslandEvent.BluetoothEvent -> event.batteryPercent?.let { "$it%" } ?: "BT"
     is IslandEvent.NotificationEvent -> event.appName.take(4).uppercase()
+    is IslandEvent.LiveActivityEvent -> event.primaryMetric.take(5)
     is IslandEvent.SystemExtraEvent -> if (event.kind == SystemExtraKind.NETWORK_SPEED) "↓" else "SYS"
 }
 

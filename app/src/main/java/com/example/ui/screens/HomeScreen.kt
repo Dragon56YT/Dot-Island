@@ -61,7 +61,6 @@ import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
@@ -120,7 +119,7 @@ fun HomeScreen(
                         )
                         Text(
                             text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO v1.0",
-                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -269,6 +268,12 @@ fun HomeScreen(
                                     color = NothingGrayLight,
                                 )
                             }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = NothingGrayLight,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
@@ -293,7 +298,7 @@ fun HomeScreen(
                             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = accent)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Mejora el tacto sobre la cámara",
+                                    text = "Mejora la respuesta táctil sobre la cámara",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = NothingWhite,
                                 )
@@ -303,6 +308,12 @@ fun HomeScreen(
                                     color = NothingGrayLight,
                                 )
                             }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = NothingGrayLight,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
@@ -342,9 +353,10 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Calibrador", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1)
-                                Text("Alinear cámara", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1)
+                                Text("Calibrador", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Alinear cámara", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -365,8 +377,8 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Rounded.AutoAwesomeMotion, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Lab & Tools", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1)
-                                Text("Demos, Timer, Rec", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1)
+                                Text("Lab & Tools", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Demos, Timer, Rec", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(18.dp))
                         }
@@ -425,7 +437,7 @@ fun HomeScreen(
                         text = "DOT ISLAND v1.0 • ALEJANDRO ARBÓS GÓMEZ",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
-                            color = NothingGray,
+                            color = NothingGrayLight,
                         ),
                     )
                 }
@@ -462,6 +474,22 @@ private fun ActiveEventRow(
                         text = event.category.shortCode,
                         style = MaterialTheme.typography.labelSmall.copy(color = accent),
                     )
+                    if (isSelected) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = accent.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = "ACTIVO",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = accent,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
                     if (event.isDemo) {
                         Text(
                             text = "DEMO",
@@ -469,15 +497,16 @@ private fun ActiveEventRow(
                         )
                     }
                 }
+                val descriptionText = describeEvent(event)
                 Text(
-                    text = describeEvent(event),
+                    text = descriptionText,
                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingWhite),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Descartar", tint = NothingGrayLight)
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Descartar ${describeEvent(event)}", tint = NothingGrayLight)
             }
         }
     }
@@ -492,6 +521,7 @@ private fun describeEvent(event: IslandEvent): String = when (event) {
     is IslandEvent.RecordingEvent -> "${event.label} (${InternalTimerEngine.formatDuration(event.elapsedMs)})"
     is IslandEvent.BluetoothEvent -> "${event.deviceName} (${if (event.isConnected) "Conectado" else "Desconectado"})"
     is IslandEvent.BatteryEvent -> "Batería ${event.levelPercent}%"
+    is IslandEvent.LiveActivityEvent -> "${event.title} (${event.primaryMetric})"
     is IslandEvent.SystemExtraEvent -> event.title
 }
 
@@ -517,7 +547,7 @@ private fun TelemetryBentoPill(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
-                    color = NothingGray,
+                    color = NothingGrayLight,
                     fontSize = 9.sp,
                 ),
                 maxLines = 1,

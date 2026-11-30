@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -68,9 +71,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -128,17 +134,31 @@ fun PermissionsScreen(
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val accent = LocalIslandAccent.current
     var restartConfirmed by remember { mutableStateOf(false) }
     var showRestrictedSteps by remember(permissions.corePermissionsReady) {
         mutableStateOf(!permissions.corePermissionsReady)
     }
-    var repoSlugDraft by remember(prefs.updateRepoSlug) { mutableStateOf(prefs.updateRepoSlug) }
-    var tokenDraft by remember(prefs.githubUpdateToken) { mutableStateOf(prefs.githubUpdateToken) }
+    var repoSlugDraft by remember { mutableStateOf(prefs.updateRepoSlug) }
+    var repoSlugFocused by remember { mutableStateOf(false) }
+    var tokenDraft by remember { mutableStateOf(prefs.githubUpdateToken) }
+    var tokenFocused by remember { mutableStateOf(false) }
     var showPrivateTokenField by remember(prefs.githubUpdateToken) {
         mutableStateOf(prefs.githubUpdateToken.isNotBlank())
     }
     var tokenVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(prefs.updateRepoSlug, repoSlugFocused) {
+        if (!repoSlugFocused && prefs.updateRepoSlug != repoSlugDraft.trim()) {
+            repoSlugDraft = prefs.updateRepoSlug
+        }
+    }
+    LaunchedEffect(prefs.githubUpdateToken, tokenFocused) {
+        if (!tokenFocused && prefs.githubUpdateToken != tokenDraft.trim()) {
+            tokenDraft = prefs.githubUpdateToken
+        }
+    }
     val installedCertShort = remember {
         GitHubUpdateChecker.getInstalledSigningCertSha256(context)?.take(12) ?: "N/D"
     }
@@ -499,7 +519,8 @@ fun PermissionsScreen(
                             border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
                         ) {
                             Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                            Text(" Exportar JSON", color = NothingWhite, maxLines = 1)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Exportar JSON", color = NothingWhite, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -510,7 +531,8 @@ fun PermissionsScreen(
                             border = BorderStroke(1.dp, NothingBorder),
                         ) {
                             Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = NothingWhite, modifier = Modifier.size(16.dp))
-                            Text(" Importar JSON", color = NothingWhite, maxLines = 1)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Importar JSON", color = NothingWhite, maxLines = 1)
                         }
                     }
 
@@ -533,10 +555,27 @@ fun PermissionsScreen(
                         value = repoSlugDraft,
                         onValueChange = {
                             repoSlugDraft = it
-                            onUpdateRepoSlug(it)
+                            if (it.isNotBlank()) {
+                                onUpdateRepoSlug(it)
+                            }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { state ->
+                                if (repoSlugFocused && !state.isFocused) {
+                                    onUpdateRepoSlug(repoSlugDraft)
+                                }
+                                repoSlugFocused = state.isFocused
+                            }
+                            .testTag("input_github_repo_slug"),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                onUpdateRepoSlug(repoSlugDraft)
+                                focusManager.clearFocus()
+                            },
+                        ),
                         label = { Text("Repositorio GitHub (usuario/repo)", style = MaterialTheme.typography.labelSmall) },
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -589,8 +628,21 @@ fun PermissionsScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .onFocusChanged { state ->
+                                        if (tokenFocused && !state.isFocused) {
+                                            onUpdateGithubToken(tokenDraft)
+                                        }
+                                        tokenFocused = state.isFocused
+                                    }
                                     .testTag("input_github_token"),
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        onUpdateGithubToken(tokenDraft)
+                                        focusManager.clearFocus()
+                                    },
+                                ),
                                 visualTransformation = if (tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
                                 label = { Text("Personal Access Token (nunca se exporta en JSON)", style = MaterialTheme.typography.labelSmall) },
                                 trailingIcon = {
@@ -619,6 +671,8 @@ fun PermissionsScreen(
 
                     Button(
                         onClick = {
+                            onUpdateRepoSlug(repoSlugDraft)
+                            onUpdateGithubToken(tokenDraft)
                             onResetOtaState()
                             onCheckForUpdate()
                         },
@@ -638,7 +692,8 @@ fun PermissionsScreen(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
                             )
-                            Text(" Buscando en GitHub...")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Buscando en GitHub...")
                         } else {
                             Text("Buscar actualización ahora")
                         }
@@ -739,7 +794,8 @@ fun PermissionsScreen(
                                                 colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                             ) {
                                                 Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Text(" Instalar APK ahora (v${dl.versionName})")
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Instalar APK ahora (v${dl.versionName})")
                                             }
                                         }
 
@@ -790,7 +846,8 @@ fun PermissionsScreen(
                                                 colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                             ) {
                                                 Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Text(" Reintentar descarga e instalación")
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Reintentar descarga e instalación")
                                             }
                                         }
 
@@ -802,7 +859,8 @@ fun PermissionsScreen(
                                                 colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                             ) {
                                                 Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Text(" Descargar e instalar ahora (v${updateCheckResult.latestVersion})")
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Descargar e instalar ahora (v${updateCheckResult.latestVersion})")
                                             }
                                         }
                                     }
@@ -947,12 +1005,13 @@ private fun CreditRow(label: String, value: String) {
     ) {
         Text(
             text = label,
+            modifier = Modifier.weight(0.42f),
             style = MaterialTheme.typography.bodySmall,
             color = NothingGrayLight,
         )
         Text(
             text = value,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(0.58f),
             textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = JetBrainsMonoFontFamily,

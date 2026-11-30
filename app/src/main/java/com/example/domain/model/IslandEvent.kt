@@ -12,6 +12,7 @@ enum class IslandEventCategory(
     CALL("Llamadas", "CALL"),
     NAVIGATION("Navegación GPS", "NAV"),
     MEDIA("Música y Multimedia", "MEDIA"),
+    LIVE_ACTIVITY("Actividades en vivo", "LIVE"),
     NOTIFICATION("Notificaciones", "NOTIF"),
     TIMER("Temporizadores", "TIMER"),
     RECORDING("Grabación de Audio", "REC"),
@@ -24,6 +25,7 @@ enum class IslandEventCategory(
             CALL,
             NAVIGATION,
             MEDIA,
+            LIVE_ACTIVITY,
             NOTIFICATION,
             TIMER,
             RECORDING,
@@ -92,6 +94,21 @@ data class NetworkSpeedSnapshot(
     val txBytesPerSec: Long = 0L,
     val isConnected: Boolean = false,
     val networkTypeLabel: String = "Sin red",
+)
+
+enum class LiveActivityKind(val label: String) {
+    SPORTS("Deportes"),
+    DELIVERY("Paquete"),
+    FLIGHT("Vuelo"),
+}
+
+data class ClipVaultItem(
+    val id: String,
+    val text: String,
+    val sourceLabel: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val isOtp: Boolean = false,
+    val isQuickNote: Boolean = false,
 )
 
 data class NotificationActionItem(
@@ -187,6 +204,9 @@ sealed interface IslandEvent {
         val groupedMessages: List<String> = emptyList(),
         val sbnKey: String? = null,
         val isLocallySuppressed: Boolean = false,
+        val isEssential: Boolean = false,
+        val isBurstSuppressed: Boolean = false,
+        val burstCount: Int = 0,
         override val contentIntent: PendingIntent? = null,
         override val timestampMs: Long = System.currentTimeMillis(),
         override val isPersistent: Boolean = false,
@@ -251,12 +271,37 @@ sealed interface IslandEvent {
         val isFastCharging: Boolean,
         val isFull: Boolean,
         val temperatureC: Float? = null,
+        val reachedTargetPercent: Int? = null,
         override val contentIntent: PendingIntent? = null,
         override val timestampMs: Long = System.currentTimeMillis(),
         override val isPersistent: Boolean = false,
         override val isDemo: Boolean = false,
     ) : IslandEvent {
         override val category: IslandEventCategory = IslandEventCategory.BATTERY
+    }
+
+    data class LiveActivityEvent(
+        override val id: String,
+        val kind: LiveActivityKind,
+        val title: String,
+        val subtitle: String,
+        val primaryMetric: String,
+        val secondaryTag: String = "",
+        val teamAName: String = "",
+        val teamAScore: String = "",
+        val teamBName: String = "",
+        val teamBScore: String = "",
+        val progress: Float? = null,
+        val statusBadge: String = "EN VIVO",
+        val appName: String = "",
+        val packageName: String = "",
+        val sbnKey: String? = null,
+        override val contentIntent: PendingIntent? = null,
+        override val timestampMs: Long = System.currentTimeMillis(),
+        override val isPersistent: Boolean = true,
+        override val isDemo: Boolean = false,
+    ) : IslandEvent {
+        override val category: IslandEventCategory = IslandEventCategory.LIVE_ACTIVITY
     }
 
     data class SystemExtraEvent(
@@ -280,9 +325,13 @@ data class IslandState(
     val selectedEventId: String? = null,
     val userPinnedEventId: String? = null,
     val recentNotifications: List<IslandEvent.NotificationEvent> = emptyList(),
+    val clipVault: List<ClipVaultItem> = emptyList(),
     val batteryLevel: Int = 100,
     val isCharging: Boolean = false,
     val isTorchOn: Boolean = false,
+    val torchStrengthLevel: Int = 1,
+    val torchMaxStrengthLevel: Int = 1,
+    val isTorchSosActive: Boolean = false,
     val isScreenInteractive: Boolean = true,
     val isDeviceLocked: Boolean = false,
     val networkSpeed: NetworkSpeedSnapshot = NetworkSpeedSnapshot(),
@@ -307,4 +356,7 @@ data class IslandState(
 
     val hasDemoEvents: Boolean
         get() = activeEvents.any { it.isDemo }
+
+    val hasEssentialNotification: Boolean
+        get() = activeEvents.any { it is IslandEvent.NotificationEvent && it.isEssential }
 }

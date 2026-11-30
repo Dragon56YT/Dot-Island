@@ -201,36 +201,40 @@ class V02FeaturesAndPolishTest {
         runBlocking {
             val repo = PreferencesRepository(app)
             val manager = IslandEventManager(app, repo)
-            repo.update {
-                it.copy(
-                    islandEnabled = true,
-                    queueBehaviorMode = QueueBehaviorMode.PIN_PERSISTENT,
+            try {
+                repo.update {
+                    it.copy(
+                        islandEnabled = true,
+                        queueBehaviorMode = QueueBehaviorMode.PIN_PERSISTENT,
+                    )
+                }
+                withTimeout(10_000L) {
+                    manager.preferences.first { it.queueBehaviorMode == QueueBehaviorMode.PIN_PERSISTENT }
+                }
+
+                manager.triggerDemoScenario(DemoScenario.MUSIC)
+                assertEquals("demo_media", manager.state.value.primaryEvent?.id)
+
+                // Standard incoming notification queues behind pinned music in PIN_PERSISTENT mode
+                manager.upsertEvent(
+                    IslandEvent.NotificationEvent(
+                        id = "notif_pinned_music_test",
+                        packageName = "com.whatsapp",
+                        appName = "WhatsApp",
+                        sender = "Marta",
+                        message = "Luego hablamos",
+                    ),
                 )
+                assertEquals("demo_media", manager.state.value.primaryEvent?.id)
+
+                // Incoming call always overrides everything
+                manager.triggerDemoScenario(DemoScenario.CALL)
+                assertEquals("demo_call", manager.state.value.primaryEvent?.id)
+                manager.clearDemoEvents()
+                manager.removeEventsByPrefix("notif_")
+            } finally {
+                manager.release()
             }
-            withTimeout(10_000L) {
-                manager.preferences.first { it.queueBehaviorMode == QueueBehaviorMode.PIN_PERSISTENT }
-            }
-
-            manager.triggerDemoScenario(DemoScenario.MUSIC)
-            assertEquals("demo_media", manager.state.value.primaryEvent?.id)
-
-            // Standard incoming notification queues behind pinned music in PIN_PERSISTENT mode
-            manager.upsertEvent(
-                IslandEvent.NotificationEvent(
-                    id = "notif_pinned_music_test",
-                    packageName = "com.whatsapp",
-                    appName = "WhatsApp",
-                    sender = "Marta",
-                    message = "Luego hablamos",
-                ),
-            )
-            assertEquals("demo_media", manager.state.value.primaryEvent?.id)
-
-            // Incoming call always overrides everything
-            manager.triggerDemoScenario(DemoScenario.CALL)
-            assertEquals("demo_call", manager.state.value.primaryEvent?.id)
-            manager.clearDemoEvents()
-            manager.removeEventsByPrefix("notif_")
         }
     }
 

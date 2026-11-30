@@ -373,6 +373,14 @@ data class IslandPreferences(
     val edgeSwipeControl: EdgeSwipeControlMode = EdgeSwipeControlMode.VOL_LEFT_BRIGHT_RIGHT,
     val standbyShortcuts: List<String> = StandbyShortcutCatalog.DEFAULT_SHORTCUTS,
     val enableGlyphSync: Boolean = false,
+    val enableGlyphProgressBar: Boolean = true,
+    val essentialPackages: Set<String> = emptySet(),
+    val essentialSenders: List<String> = emptyList(),
+    val enableOptimalChargeAlarm: Boolean = true,
+    val optimalChargeTargetPercent: Int = 80,
+    val enableClipVault: Boolean = true,
+    val enableBurstAntiSpam: Boolean = true,
+    val enableLiveActivities: Boolean = true,
     val enableNetworkSpeedMonitor: Boolean = true,
     val updateRepoSlug: String = "AlejandroArbos/DotIsland",
     val autoCheckUpdates: Boolean = true,
@@ -388,6 +396,20 @@ data class IslandPreferences(
         appNotificationRules[packageName]?.let { return it }
         if (packageName in blockedNotificationPackages) return AppNotificationRule.BLOCKED
         return AppNotificationRule.FOLLOW_GLOBAL
+    }
+
+    fun isEssentialNotification(
+        packageName: String,
+        sender: String,
+        extraText: String = "",
+    ): Boolean {
+        if (packageName.isNotBlank() && packageName in essentialPackages) return true
+        if (essentialSenders.isEmpty()) return false
+        val haystacks = listOf(sender, extraText).filter { it.isNotBlank() }
+        return essentialSenders.any { needle ->
+            val clean = needle.trim()
+            clean.isNotBlank() && haystacks.any { it.contains(clean, ignoreCase = true) }
+        }
     }
 
     fun effectiveLandscapeBehavior(): LandscapeBehavior = when {

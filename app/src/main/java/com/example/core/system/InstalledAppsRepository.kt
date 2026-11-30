@@ -10,6 +10,8 @@ import android.graphics.drawable.Drawable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+import android.os.Build
+
 data class InstalledAppInfo(
     val packageName: String,
     val appName: String,
@@ -44,10 +46,21 @@ class InstalledAppsRepository(private val context: Context) {
 
     companion object {
         fun drawableToBitmap(drawable: Drawable, sizePx: Int = 72): Bitmap {
-            if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                return Bitmap.createScaledBitmap(drawable.bitmap, sizePx, sizePx, true)
+            val safeSize = sizePx.coerceAtLeast(1)
+            if (drawable is BitmapDrawable) {
+                val bmp = drawable.bitmap
+                if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                    val soft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bmp.config == Bitmap.Config.HARDWARE) {
+                        runCatching { bmp.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                    } else {
+                        bmp
+                    }
+                    if (soft != null && !soft.isRecycled) {
+                        return Bitmap.createScaledBitmap(soft, safeSize, safeSize, true)
+                    }
+                }
             }
-            val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, canvas.width, canvas.height)
             drawable.draw(canvas)

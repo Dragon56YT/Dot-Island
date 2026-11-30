@@ -41,6 +41,8 @@ class DotNotificationListenerService : NotificationListenerService() {
     private val suppressedKeys = ConcurrentHashMap<String, Long>()
     private val snoozedKeysUntilElapsed = ConcurrentHashMap<String, Long>()
     private val recentFingerprints = ConcurrentHashMap<String, PostedFingerprint>()
+    private val liveActivityIdsByKey = ConcurrentHashMap<String, String>()
+    private val burstHistoryByKey = ConcurrentHashMap<String, MutableList<Long>>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -65,6 +67,8 @@ class DotNotificationListenerService : NotificationListenerService() {
         suppressedKeys.clear()
         snoozedKeysUntilElapsed.clear()
         recentFingerprints.clear()
+        liveActivityIdsByKey.clear()
+        burstHistoryByKey.clear()
         super.onDestroy()
     }
 
@@ -83,7 +87,7 @@ class DotNotificationListenerService : NotificationListenerService() {
             clearAllEventsForKey(sbn.key)
             return
         }
-        val isOurSuppression = reason == REASON_LISTENER_CANCEL ||
+        val isOurSuppression = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && reason == REASON_LISTENER_CANCEL) ||
             (suppressedAt != null && now - suppressedAt < SUPPRESSION_GRACE_MS)
         if (isOurSuppression) {
             // Keep the intercepted notification inside Dot Island & history
@@ -113,6 +117,11 @@ class DotNotificationListenerService : NotificationListenerService() {
             if (prefix != exceptPrefix) {
                 eventManager.removeEvent("$prefix$key")
             }
+        }
+        val mappedLiveId = liveActivityIdsByKey[key]
+        if (mappedLiveId != null && exceptPrefix != "live_") {
+            liveActivityIdsByKey.remove(key)
+            eventManager.removeEvent(mappedLiveId)
         }
     }
 
@@ -332,15 +341,47 @@ class DotNotificationListenerService : NotificationListenerService() {
 
         val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val curProgress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
-        if (maxProgress > 0 && curProgress in 0..maxProgress) {
+        val progressFraction = if (maxProgress > 0 && curProgress in 0..maxProgress) {
+            curProgress.toFloat() / maxProgress.toFloat()
+        } else {
+            null
+        }
+        val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+
+        // 4.5 Live Activities (Sports scores, Deliveries, Flights)
+        if (prefs.enableLiveActivities) {
+            val subTextForLive = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+            val liveEvent = LiveActivityParser.parse(
+                packageName = pkg,
+                appName = appName,
+                title = title,
+                body = text,
+                subText = subTextForLive,
+                progressFraction = progressFraction,
+                isOngoing = isOngoing,
+                contentIntent = notification.contentIntent,
+                sbnKey = sbn.key,
+            )
+            if (liveEvent != null) {
+                liveActivityIdsByKey[sbn.key] = liveEvent.id
+                clearAllEventsForKey(sbn.key, exceptPrefix = "live_")
+                eventManager.upsertEvent(
+                    liveEvent,
+                    autoExpandIfAllowed = autoExpand,
+                )
+                return
+            }
+        }
+
+        if (progressFraction != null) {
             clearAllEventsForKey(sbn.key, exceptPrefix = "sys_")
             eventManager.upsertEvent(
                 IslandEvent.SystemExtraEvent(
                     id = "sys_${sbn.key}",
                     kind = SystemExtraKind.DOWNLOAD,
                     title = title.ifBlank { appName },
-                    subtitle = text.ifBlank { "${(curProgress * 100 / maxProgress)}%" },
-                    progress = curProgress.toFloat() / maxProgress.toFloat(),
+                    subtitle = text.ifBlank { "${(progressFraction * 100f).toInt()}%" },
+                    progress = progressFraction,
                     contentIntent = notification.contentIntent,
                     isPersistent = curProgress < maxProgress,
                 ),
@@ -446,10 +487,30 @@ class DotNotificationListenerService : NotificationListenerService() {
         }
 
         val otpCode = if (prefs.enableOtpDetector && !prefs.privacyMaskNotifications) {
-            OtpCodeExtractor.extractOtpCode(senderDisplay, bodyDisplay)
+            OtpCodeExtractor.extractOtpCode(senderDisplay, bodyDisplay)?.also { code ->
+                if (prefs.enableClipVault) {
+                    eventManager.recordClipVaultItem(
+                        text = code,
+                        sourceLabel = "OTP • $appName",
+                        isOtp = true,
+                        isQuickNote = false,
+                    )
+                }
+            }
         } else {
             null
         }
+
+        val isEssentialVip = prefs.isEssentialNotification(pkg, senderDisplay, bodyDisplay)
+
+        // Smart Burst Anti-Spam (30s rolling window)
+        val burstKey = "$pkg|${senderDisplay.lowercase()}"
+        val burstCount = if (prefs.enableBurstAntiSpam && !isIdenticalRapidRepeat) {
+            evaluateBurstWindow(burstHistoryByKey, burstKey, nowMs)
+        } else {
+            0
+        }
+        val isBurstSuppressed = prefs.enableBurstAntiSpam && !isEssentialVip && burstCount >= BURST_THRESHOLD
 
         // Smart Notification Grouping [I2]: coalesce rapid messages from the same pkg + sender
         var groupedCount = 1
@@ -484,7 +545,7 @@ class DotNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        val shouldSuppressSystemHeadsUp = computeShouldSuppressSystem(
+        val shouldSuppressSystemHeadsUp = isBurstSuppressed || computeShouldSuppressSystem(
             autoExpand = autoExpand,
             sbn = sbn,
             notification = notification,
@@ -512,14 +573,18 @@ class DotNotificationListenerService : NotificationListenerService() {
                 actions = quickActions,
                 replyAction = replyAction,
                 detectedOtpCode = otpCode,
-                groupedCount = groupedCount,
+                groupedCount = maxOf(groupedCount, burstCount),
                 groupedMessages = groupedMessages,
                 sbnKey = sbn.key,
                 isLocallySuppressed = shouldSuppressSystemHeadsUp,
+                isEssential = isEssentialVip,
+                isBurstSuppressed = isBurstSuppressed,
+                burstCount = if (isBurstSuppressed) burstCount else 0,
                 contentIntent = notification.contentIntent,
-                isPersistent = false,
+                isPersistent = isEssentialVip,
             ),
-            autoExpandIfAllowed = autoExpand && !isIdenticalRapidRepeat,
+            autoExpandIfAllowed = autoExpand && !isIdenticalRapidRepeat && !isBurstSuppressed,
+            suppressAlertPulse = isBurstSuppressed,
         )
 
         if (shouldSuppressSystemHeadsUp) {
@@ -722,9 +787,31 @@ class DotNotificationListenerService : NotificationListenerService() {
             }.getOrDefault(false)
         }
 
+        fun evaluateBurstWindow(
+            historyMap: MutableMap<String, MutableList<Long>>,
+            key: String,
+            nowMs: Long,
+            windowMs: Long = BURST_WINDOW_MS,
+        ): Int {
+            val timestamps = historyMap.getOrPut(key) { mutableListOf() }
+            synchronized(timestamps) {
+                timestamps.removeAll { ts -> nowMs - ts > windowMs }
+                timestamps.add(nowMs)
+                if (historyMap.size > 48) {
+                    val staleKeys = historyMap.entries
+                        .filter { it.key != key && (it.value.lastOrNull()?.let { last -> nowMs - last > windowMs } ?: true) }
+                        .map { it.key }
+                    staleKeys.forEach { historyMap.remove(it) }
+                }
+                return timestamps.size
+            }
+        }
+
         private const val SUPPRESSION_GRACE_MS = 10_000L
         private const val DUPLICATE_WINDOW_MS = 1_800L
-        private val CATEGORY_PREFIXES = listOf("notif_", "call_", "nav_", "ext_timer_", "sys_")
+        const val BURST_WINDOW_MS = 30_000L
+        const val BURST_THRESHOLD = 4
+        private val CATEGORY_PREFIXES = listOf("notif_", "call_", "nav_", "ext_timer_", "sys_", "live_")
         private val SILENT_NOISE_CATEGORIES = setOf(
             Notification.CATEGORY_SERVICE,
             Notification.CATEGORY_RECOMMENDATION,

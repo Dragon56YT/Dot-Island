@@ -3,11 +3,13 @@ package com.example.core.system
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -166,16 +168,21 @@ class MediaSessionMonitor(
         val rawArt = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        val artKey = if (rawArt != null) "${controller.packageName}|$title|$artist|$album|${rawArt.width}x${rawArt.height}|${rawArt.generationId}" else null
+        val validRawArt = rawArt?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val artKey = if (validRawArt != null) {
+            "${controller.packageName}|$title|$artist|$album|${validRawArt.width}x${validRawArt.height}|${validRawArt.generationId}"
+        } else {
+            null
+        }
         val scaledArt = when {
-            rawArt == null || rawArt.isRecycled -> {
+            validRawArt == null -> {
                 cachedArtKey = null
                 cachedScaledArt = null
                 cachedArtAccentArgb = null
                 null
             }
             artKey == cachedArtKey && cachedScaledArt?.isRecycled == false -> cachedScaledArt
-            else -> scaleArt(rawArt).also {
+            else -> scaleArt(validRawArt)?.also {
                 cachedArtKey = artKey
                 cachedScaledArt = it
                 cachedArtAccentArgb = extractDominantAccentArgb(it)
@@ -260,44 +267,60 @@ class MediaSessionMonitor(
         return if (durationMs > 0L) estimated.coerceIn(0L, durationMs) else estimated
     }
 
-    private fun scaleArt(src: Bitmap): Bitmap {
+    internal fun scaleArt(src: Bitmap): Bitmap? {
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) return null
         val target = 128
-        return if (src.width <= target && src.height <= target) src
-        else Bitmap.createScaledBitmap(src, target, target, true)
+        val soft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+            runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: return null
+        } else {
+            src
+        }
+        return runCatching {
+            if (soft.width <= target && soft.height <= target) {
+                val out = Bitmap.createBitmap(soft.width, soft.height, Bitmap.Config.ARGB_8888)
+                Canvas(out).drawBitmap(soft, 0f, 0f, null)
+                out
+            } else {
+                Bitmap.createScaledBitmap(soft, target, target, true)
+            }
+        }.getOrNull()
     }
 
-    private fun extractDominantAccentArgb(bitmap: Bitmap): Int? {
+    internal fun extractDominantAccentArgb(bitmap: Bitmap): Int? {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
-        val stepX = (bitmap.width / 8).coerceAtLeast(1)
-        val stepY = (bitmap.height / 8).coerceAtLeast(1)
-        var bestScore = -1f
-        var bestHsv: FloatArray? = null
-        val hsv = FloatArray(3)
-        var x = 0
-        while (x < bitmap.width) {
-            var y = 0
-            while (y < bitmap.height) {
-                val px = bitmap.getPixel(x, y)
-                if (AndroidColor.alpha(px) >= 160) {
-                    AndroidColor.colorToHSV(px, hsv)
-                    val sat = hsv[1]
-                    val valLuma = hsv[2]
-                    if (valLuma > 0.2f && sat > 0.18f) {
-                        val score = sat * 1.4f + valLuma * 0.6f
-                        if (score > bestScore) {
-                            bestScore = score
-                            bestHsv = hsv.clone()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) return null
+        return runCatching {
+            val stepX = (bitmap.width / 8).coerceAtLeast(1)
+            val stepY = (bitmap.height / 8).coerceAtLeast(1)
+            var bestScore = -1f
+            var bestHsv: FloatArray? = null
+            val hsv = FloatArray(3)
+            var x = 0
+            while (x < bitmap.width) {
+                var y = 0
+                while (y < bitmap.height) {
+                    val px = bitmap.getPixel(x, y)
+                    if (AndroidColor.alpha(px) >= 160) {
+                        AndroidColor.colorToHSV(px, hsv)
+                        val sat = hsv[1]
+                        val valLuma = hsv[2]
+                        if (valLuma > 0.2f && sat > 0.18f) {
+                            val score = sat * 1.4f + valLuma * 0.6f
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestHsv = hsv.clone()
+                            }
                         }
                     }
+                    y += stepY
                 }
-                y += stepY
+                x += stepX
             }
-            x += stepX
-        }
-        val chosen = bestHsv ?: return null
-        chosen[1] = chosen[1].coerceIn(0.45f, 0.92f)
-        chosen[2] = chosen[2].coerceIn(0.62f, 0.96f)
-        return AndroidColor.HSVToColor(255, chosen)
+            val chosen = bestHsv ?: return@runCatching null
+            chosen[1] = chosen[1].coerceIn(0.45f, 0.92f)
+            chosen[2] = chosen[2].coerceIn(0.62f, 0.96f)
+            AndroidColor.HSVToColor(255, chosen)
+        }.getOrNull()
     }
 
     fun togglePlayPause() {

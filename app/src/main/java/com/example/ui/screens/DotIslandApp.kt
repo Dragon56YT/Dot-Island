@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -72,6 +76,7 @@ import com.example.core.system.GitHubUpdateChecker
 import com.example.core.system.OtaDownloadState
 import com.example.core.system.UpdateCheckResult
 import com.example.data.prefs.AppNotificationRule
+import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixGridBackdrop
 import com.example.ui.theme.DotIslandTheme
 import com.example.ui.theme.DotoFontFamily
@@ -126,6 +131,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
     val overlayHostStatus by viewModel.overlayHostStatus.collectAsStateWithLifecycle()
     val overlayHostError by viewModel.overlayHostError.collectAsStateWithLifecycle()
     val timerSnapshot by viewModel.timerSnapshot.collectAsStateWithLifecycle()
+    val timerSnapshots by viewModel.timerSnapshots.collectAsStateWithLifecycle()
     val recorderSnapshot by viewModel.recorderSnapshot.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val appsLoading by viewModel.appsLoading.collectAsStateWithLifecycle()
@@ -176,6 +182,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
             }
         }
 
+        val reducedMotion = DotIslandMotion.rememberReducedMotion()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -197,8 +205,13 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                 NavHost(
                     navController = navController,
                     startDestination = NavRoutes.HOME,
-                    enterTransition = { fadeIn(tween(210)) + scaleIn(initialScale = 0.98f, animationSpec = tween(210)) },
-                    exitTransition = { fadeOut(tween(150)) },
+                    enterTransition = {
+                        if (reducedMotion) EnterTransition.None
+                        else fadeIn(tween(210)) + scaleIn(initialScale = 0.98f, animationSpec = tween(210))
+                    },
+                    exitTransition = {
+                        if (reducedMotion) ExitTransition.None else fadeOut(tween(150))
+                    },
                 ) {
                     composable(NavRoutes.HOME) {
                         HomeScreen(
@@ -305,6 +318,14 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onEnableGlyphSyncChange = viewModel::setEnableGlyphSync,
                             onTestGlyphPulse = viewModel::testGlyphSyncPulse,
                             onEnableNetworkSpeedMonitorChange = viewModel::setEnableNetworkSpeedMonitor,
+                            onEnableGlyphProgressBarChange = viewModel::setEnableGlyphProgressBar,
+                            onAddEssentialSender = viewModel::addEssentialSender,
+                            onRemoveEssentialSender = viewModel::removeEssentialSender,
+                            onEnableOptimalChargeAlarmChange = viewModel::setEnableOptimalChargeAlarm,
+                            onOptimalChargeTargetPercentChange = viewModel::setOptimalChargeTargetPercent,
+                            onEnableClipVaultChange = viewModel::setEnableClipVault,
+                            onEnableBurstAntiSpamChange = viewModel::setEnableBurstAntiSpam,
+                            onEnableLiveActivitiesChange = viewModel::setEnableLiveActivities,
                             onMovePriorityUp = viewModel::movePriorityUp,
                             onMovePriorityDown = viewModel::movePriorityDown,
                             onOpenAppsFilter = {
@@ -321,6 +342,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             isLoading = appsLoading,
                             prefs = prefs,
                             onSetAppRule = viewModel::setAppNotificationRule,
+                            onToggleEssentialPackage = viewModel::toggleEssentialPackage,
                             onAddKeywordFilter = viewModel::addNotificationKeywordFilter,
                             onRemoveKeywordFilter = viewModel::removeNotificationKeywordFilter,
                             onClearCustomRules = viewModel::clearBlockedApps,
@@ -335,6 +357,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             islandState = islandState,
                             permissions = permissions,
                             timerSnapshot = timerSnapshot,
+                            timerSnapshots = timerSnapshots,
                             recorderSnapshot = recorderSnapshot,
                             onStartTimer = viewModel::startCountdown,
                             onStartStopwatch = viewModel::startStopwatch,
@@ -343,6 +366,13 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onToggleTimerPause = viewModel::toggleTimerPause,
                             onAddTimerMinute = viewModel::addTimerMinute,
                             onStopTimer = viewModel::stopTimer,
+                            onToggleFlashlight = viewModel::toggleFlashlight,
+                            onSetTorchStrengthLevel = viewModel::setTorchStrengthLevel,
+                            onToggleTorchSos = viewModel::toggleTorchSos,
+                            onAddQuickClipNote = viewModel::addQuickClipNote,
+                            onCopyClipItem = viewModel::copyClipItem,
+                            onDeleteClipItem = viewModel::deleteClipItem,
+                            onClearClipVault = viewModel::clearClipVault,
                             onStartRecording = viewModel::startRecording,
                             onToggleRecordingPause = viewModel::toggleRecordingPause,
                             onStopRecording = viewModel::stopRecording,
@@ -600,7 +630,8 @@ internal fun OtaUpdatePromptDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                     ) {
                         Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Instalar ahora")
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Instalar ahora")
                     }
                 }
             }
@@ -681,11 +712,12 @@ private fun NothingBottomNavigationBar(
                         Text(
                             text = stringResource(tab.labelRes),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 color = if (selected) NothingWhite else NothingGrayLight,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             ),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Box(
                             modifier = Modifier

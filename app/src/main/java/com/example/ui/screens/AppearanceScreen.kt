@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -154,7 +157,7 @@ fun AppearanceScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = if (previewExpanded) "Ocultar" else "Preview",
+                                text = if (previewExpanded) "Ocultar" else "Mostrar",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NothingWhite,
                             )
@@ -388,7 +391,7 @@ fun AppearanceScreen(
                     )
                     NothingSwitchRow(
                         title = "Puente líquido orgánico (Metaball)",
-                        subtitle = "Une ambos nodos en Split Pill con una estela fluida alrededor de la cámara",
+                        subtitle = "Actívalo junto a Split Pill para unir ambos nodos con una estela fluida alrededor de la cámara",
                         checked = prefs.enableLiquidMetaball,
                         onCheckedChange = onEnableLiquidMetaballChange,
                         testTag = "switch_liquid_metaball",
@@ -428,6 +431,8 @@ fun AppearanceScreen(
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(1.dp, NothingBorder),
                 ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("Restablecer valores de Nothing Phone (3a)", color = NothingWhite)
                 }
             }

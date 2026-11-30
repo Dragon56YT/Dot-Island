@@ -69,13 +69,15 @@ object GitHubUpdateChecker {
     private const val MAX_REDIRECTS = 5
     private const val BUFFER_BYTES = 16 * 1024
 
+    private val REPO_SLUG_REGEX = Regex("""^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$""")
+
     suspend fun checkLatestRelease(
         repoSlug: String,
         currentVersionName: String,
         githubToken: String = "",
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         val cleanSlug = repoSlug.trim().trim('/')
-        if (!cleanSlug.contains('/')) {
+        if (!REPO_SLUG_REGEX.matches(cleanSlug) || cleanSlug.contains("..")) {
             return@withContext UpdateCheckResult.Error("Repositorio inválido (usa usuario/repo)")
         }
 
@@ -183,7 +185,8 @@ object GitHubUpdateChecker {
                         val buffer = ByteArray(BUFFER_BYTES)
                         while (true) {
                             val read = input.read(buffer)
-                            if (read <= 0) break
+                            if (read < 0) break
+                            if (read == 0) continue
                             output.write(buffer, 0, read)
                             bytesRead += read
                             val pct = if (total > 0L) {
@@ -324,7 +327,8 @@ object GitHubUpdateChecker {
         return runCatching {
             val pm = context.packageManager
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
             } else {
                 @Suppress("DEPRECATION")
                 PackageManager.GET_SIGNATURES
@@ -343,7 +347,8 @@ object GitHubUpdateChecker {
         return runCatching {
             val pm = context.packageManager
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
             } else {
                 @Suppress("DEPRECATION")
                 PackageManager.GET_SIGNATURES
@@ -361,6 +366,7 @@ object GitHubUpdateChecker {
         val sig: Signature? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull()
                 ?: pkgInfo.signingInfo?.signingCertificateHistory?.firstOrNull()
+                ?: @Suppress("DEPRECATION") pkgInfo.signatures?.firstOrNull()
         } else {
             @Suppress("DEPRECATION")
             pkgInfo.signatures?.firstOrNull()
@@ -398,13 +404,21 @@ object GitHubUpdateChecker {
 
     fun openReleaseInBrowser(context: Context, url: String): Boolean {
         if (url.isBlank()) return false
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") return false
+        val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
+    }
+
+    internal fun shouldAttachGithubAuthHeader(host: String?): Boolean {
+        val normalized = host?.trim()?.lowercase() ?: return false
+        return normalized == "github.com" || normalized.endsWith(".github.com")
     }
 
     private fun openUrlWithRedirects(
@@ -423,15 +437,15 @@ object GitHubUpdateChecker {
                 readTimeout = 30_000
                 setRequestProperty("Accept", acceptHeader)
                 setRequestProperty("User-Agent", "DotIsland-Android/${BuildConfig.VERSION_NAME}")
-                if (githubToken.isNotBlank() && url.host.endsWith("github.com", ignoreCase = true)) {
+                if (githubToken.isNotBlank() && shouldAttachGithubAuthHeader(url.host)) {
                     setRequestProperty("Authorization", "Bearer $githubToken")
                 }
             }
             val code = conn.responseCode
             if (code in listOf(301, 302, 303, 307, 308) && redirects < MAX_REDIRECTS) {
                 val location = conn.getHeaderField("Location")
-                conn.disconnect()
                 if (location.isNullOrBlank()) return conn
+                conn.disconnect()
                 currentUrl = URL(url, location).toString()
                 redirects++
             } else {
@@ -505,10 +519,13 @@ object GitHubUpdateChecker {
     }
 
     internal fun compareVersions(remote: String, local: String): Int {
-        val rParts = remote.removePrefix("v").removePrefix("V")
-            .split('.').mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
-        val lParts = local.removePrefix("v").removePrefix("V")
-            .split('.').mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
+        val rClean = remote.trim().removePrefix("v").removePrefix("V")
+        val lClean = local.trim().removePrefix("v").removePrefix("V")
+        val rCore = rClean.substringBefore('-').substringBefore('+')
+        val lCore = lClean.substringBefore('-').substringBefore('+')
+        val leadingDigits = Regex("""^(\d+)""")
+        val rParts = rCore.split('.').mapNotNull { leadingDigits.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val lParts = lCore.split('.').mapNotNull { leadingDigits.find(it)?.groupValues?.get(1)?.toIntOrNull() }
         if (rParts.isEmpty() || lParts.isEmpty()) return 0
         val maxLen = maxOf(rParts.size, lParts.size)
         for (i in 0 until maxLen) {
@@ -516,6 +533,12 @@ object GitHubUpdateChecker {
             val l = lParts.getOrElse(i) { 0 }
             if (r != l) return r.compareTo(l)
         }
-        return 0
+        val rPre = rClean.substringAfter('-', "")
+        val lPre = lClean.substringAfter('-', "")
+        return when {
+            rPre.isEmpty() && lPre.isNotEmpty() -> 1
+            rPre.isNotEmpty() && lPre.isEmpty() -> -1
+            else -> rPre.compareTo(lPre, ignoreCase = true)
+        }
     }
 }

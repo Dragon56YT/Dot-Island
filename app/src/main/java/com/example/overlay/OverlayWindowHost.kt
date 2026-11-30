@@ -556,7 +556,7 @@ class OverlayWindowHost(
         val nextSignature = AppliedWindowSignature(
             visibility = view.visibility,
             flags = params.flags,
-            blurBehindRadius = params.blurBehindRadius,
+            blurBehindRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.blurBehindRadius else 0,
             gravity = params.gravity,
             x = params.x,
             y = destY,

@@ -9,6 +9,8 @@ import android.os.VibratorManager
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.lang.reflect.Proxy
 
 /**
@@ -47,6 +49,9 @@ class GlyphSyncController(private val context: Context) {
 
     @Volatile
     private var sessionOpened: Boolean = false
+
+    @Volatile
+    private var initPending: Boolean = false
 
     fun isNothingGlyphRuntimeSupported(): Boolean {
         val isPhone3aBySdk = runCatching {
@@ -93,15 +98,38 @@ class GlyphSyncController(private val context: Context) {
         }
     }
 
-    fun syncProgress(progressFraction: Float) {
-        if (!ketchumAvailable) return
+    @Volatile
+    private var lastSyncedProgressPct: Int = -1
+
+    @Volatile
+    private var lastProgressSyncAtMs: Long = 0L
+
+    @Volatile
+    private var essentialPulseActive: Boolean = false
+
+    private val glyphScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+    )
+    private var essentialPulseJob: kotlinx.coroutines.Job? = null
+
+    fun syncProgress(progressFraction: Float, force: Boolean = false) {
         val pct = (progressFraction.coerceIn(0f, 1f) * 100f).toInt()
+        val now = System.currentTimeMillis()
+        if (!force && pct == lastSyncedProgressPct && now - lastProgressSyncAtMs < 1500L) return
+        if (!force && kotlin.math.abs(pct - lastSyncedProgressPct) < 2 && now - lastProgressSyncAtMs < 900L) return
+        if (!ketchumAvailable) {
+            lastSyncedProgressPct = pct
+            lastProgressSyncAtMs = now
+            return
+        }
         runCatching {
             val manager = ensureInitializedAndOpened() ?: return
+            if (!sessionOpened) return
             val builder = manager.javaClass.methods
                 .firstOrNull { it.name == "getGlyphFrameBuilder" }
                 ?.invoke(manager) ?: return
             builder.javaClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
+                ?: builder.javaClass.methods.firstOrNull { it.name == "buildChannelB" }?.invoke(builder)
             val frame = builder.javaClass.getMethod("build").invoke(builder) ?: return
             val displayProgress = manager.javaClass.methods.firstOrNull {
                 it.name == "displayProgress" && it.parameterTypes.size >= 2
@@ -111,10 +139,60 @@ class GlyphSyncController(private val context: Context) {
             } else {
                 displayProgress.invoke(manager, frame, pct, false)
             }
+            lastSyncedProgressPct = pct
+            lastProgressSyncAtMs = now
+        }
+    }
+
+    fun clearProgress() {
+        if (lastSyncedProgressPct == -1) return
+        lastSyncedProgressPct = -1
+        lastProgressSyncAtMs = 0L
+        if (!ketchumAvailable || !sessionOpened || essentialPulseActive) return
+        runCatching {
+            val manager = glyphManagerInstance ?: return
+            manager.javaClass.methods.firstOrNull { it.name == "turnOff" }?.invoke(manager)
+        }
+    }
+
+    fun setEssentialPulseActive(active: Boolean) {
+        if (essentialPulseActive == active) return
+        essentialPulseActive = active
+        essentialPulseJob?.cancel()
+        essentialPulseJob = null
+        if (!active) {
+            if (ketchumAvailable && sessionOpened) {
+                runCatching {
+                    glyphManagerInstance?.javaClass?.methods
+                        ?.firstOrNull { it.name == "turnOff" }
+                        ?.invoke(glyphManagerInstance)
+                }
+            }
+            return
+        }
+        essentialPulseJob = glyphScope.launch {
+            while (essentialPulseActive) {
+                if (ketchumAvailable) {
+                    runCatching { triggerKetchumReflectionPulse(GlyphPattern.MESSAGE_PULSE) }
+                }
+                kotlinx.coroutines.delay(4_500L)
+            }
+        }
+    }
+
+    fun syncChargeAlarmPulse(hapticsEnabled: Boolean) {
+        if (ketchumAvailable) {
+            runCatching { triggerKetchumReflectionPulse(GlyphPattern.TIMER_TICK) }
+        }
+        if (hapticsEnabled) {
+            vibratePattern(GlyphPattern.TIMER_TICK)
         }
     }
 
     fun release() {
+        essentialPulseActive = false
+        essentialPulseJob?.cancel()
+        essentialPulseJob = null
         if (!ketchumAvailable || !sessionOpened) return
         runCatching {
             val manager = glyphManagerInstance ?: return
@@ -161,7 +239,7 @@ class GlyphSyncController(private val context: Context) {
             ?.also { glyphManagerInstance = it }
             ?: return null
 
-        if (!sessionOpened) {
+        if (!sessionOpened && !initPending) {
             val code24111 = runCatching {
                 val glyphConstClass = Class.forName("com.nothing.ketchum.Glyph")
                 glyphConstClass.getField("Code_24111").get(null)?.toString()
@@ -172,22 +250,29 @@ class GlyphSyncController(private val context: Context) {
             }.getOrNull()
 
             if (callbackClass != null) {
+                initPending = true
                 val proxy = Proxy.newProxyInstance(
                     callbackClass.classLoader,
                     arrayOf(callbackClass),
                 ) { _, method, args ->
                     if (method.name == "onServiceConnected" && args?.firstOrNull() is ComponentName) {
+                        initPending = false
                         runCatching {
                             managerClass.methods.firstOrNull { it.name == "register" }?.invoke(manager, code24111)
                             managerClass.methods.firstOrNull { it.name == "openSession" }?.invoke(manager)
                             sessionOpened = true
                         }
                     } else if (method.name == "onServiceDisconnected") {
+                        initPending = false
                         sessionOpened = false
                     }
                     null
                 }
-                managerClass.methods.firstOrNull { it.name == "init" }?.invoke(manager, proxy)
+                runCatching {
+                    managerClass.methods.firstOrNull { it.name == "init" }?.invoke(manager, proxy)
+                }.onFailure {
+                    initPending = false
+                }
             } else {
                 runCatching {
                     managerClass.methods.firstOrNull { it.name == "register" }?.invoke(manager, code24111)

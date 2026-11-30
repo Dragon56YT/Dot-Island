@@ -147,59 +147,62 @@ class IslandHardeningAndGesturesTest {
     fun `simultaneous events deduplicate, cap at max limit, and reconcile ghost notifications`() {
         val prefsRepo = PreferencesRepository(app)
         val manager = IslandEventManager(app, prefsRepo)
+        try {
+            // Deduplication: updating same notification ID replaces in-place without increasing count
+            repeat(5) { idx ->
+                manager.upsertEvent(
+                    IslandEvent.NotificationEvent(
+                        id = "notif_dup_key",
+                        packageName = "com.example.chat",
+                        appName = "Chat",
+                        sender = "Alex",
+                        message = "Mensaje #$idx",
+                    ),
+                    autoExpandIfAllowed = false,
+                )
+            }
+            assertEquals(1, manager.state.value.activeEvents.size)
 
-        // Deduplication: updating same notification ID replaces in-place without increasing count
-        repeat(5) { idx ->
+            // Persistent high priority call + navigation + flood of 18 transient notifications
             manager.upsertEvent(
-                IslandEvent.NotificationEvent(
-                    id = "notif_dup_key",
-                    packageName = "com.example.chat",
-                    appName = "Chat",
-                    sender = "Alex",
-                    message = "Mensaje #$idx",
+                IslandEvent.CallEvent(
+                    id = "call_live_1",
+                    callerName = "Soporte",
+                    subtitle = "En curso",
+                    callState = com.example.domain.model.CallState.ACTIVE,
+                    startedAtElapsedMs = 1000L,
+                    appName = "Teléfono",
+                    isPersistent = true,
                 ),
                 autoExpandIfAllowed = false,
             )
+            repeat(18) { i ->
+                manager.upsertEvent(
+                    IslandEvent.NotificationEvent(
+                        id = "notif_key_$i",
+                        packageName = "com.example.mail",
+                        appName = "Mail",
+                        sender = "Remitente $i",
+                        message = "Contenido $i",
+                        isPersistent = false,
+                    ),
+                    autoExpandIfAllowed = false,
+                )
+            }
+
+            // Queue stays capped at MAX_ACTIVE_EVENTS while preserving persistent call
+            assertTrue(manager.state.value.activeEvents.size <= IslandEventManager.MAX_ACTIVE_EVENTS)
+            assertTrue(manager.state.value.activeEvents.any { it.id == "call_live_1" })
+
+            // Reconcile removes notifications whose sbn keys are no longer active, keeping active ones
+            manager.reconcileActiveNotifications(setOf("live_1", "key_17"))
+            val remainingIds = manager.state.value.activeEvents.map { it.id }.toSet()
+            assertTrue("call_live_1" in remainingIds)
+            assertTrue("notif_key_17" in remainingIds)
+            assertFalse("notif_dup_key" in remainingIds)
+        } finally {
+            manager.release()
         }
-        assertEquals(1, manager.state.value.activeEvents.size)
-
-        // Persistent high priority call + navigation + flood of 18 transient notifications
-        manager.upsertEvent(
-            IslandEvent.CallEvent(
-                id = "call_live_1",
-                callerName = "Soporte",
-                subtitle = "En curso",
-                callState = com.example.domain.model.CallState.ACTIVE,
-                startedAtElapsedMs = 1000L,
-                appName = "Teléfono",
-                isPersistent = true,
-            ),
-            autoExpandIfAllowed = false,
-        )
-        repeat(18) { i ->
-            manager.upsertEvent(
-                IslandEvent.NotificationEvent(
-                    id = "notif_key_$i",
-                    packageName = "com.example.mail",
-                    appName = "Mail",
-                    sender = "Remitente $i",
-                    message = "Contenido $i",
-                    isPersistent = false,
-                ),
-                autoExpandIfAllowed = false,
-            )
-        }
-
-        // Queue stays capped at MAX_ACTIVE_EVENTS while preserving persistent call
-        assertTrue(manager.state.value.activeEvents.size <= IslandEventManager.MAX_ACTIVE_EVENTS)
-        assertTrue(manager.state.value.activeEvents.any { it.id == "call_live_1" })
-
-        // Reconcile removes notifications whose sbn keys are no longer active, keeping active ones
-        manager.reconcileActiveNotifications(setOf("live_1", "key_17"))
-        val remainingIds = manager.state.value.activeEvents.map { it.id }.toSet()
-        assertTrue("call_live_1" in remainingIds)
-        assertTrue("notif_key_17" in remainingIds)
-        assertFalse("notif_dup_key" in remainingIds)
     }
 
     @Test

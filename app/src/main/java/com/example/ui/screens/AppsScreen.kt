@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -27,6 +29,8 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,7 +66,6 @@ import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingRed
@@ -82,6 +86,7 @@ fun AppsScreen(
     isLoading: Boolean,
     prefs: IslandPreferences,
     onSetAppRule: (String, AppNotificationRule) -> Unit,
+    onToggleEssentialPackage: (String) -> Unit = {},
     onAddKeywordFilter: (String) -> Unit = {},
     onRemoveKeywordFilter: (String) -> Unit = {},
     onClearCustomRules: () -> Unit,
@@ -151,7 +156,12 @@ fun AppsScreen(
                         ),
                     )
                     Text(
-                        text = "${filtered.size} de ${apps.size} aplicaciones • Solo Isla o Silencio por app",
+                        text = buildString {
+                            append("${filtered.size} de ${apps.size} aplicaciones")
+                            if (prefs.essentialPackages.isNotEmpty()) {
+                                append(" • ${prefs.essentialPackages.size} VIP")
+                            }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -163,7 +173,8 @@ fun AppsScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Buscar aplicación o paquete...", color = NothingGray) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                placeholder = { Text("Buscar aplicación o paquete…", color = NothingGrayLight) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -208,7 +219,9 @@ fun AppsScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("apps_lazy_column"),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
@@ -240,7 +253,16 @@ fun AppsScreen(
                                         .weight(1f)
                                         .testTag("keyword_filter_input"),
                                     singleLine = true,
-                                    placeholder = { Text("Ej: escribiendo...", color = NothingGray) },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            if (keywordDraft.isNotBlank() && prefs.notificationKeywordFilters.size < 20) {
+                                                onAddKeywordFilter(keywordDraft)
+                                                keywordDraft = ""
+                                            }
+                                        },
+                                    ),
+                                    placeholder = { Text("Ej: escribiendo…", color = NothingGrayLight) },
                                     shape = RoundedCornerShape(50),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = accent,
@@ -251,11 +273,12 @@ fun AppsScreen(
                                         unfocusedTextColor = NothingWhite,
                                     ),
                                 )
+                                val canAddKeyword = prefs.notificationKeywordFilters.size < 20
                                 Surface(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(48.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .clickable {
+                                        .clickable(enabled = canAddKeyword) {
                                             if (keywordDraft.isNotBlank()) {
                                                 onAddKeywordFilter(keywordDraft)
                                                 keywordDraft = ""
@@ -263,16 +286,23 @@ fun AppsScreen(
                                         }
                                         .testTag("keyword_filter_add_button"),
                                     shape = RoundedCornerShape(50),
-                                    color = accent,
+                                    color = if (canAddKeyword) accent else NothingSurfaceElevated,
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Add,
                                             contentDescription = "Añadir palabra",
-                                            tint = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                                            tint = if (!canAddKeyword) NothingGrayLight else if (accent == NothingWhite) NothingObsidian else NothingWhite,
                                         )
                                     }
                                 }
+                            }
+                            if (prefs.notificationKeywordFilters.size >= 20) {
+                                Text(
+                                    text = "Límite máximo alcanzado (20/20 palabras filtradas)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NothingGrayLight,
+                                )
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -357,9 +387,10 @@ fun AppsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    if (app.icon != null) {
+                                    val iconBmp = app.icon?.takeIf { !it.isRecycled }
+                                    if (iconBmp != null) {
                                         Image(
-                                            bitmap = app.icon.asImageBitmap(),
+                                            bitmap = iconBmp.asImageBitmap(),
                                             contentDescription = app.appName,
                                             modifier = Modifier
                                                 .size(38.dp)
@@ -390,6 +421,19 @@ fun AppsScreen(
                                             color = NothingGrayLight,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    val isVip = app.packageName in prefs.essentialPackages
+                                    IconButton(
+                                        onClick = { onToggleEssentialPackage(app.packageName) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("app_vip_toggle_${app.packageName}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isVip) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                            contentDescription = if (isVip) "Quitar de Essential VIP" else "Marcar como Essential VIP",
+                                            tint = if (isVip) accent else NothingGrayLight,
                                         )
                                     }
                                 }

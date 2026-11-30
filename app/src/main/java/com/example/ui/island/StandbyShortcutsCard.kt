@@ -5,14 +5,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -104,16 +102,13 @@ fun StandbyTelemetryCard(
         resolveShortcutAppLabels(context, shortcuts)
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val minHeight = maxHeight.coerceAtLeast(0.dp)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = minHeight)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -128,7 +123,7 @@ fun StandbyTelemetryCard(
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
-                            fontSize = 36.sp,
+                            fontSize = 34.sp,
                         ),
                     )
                     Text(
@@ -174,7 +169,7 @@ fun StandbyTelemetryCard(
                     DotMatrixCircularRing(
                         progress = state.batteryLevel / 100f,
                         accentColor = if (state.isCharging) NothingEmerald else accentColor,
-                        modifier = Modifier.size(58.dp),
+                        modifier = Modifier.size(54.dp),
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (state.isCharging) {
@@ -196,8 +191,6 @@ fun StandbyTelemetryCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
             StandbyAudioProfileBar(
                 state = state,
                 accentColor = accentColor,
@@ -205,18 +198,15 @@ fun StandbyTelemetryCard(
                 onToggleDnd = onToggleDnd,
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            StandbyPinnedShortcutsRow(
-                shortcuts = shortcuts,
-                resolvedLabels = resolvedLabels,
-                state = state,
-                accentColor = accentColor,
-                onExecuteShortcut = onExecuteShortcut,
-                historyCount = if (onShowHistory != null) state.recentNotifications.size else null,
-                onShowHistory = onShowHistory,
-            )
-        }
+        StandbyPinnedShortcutsRow(
+            shortcuts = shortcuts,
+            resolvedLabels = resolvedLabels,
+            state = state,
+            accentColor = accentColor,
+            onExecuteShortcut = onExecuteShortcut,
+            historyCount = if (onShowHistory != null) state.recentNotifications.size else null,
+            onShowHistory = onShowHistory,
+        )
     }
 }
 
@@ -413,22 +403,30 @@ private fun AudioProfileChip(
     }
 }
 
+private val shortcutLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
 internal fun resolveShortcutAppLabels(
     context: android.content.Context,
     shortcuts: List<String>,
 ): Map<String, String> {
-    val pm = context.packageManager
+    val pm by lazy(LazyThreadSafetyMode.NONE) { context.packageManager }
     val map = mutableMapOf<String, String>()
     shortcuts.forEach { id ->
         if (id.startsWith("app:")) {
             val pkg = id.removePrefix("app:")
             if (pkg.isNotBlank()) {
-                val resolved = runCatching {
-                    val info = pm.getApplicationInfo(pkg, 0)
-                    pm.getApplicationLabel(info).toString().trim()
-                }.getOrNull()
-                if (!resolved.isNullOrBlank()) {
-                    map[pkg] = resolved
+                val cached = shortcutLabelCache[pkg]
+                if (!cached.isNullOrBlank()) {
+                    map[pkg] = cached
+                } else {
+                    val resolved = runCatching {
+                        val info = pm.getApplicationInfo(pkg, 0)
+                        pm.getApplicationLabel(info).toString().trim()
+                    }.getOrNull()
+                    if (!resolved.isNullOrBlank()) {
+                        shortcutLabelCache[pkg] = resolved
+                        map[pkg] = resolved
+                    }
                 }
             }
         }

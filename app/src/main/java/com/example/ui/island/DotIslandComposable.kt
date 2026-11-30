@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,14 +30,12 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,12 +74,15 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -139,7 +141,6 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingPitchBlack
@@ -167,12 +168,19 @@ interface IslandActionCallbacks {
     fun onTriggerNotificationAction(eventId: String, action: com.example.domain.model.NotificationActionItem)
     fun onClearRecentNotifications()
     fun onToggleFlashlight()
+    fun onSetTorchStrength(level: Int) = Unit
+    fun onToggleTorchSos() = Unit
+    fun onCopyClipItem(item: com.example.domain.model.ClipVaultItem) = Unit
+    fun onAddQuickClipNote(text: String) = Unit
+    fun onDeleteClipItem(clipId: String) = Unit
+    fun onClearClipVault() = Unit
     fun onCallAnswer(event: IslandEvent.CallEvent)
     fun onCallEnd(event: IslandEvent.CallEvent)
     fun onTimerToggle(event: IslandEvent.TimerEvent)
     fun onTimerStop(event: IslandEvent.TimerEvent)
     fun onTimerAddMinute(event: IslandEvent.TimerEvent)
     fun onSkipPomodoroPhase() = Unit
+    fun onSkipPomodoroPhase(timerId: String) = onSkipPomodoroPhase()
     fun onStartPomodoro() = Unit
     fun onStartQuickTimer(seconds: Long, label: String)
     fun onToggleRecording()
@@ -247,6 +255,8 @@ fun DotIslandCapsule(
             val hasAudioOutputChip = primaryEvent is IslandEvent.MediaEvent &&
                 prefs.showBluetoothAudioBattery &&
                 primaryEvent.outputDeviceName != null
+            val hasMultiTimers = primaryEvent is IslandEvent.TimerEvent &&
+                state.activeEvents.count { it is IslandEvent.TimerEvent } > 1
             val rawH = when (primaryEvent) {
                 is IslandEvent.MediaEvent -> if (hasAudioOutputChip) 224f else 208f
                 is IslandEvent.CallEvent -> 186f
@@ -257,9 +267,11 @@ fun DotIslandCapsule(
                     hasOtpRow -> 228f
                     else -> 198f
                 }
-                is IslandEvent.TimerEvent -> 186f
+                is IslandEvent.TimerEvent -> if (hasMultiTimers) 218f else 186f
                 is IslandEvent.RecordingEvent -> 188f
-                is IslandEvent.BatteryEvent -> 174f
+                is IslandEvent.BatteryEvent -> 178f
+                is IslandEvent.LiveActivityEvent -> 212f
+                is IslandEvent.SystemExtraEvent -> if (primaryEvent.kind == SystemExtraKind.FLASHLIGHT) 226f else 184f
                 else -> 184f
             }
             targetHeight = rawH.coerceAtMost(clampedMaxH).dp
@@ -267,32 +279,35 @@ fun DotIslandCapsule(
         }
         IslandStage.FULL_PANEL -> {
             targetWidth = 374f.coerceAtMost(clampedMaxW).dp
-            targetHeight = 362f.coerceAtMost(clampedMaxH).dp
+            targetHeight = 392f.coerceAtMost(clampedMaxH).dp
             targetRadius = (prefs.cornerRadiusDp + 8f).coerceIn(24f, 36f).dp
         }
     }
 
-    val dpSpec = remember(prefs.animationProfile, prefs.animationSpeed, prefs.animationIntensity) {
-        DotIslandMotion.dpSpring(prefs)
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    val dpSpec = remember(prefs.animationProfile, prefs.animationSpeed, prefs.animationIntensity, reducedMotion) {
+        DotIslandMotion.dpSpring(prefs, reducedMotion)
     }
-    val floatSpec = remember(prefs.animationProfile, prefs.animationSpeed) {
-        DotIslandMotion.floatSpring(prefs)
+    val floatSpec = remember(prefs.animationProfile, prefs.animationSpeed, reducedMotion) {
+        DotIslandMotion.floatSpring(prefs, reducedMotion)
     }
-    val contentSpec = remember(prefs.animationProfile, prefs.animationSpeed) {
-        DotIslandMotion.contentTween(prefs)
+    val contentSpec = remember(prefs.animationProfile, prefs.animationSpeed, reducedMotion) {
+        DotIslandMotion.contentTween(prefs, reducedMotion)
     }
     val animatedWidth by animateDpAsState(targetValue = targetWidth, animationSpec = dpSpec, label = "width")
     val animatedHeight by animateDpAsState(targetValue = targetHeight, animationSpec = dpSpec, label = "height")
     val animatedRadius by animateDpAsState(targetValue = targetRadius, animationSpec = dpSpec, label = "radius")
 
     val shakeOffsetX = remember { Animatable(0f) }
-    LaunchedEffect(state.feedbackShakeNonce) {
+    LaunchedEffect(state.feedbackShakeNonce, reducedMotion) {
         if (state.feedbackShakeNonce > 0 && prefs.enableBounceFeedback) {
             if (prefs.enableHaptics) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
-            listOf(-14f, 14f, -10f, 8f, -4f, 0f).forEach { target ->
-                shakeOffsetX.animateTo(target, animationSpec = tween(durationMillis = 36))
+            if (!reducedMotion) {
+                listOf(-14f, 14f, -10f, 8f, -4f, 0f).forEach { target ->
+                    shakeOffsetX.animateTo(target, animationSpec = tween(durationMillis = 36))
+                }
             }
         }
     }
@@ -300,18 +315,26 @@ fun DotIslandCapsule(
     val isCapsuleVisible = state.isScreenInteractive && !(prefs.hideOnLockscreen && state.isDeviceLocked)
     val sleepAlpha by animateFloatAsState(
         targetValue = if (isCapsuleVisible) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (isCapsuleVisible) 200 else 160,
-            easing = FastOutSlowInEasing,
-        ),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (isCapsuleVisible) 200 else 160,
+                easing = FastOutSlowInEasing,
+            )
+        },
         label = "sleep_alpha",
     )
     val sleepScale by animateFloatAsState(
         targetValue = if (isCapsuleVisible) 1f else 0.86f,
-        animationSpec = tween(
-            durationMillis = if (isCapsuleVisible) 210 else 160,
-            easing = FastOutSlowInEasing,
-        ),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (isCapsuleVisible) 210 else 160,
+                easing = FastOutSlowInEasing,
+            )
+        },
         label = "sleep_scale",
     )
 
@@ -327,8 +350,9 @@ fun DotIslandCapsule(
     }
 
     val glyphPulsingNow = state.isGlyphSyncPulsing && prefs.enableGlyphSync
+    val essentialGlowNow = state.hasEssentialNotification
     val borderAlpha by animateFloatAsState(
-        targetValue = if (glyphPulsingNow) 1f else if (state.stage == IslandStage.COMPACT) 0.55f else 0.9f,
+        targetValue = if (glyphPulsingNow || essentialGlowNow) 1f else if (state.stage == IslandStage.COMPACT) 0.55f else 0.9f,
         animationSpec = floatSpec,
         label = "border_alpha",
     )
@@ -338,13 +362,16 @@ fun DotIslandCapsule(
             is IslandEvent.MediaEvent -> dynamicMediaAccent
             is IslandEvent.BatteryEvent -> NothingEmerald
             is IslandEvent.RecordingEvent -> NothingRed
-            else -> accentColor
+            is IslandEvent.LiveActivityEvent -> NothingEmerald
+            is IslandEvent.NotificationEvent -> if (primaryEvent.isEssential) NothingRed else accentColor
+            else -> if (essentialGlowNow) NothingRed else accentColor
         },
         label = "glow_tint",
     )
     val borderColor by animateColorAsState(
         targetValue = when {
             glyphPulsingNow -> NothingWhite.copy(alpha = 0.95f)
+            essentialGlowNow -> accentColor.copy(alpha = 0.88f)
             primaryEvent is IslandEvent.CallEvent && primaryEvent.callState == CallState.RINGING -> NothingEmerald
             primaryEvent is IslandEvent.RecordingEvent && primaryEvent.isRecording -> accentColor
             primaryEvent is IslandEvent.MediaEvent && prefs.enableAlbumArtTinting && primaryEvent.albumAccentArgb != null && state.stage != IslandStage.COMPACT ->
@@ -711,9 +738,10 @@ private fun CompactIslandContent(
                     )
                 }
                 is IslandEvent.MediaEvent -> {
-                    if (event.albumArt != null) {
+                    val art = event.albumArt?.takeIf { !it.isRecycled }
+                    if (art != null) {
                         Image(
-                            bitmap = event.albumArt.asImageBitmap(),
+                            bitmap = art.asImageBitmap(),
                             contentDescription = event.title,
                             modifier = Modifier
                                 .size(22.dp)
@@ -761,9 +789,10 @@ private fun CompactIslandContent(
                     )
                 }
                 is IslandEvent.NotificationEvent -> {
-                    if (event.appIcon != null) {
+                    val iconBmp = event.appIcon?.takeIf { !it.isRecycled }
+                    if (iconBmp != null) {
                         Image(
-                            bitmap = event.appIcon.asImageBitmap(),
+                            bitmap = iconBmp.asImageBitmap(),
                             contentDescription = event.appName,
                             modifier = Modifier
                                 .size(20.dp)
@@ -791,6 +820,14 @@ private fun CompactIslandContent(
                         imageVector = Icons.Rounded.Bolt,
                         contentDescription = null,
                         tint = if (event.isCharging) NothingEmerald else accentColor,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                is IslandEvent.LiveActivityEvent -> {
+                    Icon(
+                        imageVector = liveActivityIcon(event.kind),
+                        contentDescription = event.kind.label,
+                        tint = NothingEmerald,
                         modifier = Modifier.size(15.dp),
                     )
                 }
@@ -906,6 +943,38 @@ private fun CompactIslandContent(
                                 fontSize = 10.sp,
                             ),
                         )
+                    }
+                    is IslandEvent.LiveActivityEvent -> {
+                        Text(
+                            text = event.primaryMetric,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = NothingEmerald,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                    is IslandEvent.NotificationEvent -> {
+                        if (event.isBurstSuppressed && event.burstCount > 0) {
+                            Text(
+                                text = "x${event.burstCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = NothingGrayLight,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                        } else {
+                            DotMatrixLedPulse(
+                                color = if (event.isEssential) NothingRed else accentColor,
+                                isPulsing = animateMicro || event.isEssential,
+                                showHalo = showUltraHalo || event.isEssential,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
                     }
                     else -> {
                         DotMatrixLedPulse(
@@ -1064,9 +1133,10 @@ private fun AutoExpandedContent(
                 val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
                 val showGroupBadge = !redactLockscreen && prefs.enableSmartNotifGrouping && event.groupedCount > 1
                 val otpCode = if (!redactLockscreen && prefs.enableOtpDetector) event.detectedOtpCode else null
-                if (event.appIcon != null) {
+                val iconBmp = event.appIcon?.takeIf { !it.isRecycled }
+                if (iconBmp != null) {
                     Image(
-                        bitmap = event.appIcon.asImageBitmap(),
+                        bitmap = iconBmp.asImageBitmap(),
                         contentDescription = event.appName,
                         modifier = Modifier
                             .size(40.dp)
@@ -1092,7 +1162,44 @@ private fun AutoExpandedContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (showGroupBadge) {
+                        if (event.isEssential) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(NothingRed.copy(alpha = 0.24f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    .testTag("notif_vip_badge"),
+                            ) {
+                                Text(
+                                    text = "VIP",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 8.sp,
+                                        color = NothingRed,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                            }
+                        }
+                        if (event.isBurstSuppressed && event.burstCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(NothingSurfaceElevated)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    .testTag("notif_burst_badge"),
+                            ) {
+                                Text(
+                                    text = "RÁFAGA x${event.burstCount}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 8.sp,
+                                        color = NothingGrayLight,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                            }
+                        } else if (showGroupBadge) {
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -1290,6 +1397,7 @@ private fun AutoExpandedContent(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = when {
+                                    event.reachedTargetPercent != null -> "Carga óptima ${event.reachedTargetPercent}%"
                                     event.isFull -> "Batería completa"
                                     event.isFastCharging -> "Carga rápida"
                                     event.isCharging -> "Cargando"
@@ -1315,6 +1423,14 @@ private fun AutoExpandedContent(
                             .height(10.dp),
                     )
                 }
+            }
+
+            is IslandEvent.LiveActivityEvent -> {
+                LiveActivityAutoExpandedRow(
+                    event = event,
+                    state = state,
+                    accentColor = accentColor,
+                )
             }
 
             is IslandEvent.SystemExtraEvent -> {
@@ -1468,11 +1584,11 @@ private fun InteractiveExpandedContent(
                     ) {
                         Text(
                             text = InternalTimerEngine.formatDuration(event.positionMs),
-                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
                         )
                         Text(
                             text = InternalTimerEngine.formatDuration(event.durationMs),
-                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGray),
+                            style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
                         )
                     }
                 }
@@ -1659,9 +1775,10 @@ private fun InteractiveExpandedContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (event.appIcon != null) {
+                    val iconBmp = event.appIcon?.takeIf { !it.isRecycled }
+                    if (iconBmp != null) {
                         Image(
-                            bitmap = event.appIcon.asImageBitmap(),
+                            bitmap = iconBmp.asImageBitmap(),
                             contentDescription = event.appName,
                             modifier = Modifier
                                 .size(38.dp)
@@ -1679,7 +1796,55 @@ private fun InteractiveExpandedContent(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
-                            if (showGroupBadge) {
+                            if (event.isEssential) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(NothingRed.copy(alpha = 0.24f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        .testTag("notif_vip_badge"),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = "Notificación esencial",
+                                            tint = NothingRed,
+                                            modifier = Modifier.size(9.dp),
+                                        )
+                                        Text(
+                                            text = "VIP",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 8.sp,
+                                                color = NothingRed,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            if (event.isBurstSuppressed && event.burstCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(NothingSurfaceElevated)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        .testTag("notif_burst_badge"),
+                                ) {
+                                    Text(
+                                        text = "Ráfaga ×${event.burstCount} · Silenciada",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 8.sp,
+                                            color = NothingGrayLight,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    )
+                                }
+                            } else if (showGroupBadge) {
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
@@ -1829,6 +1994,44 @@ private fun InteractiveExpandedContent(
             }
 
             is IslandEvent.TimerEvent -> {
+                val activeTimers = remember(state.activeEvents) {
+                    state.activeEvents.filterIsInstance<IslandEvent.TimerEvent>()
+                }
+                if (activeTimers.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("multi_timer_switcher"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        activeTimers.forEach { timerItem ->
+                            val selected = timerItem.id == event.id
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { callbacks.onSelectEvent(timerItem.id) }
+                                    .testTag("timer_switch_${timerItem.id}"),
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) accentColor else NothingSurfaceElevated,
+                                border = BorderStroke(1.dp, if (selected) accentColor else NothingBorder),
+                            ) {
+                                Text(
+                                    text = "${timerItem.label.take(10)} • ${InternalTimerEngine.formatDuration(timerItem.currentMs)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 8.sp,
+                                        color = if (selected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1861,7 +2064,7 @@ private fun InteractiveExpandedContent(
                         modifier = Modifier.size(50.dp),
                     )
                 }
-                val isPomodoro = event.label.startsWith("Focus ") || event.label.startsWith("Descanso ")
+                val isPomodoro = event.id == InternalTimerEngine.INTERNAL_POMODORO_EVENT_ID
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IslandPillActionButton(
                         label = if (event.isRunning) "Pausar" else "Reanudar",
@@ -1878,7 +2081,7 @@ private fun InteractiveExpandedContent(
                             backgroundColor = NothingSurfaceElevated,
                             contentColor = NothingWhite,
                             modifier = Modifier.weight(0.85f),
-                            onClick = callbacks::onSkipPomodoroPhase,
+                            onClick = { callbacks.onSkipPomodoroPhase(event.id) },
                         )
                     } else if (!event.isExternal && !event.isStopwatch) {
                         IslandPillActionButton(
@@ -1997,9 +2200,14 @@ private fun InteractiveExpandedContent(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (event.isFastCharging) "CARGA RÁPIDA" else if (event.isCharging) "CARGANDO" else "BATERÍA",
+                                text = when {
+                                    event.reachedTargetPercent != null -> "CARGA ÓPTIMA ${event.reachedTargetPercent}%"
+                                    event.isFastCharging -> "CARGA RÁPIDA"
+                                    event.isCharging -> "CARGANDO"
+                                    else -> "BATERÍA"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = NothingEmerald,
+                                color = if (event.reachedTargetPercent != null) accentColor else NothingEmerald,
                             )
                             event.temperatureC?.let { temp ->
                                 Text(
@@ -2035,34 +2243,116 @@ private fun InteractiveExpandedContent(
                 )
             }
 
+            is IslandEvent.LiveActivityEvent -> {
+                LiveActivityInteractiveCard(
+                    event = event,
+                    accentColor = accentColor,
+                    callbacks = callbacks,
+                )
+            }
+
             is IslandEvent.SystemExtraEvent -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(systemExtraIcon(event.kind), contentDescription = null, tint = accentColor, modifier = Modifier.size(30.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(event.title, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                        Text(event.subtitle, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                if (event.kind == SystemExtraKind.FLASHLIGHT) {
+                    val maxLvl = state.torchMaxStrengthLevel.coerceAtLeast(1)
+                    val curLvl = state.torchStrengthLevel.coerceIn(1, maxLvl)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.FlashlightOn,
+                            contentDescription = "Linterna",
+                            tint = if (state.isTorchSosActive) NothingRed else accentColor,
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(event.title, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(event.subtitle, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight, maxLines = 1)
+                        }
                     }
-                }
-                event.progress?.let { prog ->
-                    DotMatrixProgressBar(
-                        progress = prog,
-                        accentColor = accentColor,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp),
+                    if (maxLvl > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "LVL $curLvl/$maxLvl",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = accentColor,
+                                ),
+                            )
+                            Slider(
+                                value = curLvl.toFloat(),
+                                onValueChange = { callbacks.onSetTorchStrength(it.toInt().coerceIn(1, maxLvl)) },
+                                valueRange = 1f..maxLvl.toFloat(),
+                                steps = (maxLvl - 2).coerceAtLeast(0),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = NothingSurfaceElevated,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("flashlight_strength_slider"),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IslandPillActionButton(
+                            label = if (state.isTorchSosActive) "Parar SOS" else "Modo SOS",
+                            icon = Icons.Rounded.Bolt,
+                            backgroundColor = if (state.isTorchSosActive) NothingRed else NothingSurfaceElevated,
+                            contentColor = NothingWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("flashlight_sos_button"),
+                            onClick = callbacks::onToggleTorchSos,
+                        )
+                        IslandPillActionButton(
+                            label = "Apagar",
+                            icon = Icons.Rounded.FlashlightOff,
+                            backgroundColor = accentColor,
+                            contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("flashlight_off_button"),
+                            onClick = callbacks::onToggleFlashlight,
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(systemExtraIcon(event.kind), contentDescription = null, tint = accentColor, modifier = Modifier.size(30.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(event.title, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(event.subtitle, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                        }
+                    }
+                    event.progress?.let { prog ->
+                        DotMatrixProgressBar(
+                            progress = prog,
+                            accentColor = accentColor,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp),
+                        )
+                    }
+                    IslandPillActionButton(
+                        label = "Descartar",
+                        icon = Icons.Rounded.Close,
+                        backgroundColor = NothingSurfaceElevated,
+                        contentColor = NothingWhite,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { callbacks.onDismissEvent(event.id) },
                     )
                 }
-                IslandPillActionButton(
-                    label = "Descartar",
-                    icon = Icons.Rounded.Close,
-                    backgroundColor = NothingSurfaceElevated,
-                    contentColor = NothingWhite,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { callbacks.onDismissEvent(event.id) },
-                )
             }
         }
     }
@@ -2074,9 +2364,16 @@ private fun IdleAutoExpandedContent(
     prefs: IslandPreferences,
     accentColor: Color,
 ) {
-    val timeText = remember(state.isScreenInteractive) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.isScreenInteractive) {
+        if (!state.isScreenInteractive) return@LaunchedEffect
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(15_000L)
+        }
     }
+    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val timeText = remember(nowMillis) { timeFormatter.format(Date(nowMillis)) }
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -2130,9 +2427,16 @@ private fun IdleQuickControlsContent(
     val resolvedLabels = remember(shortcuts) {
         resolveShortcutAppLabels(context, shortcuts)
     }
-    val timeText = remember(state.isScreenInteractive, state.batteryLevel) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.isScreenInteractive) {
+        if (!state.isScreenInteractive) return@LaunchedEffect
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(15_000L)
+        }
     }
+    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val timeText = remember(nowMillis) { timeFormatter.format(Date(nowMillis)) }
 
     Column(
         modifier = Modifier
@@ -2203,6 +2507,12 @@ private fun IdleQuickControlsContent(
     }
 }
 
+private enum class FullPanelSubTab {
+    EVENT,
+    HISTORY,
+    CLIPS,
+}
+
 @Composable
 private fun FullPanelContent(
     state: IslandState,
@@ -2210,11 +2520,18 @@ private fun FullPanelContent(
     accentColor: Color,
     callbacks: IslandActionCallbacks,
 ) {
-    var showHistory by remember { mutableStateOf(false) }
+    var activeSubTab by remember { mutableStateOf(FullPanelSubTab.EVENT) }
     val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
+    val hasHistoryTab = state.recentNotifications.isNotEmpty()
 
-    LaunchedEffect(redactLockscreen) {
-        if (redactLockscreen) showHistory = false
+    LaunchedEffect(redactLockscreen, prefs.enableClipVault, hasHistoryTab) {
+        if (redactLockscreen && activeSubTab != FullPanelSubTab.EVENT) {
+            activeSubTab = FullPanelSubTab.EVENT
+        } else if (!prefs.enableClipVault && activeSubTab == FullPanelSubTab.CLIPS) {
+            activeSubTab = FullPanelSubTab.EVENT
+        } else if (!hasHistoryTab && activeSubTab == FullPanelSubTab.HISTORY) {
+            activeSubTab = FullPanelSubTab.EVENT
+        }
     }
 
     Column(
@@ -2229,7 +2546,11 @@ private fun FullPanelContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 DotMatrixLedPulse(
                     color = accentColor,
                     isPulsing = prefs.enableMicroInteractions && state.isScreenInteractive,
@@ -2243,6 +2564,8 @@ private fun FullPanelContent(
                         color = NothingWhite,
                         fontSize = 14.sp,
                     ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (state.activeEvents.size > 1) {
                     Surface(
@@ -2263,22 +2586,49 @@ private fun FullPanelContent(
                 }
                 if (state.hasDemoEvents) DemoChip()
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (prefs.enableClipVault && !redactLockscreen) {
+                    val clipsSelected = activeSubTab == FullPanelSubTab.CLIPS
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .clickable { showHistory = !showHistory },
+                            .clickable {
+                                activeSubTab = if (clipsSelected) FullPanelSubTab.EVENT else FullPanelSubTab.CLIPS
+                            }
+                            .testTag("full_panel_clips_tab"),
                         shape = RoundedCornerShape(50),
-                        color = if (showHistory) accentColor else NothingSurfaceElevated,
-                        border = BorderStroke(1.dp, if (showHistory) accentColor else NothingBorder),
+                        color = if (clipsSelected) accentColor else NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, if (clipsSelected) accentColor else NothingBorder),
+                    ) {
+                        Text(
+                            text = "CLIPS (${state.clipVault.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.sp,
+                                color = if (clipsSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
+                    val histSelected = activeSubTab == FullPanelSubTab.HISTORY
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                activeSubTab = if (histSelected) FullPanelSubTab.EVENT else FullPanelSubTab.HISTORY
+                            },
+                        shape = RoundedCornerShape(50),
+                        color = if (histSelected) accentColor else NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, if (histSelected) accentColor else NothingBorder),
                     ) {
                         Text(
                             text = "AVISOS (${state.recentNotifications.size})",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 8.sp,
-                                color = if (showHistory && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                color = if (histSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
                             ),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         )
@@ -2308,12 +2658,12 @@ private fun FullPanelContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 state.activeEvents.forEach { ev ->
-                    val selected = !showHistory && ev.id == state.primaryEvent?.id
+                    val selected = activeSubTab == FullPanelSubTab.EVENT && ev.id == state.primaryEvent?.id
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable {
-                                showHistory = false
+                                activeSubTab = FullPanelSubTab.EVENT
                                 callbacks.onSelectEvent(ev.id)
                             },
                         color = if (selected) accentColor else NothingCharcoal,
@@ -2348,7 +2698,7 @@ private fun FullPanelContent(
             }
         }
 
-        // Primary Active Event Summary, Solo Isla History, or Standby Telemetry (scroll-safe)
+        // Primary Active Event Summary, Solo Isla History, Clip Vault, or Standby Telemetry (scroll-safe)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2359,22 +2709,30 @@ private fun FullPanelContent(
             border = BorderStroke(1.dp, NothingBorder),
         ) {
             val primary = state.primaryEvent
-            if (showHistory && !redactLockscreen && state.recentNotifications.isNotEmpty()) {
-                RecentNotificationsHistoryCard(
-                    notifications = state.recentNotifications,
-                    accentColor = accentColor,
-                    redactLockscreen = false,
-                    callbacks = callbacks,
-                    onDone = { showHistory = false },
-                )
-            } else if (primary != null) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val minCardHeight = maxHeight.coerceAtLeast(0.dp)
+            when {
+                activeSubTab == FullPanelSubTab.CLIPS && prefs.enableClipVault && !redactLockscreen -> {
+                    ClipVaultPanelCard(
+                        items = state.clipVault,
+                        accentColor = accentColor,
+                        redactLockscreen = redactLockscreen,
+                        callbacks = callbacks,
+                        onDone = { activeSubTab = FullPanelSubTab.EVENT },
+                    )
+                }
+                activeSubTab == FullPanelSubTab.HISTORY && !redactLockscreen && state.recentNotifications.isNotEmpty() -> {
+                    RecentNotificationsHistoryCard(
+                        notifications = state.recentNotifications,
+                        accentColor = accentColor,
+                        redactLockscreen = false,
+                        callbacks = callbacks,
+                        onDone = { activeSubTab = FullPanelSubTab.EVENT },
+                    )
+                }
+                primary != null -> {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(min = minCardHeight),
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                     ) {
                         InteractiveExpandedContent(
                             event = primary,
@@ -2385,20 +2743,21 @@ private fun FullPanelContent(
                         )
                     }
                 }
-            } else {
-                StandbyTelemetryCard(
-                    state = state,
-                    prefs = prefs,
-                    accentColor = accentColor,
-                    onExecuteShortcut = callbacks::onExecuteStandbyShortcut,
-                    onShowHistory = if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
-                        { showHistory = true }
-                    } else {
-                        null
-                    },
-                    onSelectRingerProfile = callbacks::onSelectRingerProfile,
-                    onToggleDnd = callbacks::onToggleDnd,
-                )
+                else -> {
+                    StandbyTelemetryCard(
+                        state = state,
+                        prefs = prefs,
+                        accentColor = accentColor,
+                        onExecuteShortcut = callbacks::onExecuteStandbyShortcut,
+                        onShowHistory = if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
+                            { activeSubTab = FullPanelSubTab.HISTORY }
+                        } else {
+                            null
+                        },
+                        onSelectRingerProfile = callbacks::onSelectRingerProfile,
+                        onToggleDnd = callbacks::onToggleDnd,
+                    )
+                }
             }
         }
 
@@ -2496,15 +2855,20 @@ private fun ExpandedHeaderHandleStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = "Evento anterior",
-                    tint = NothingGrayLight,
+                Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .clickable { callbacks.onCyclePreviousEvent() },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Evento anterior",
+                        tint = NothingGrayLight,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 Text(
                     text = "$currentIdx/${state.activeEvents.size}",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -2513,15 +2877,20 @@ private fun ExpandedHeaderHandleStrip(
                         color = accentColor,
                     ),
                 )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Siguiente evento",
-                    tint = NothingGrayLight,
+                Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .clickable { callbacks.onCycleNextEvent() },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Siguiente evento",
+                        tint = NothingGrayLight,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         } else {
             Spacer(modifier = Modifier.width(36.dp))
@@ -2687,9 +3056,10 @@ private fun AlbumArtThumb(
     accentColor: Color,
     size: Dp,
 ) {
-    if (bitmap != null) {
+    val safeBitmap = bitmap?.takeIf { !it.isRecycled }
+    if (safeBitmap != null) {
         Image(
-            bitmap = bitmap.asImageBitmap(),
+            bitmap = safeBitmap.asImageBitmap(),
             contentDescription = null,
             modifier = Modifier
                 .size(size)
@@ -2786,7 +3156,7 @@ private fun LiveCallTimerText(
 }
 
 @Composable
-private fun DemoChip() {
+internal fun DemoChip() {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -2806,7 +3176,7 @@ private fun DemoChip() {
 }
 
 @Composable
-private fun IslandRoundControlButton(
+internal fun IslandRoundControlButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
@@ -2834,7 +3204,7 @@ private fun IslandRoundControlButton(
 }
 
 @Composable
-private fun IslandPillActionButton(
+internal fun IslandPillActionButton(
     label: String,
     icon: ImageVector,
     backgroundColor: Color,

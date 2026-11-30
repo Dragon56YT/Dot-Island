@@ -41,9 +41,8 @@ class MediaAudioVisualizerMonitor(
         if (isActive && visualizer != null) return
         stop()
         val created = runCatching {
-            val captureSize = Visualizer.getCaptureSizeRange().let { range ->
-                128.coerceIn(range[0], range[1])
-            }
+            val captureSize = computeSafeCaptureSize(Visualizer.getCaptureSizeRange())
+            val captureRate = computeSafeCaptureRate(Visualizer.getMaxCaptureRate())
             val instance = Visualizer(0)
             runCatching {
                 instance.captureSize = captureSize
@@ -65,7 +64,7 @@ class MediaAudioVisualizerMonitor(
                             }
                         }
                     },
-                    (Visualizer.getMaxCaptureRate() / 2).coerceIn(8000, 16000),
+                    captureRate,
                     false,
                     true,
                 )
@@ -131,5 +130,19 @@ class MediaAudioVisualizerMonitor(
 
     companion object {
         const val BAND_COUNT = 6
+
+        internal fun computeSafeCaptureSize(range: IntArray): Int {
+            if (range.isEmpty()) return 256
+            val rawMin = range[0]
+            val rawMax = if (range.size > 1) range[1] else rawMin
+            val lo = minOf(rawMin, rawMax).coerceAtLeast(64)
+            val hi = maxOf(rawMin, rawMax).coerceAtLeast(lo)
+            return 256.coerceIn(lo, hi)
+        }
+
+        internal fun computeSafeCaptureRate(maxRate: Int): Int {
+            val safeMax = maxRate.coerceAtLeast(1_000)
+            return (safeMax / 2).coerceIn(1_000, 12_000)
+        }
     }
 }

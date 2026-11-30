@@ -79,6 +79,15 @@ jobs:
         if: ${{ github.event_name == 'pull_request' || inputs.run_tests == true }}
         run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Extract app versionName
+        run: |
+          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$VERSION_NAME" ]; then
+            VERSION_NAME="1.0"
+          fi
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "Detected versionName=${VERSION_NAME}"
+
       - name: Build Single Consistently-Signed APK (Release if secrets present, else consistent keystore)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -86,24 +95,26 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p dist
+          APK_OUT="dist/DotIsland-v${VERSION_NAME}.apk"
+          echo "APK_OUT=${APK_OUT}" >> "$GITHUB_ENV"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="$PWD/my-upload-key.jks"
             gradle :app:assembleRelease --no-daemon --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk dist/DotIsland-v1.0.apk
+            cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
             rm -f my-upload-key.jks
-            echo "APK generado con firma release estable."
+            echo "APK generado con firma release estable ($APK_OUT)."
           else
             gradle :app:assembleDebug --no-daemon --stacktrace
-            cp app/build/outputs/apk/debug/app-debug.apk dist/DotIsland-v1.0.apk
-            echo "APK generado con la firma consistente incluida en debug.keystore.base64 (actualizable encima sin desinstalar)."
+            cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
+            echo "APK generado con la firma consistente incluida en debug.keystore.base64 ($APK_OUT)."
           fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: DotIsland-APK
-          path: dist/DotIsland-v1.0.apk
+          path: ${{ env.APK_OUT }}
           retention-days: 30
 
       - name: Publish Single APK to GitHub Releases
@@ -112,16 +123,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG_NAME="v1.0"
-          RELEASE_TITLE="Dot Island v1.0 (APK)"
+          TAG_NAME="v${VERSION_NAME}"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
-            RELEASE_TITLE="Dot Island ${TAG_NAME}"
           fi
+          RELEASE_TITLE="Dot Island ${TAG_NAME} (APK)"
           if gh release view "$TAG_NAME" > /dev/null 2>&1; then
-            gh release upload "$TAG_NAME" dist/DotIsland-v1.0.apk --clobber
+            gh release upload "$TAG_NAME" "${APK_OUT}" --clobber
           else
-            gh release create "$TAG_NAME" dist/DotIsland-v1.0.apk \
+            gh release create "$TAG_NAME" "${APK_OUT}" \
               --title "$RELEASE_TITLE" \
-              --notes "Dot Island v1.0 • APK único con firma consistente para actualizar directamente desde la app sin perder ajustes ni permisos."
+              --notes "Dot Island ${TAG_NAME} • APK único con firma consistente para actualizar directamente desde la app sin perder ajustes ni permisos."
           fi

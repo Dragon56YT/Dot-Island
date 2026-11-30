@@ -1,5 +1,6 @@
 package com.example.core.system
 
+import android.Manifest
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.bluetooth.BluetoothClass
@@ -8,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.usb.UsbManager
 import android.media.AudioManager
@@ -17,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.view.Display
+import androidx.core.content.ContextCompat
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.BluetoothDeviceKind
 import com.example.domain.model.IslandEvent
@@ -26,6 +29,7 @@ class SystemBroadcastMonitor(
     private val context: Context,
     private val eventManager: IslandEventManager,
     private val onBluetoothBatteryChanged: ((deviceName: String, batteryPercent: Int?) -> Unit)? = null,
+    private val onOptimalChargeAlert: ((targetPercent: Int) -> Unit)? = null,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -36,6 +40,8 @@ class SystemBroadcastMonitor(
     private var displayListenerRegistered = false
     private var lastChargingState: Boolean? = null
     private var lastReportedFullLevel: Boolean = false
+    private var optimalTargetAlertedSession: Boolean = false
+    private var lastAlertedTargetPercent: Int? = null
     private var lastRingerMode: Int? = null
     private val connectedBtAddresses = mutableSetOf<String>()
 
@@ -184,6 +190,21 @@ class SystemBroadcastMonitor(
         val wasCharging = lastChargingState
         lastChargingState = isCharging
 
+        if (!isCharging) {
+            optimalTargetAlertedSession = false
+            lastAlertedTargetPercent = null
+        }
+
+        val prefs = eventManager.preferences.value
+        val targetPct = prefs.optimalChargeTargetPercent.coerceIn(70, 100)
+        if (isCharging && (
+                pct < (targetPct - 3) ||
+                    (lastAlertedTargetPercent != null && targetPct > lastAlertedTargetPercent!! && pct < targetPct)
+                )
+        ) {
+            optimalTargetAlertedSession = false
+        }
+
         if (wasCharging != null && wasCharging != isCharging) {
             eventManager.upsertEvent(
                 IslandEvent.BatteryEvent(
@@ -216,6 +237,30 @@ class SystemBroadcastMonitor(
         } else if (!isFull) {
             lastReportedFullLevel = false
         }
+
+        if (isCharging &&
+            prefs.enableOptimalChargeAlarm &&
+            pct >= targetPct &&
+            !optimalTargetAlertedSession
+        ) {
+            optimalTargetAlertedSession = true
+            lastAlertedTargetPercent = targetPct
+            eventManager.upsertEvent(
+                IslandEvent.BatteryEvent(
+                    id = "real_battery_charge_limit",
+                    levelPercent = pct,
+                    isCharging = true,
+                    isFastCharging = isFast,
+                    isFull = isFull,
+                    temperatureC = tempC,
+                    reachedTargetPercent = targetPct,
+                    isPersistent = false,
+                ),
+                autoExpandIfAllowed = true,
+                transientTimeoutSec = 8,
+            )
+            onOptimalChargeAlert?.invoke(targetPct)
+        }
     }
 
     private fun handlePowerTransition(connected: Boolean) {
@@ -235,7 +280,12 @@ class SystemBroadcastMonitor(
     }
 
     private fun handleBluetoothEvent(intent: Intent, connected: Boolean) {
-        if (!PermissionsChecker.snapshot(context).bluetoothConnectGranted) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val device = extractBluetoothDevice(intent) ?: return
         val address = device.address ?: return
         val devType = runCatching { device.type }.getOrDefault(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
@@ -266,7 +316,12 @@ class SystemBroadcastMonitor(
     }
 
     private fun handleBluetoothBatteryUpdate(intent: Intent) {
-        if (!PermissionsChecker.snapshot(context).bluetoothConnectGranted) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val device = extractBluetoothDevice(intent) ?: return
         val address = device.address ?: return
         val battery = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
@@ -298,6 +353,12 @@ class SystemBroadcastMonitor(
     }
 
     private fun classifyBluetoothDevice(device: BluetoothDevice): BluetoothDeviceKind {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return BluetoothDeviceKind.DEVICE
+        }
         val btClass = runCatching { device.bluetoothClass }.getOrNull() ?: return BluetoothDeviceKind.DEVICE
         return when (btClass.deviceClass) {
             BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
@@ -315,9 +376,9 @@ class SystemBroadcastMonitor(
         if (mode == -1) return
         eventManager.updateAudioProfileState(ringerMode = mode, isDndActive = eventManager.state.value.isDndActive)
 
-        if (!eventManager.preferences.value.showSystemModeAlerts) return
         val previous = lastRingerMode
         lastRingerMode = mode
+        if (!eventManager.preferences.value.showSystemModeAlerts) return
         if (previous == null || previous == mode) return
 
         val (title, subtitle) = when (mode) {

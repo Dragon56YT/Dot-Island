@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,7 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.prefs.IslandPreferences
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
+import androidx.compose.animation.core.snap
 import com.example.ui.island.DotIslandCapsule
+import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixGridBackdrop
 import com.example.ui.island.DotMatrixLedPulse
 import com.example.ui.island.IslandActionCallbacks
@@ -55,7 +58,6 @@ import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingPitchBlack
@@ -154,6 +156,7 @@ fun NothingSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable { onCheckedChange(!checked) }
             .padding(vertical = 4.dp),
@@ -267,20 +270,25 @@ fun <T> NothingOptionChips(
             val textColor = if (isSelected && accent == NothingWhite) NothingObsidian else NothingWhite
             Surface(
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(50))
                     .clickable { onSelect(option) },
                 shape = RoundedCornerShape(50),
                 color = bg,
                 border = BorderStroke(1.dp, if (isSelected) accent else NothingBorder),
             ) {
-                Text(
-                    text = labelOf(option),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = textColor,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    ),
+                Box(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = labelOf(option),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = textColor,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -334,6 +342,7 @@ fun LiveIslandPhoneBezelPreview(
     previewStage: IslandStage = state.stage,
 ) {
     val accent = LocalIslandAccent.current
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
     val previewState = androidx.compose.runtime.remember(state, previewStage) {
         if (state.stage == previewStage) state else state.copy(stage = previewStage)
     }
@@ -345,7 +354,7 @@ fun LiveIslandPhoneBezelPreview(
     val isExpandedBelowCamera = previewStage != IslandStage.COMPACT && prefs.expandBelowCamera
     val cameraDropPadding by animateDpAsState(
         targetValue = if (isExpandedBelowCamera) 30.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "preview_camera_drop",
     )
 
@@ -387,7 +396,7 @@ fun LiveIslandPhoneBezelPreview(
                             text = if (isExpandedBelowCamera) "BAJO CÁMARA • ACTIVO" else "VISTA PREVIA EN VIVO",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
-                                color = if (isExpandedBelowCamera) NothingEmerald else NothingGray,
+                                color = if (isExpandedBelowCamera) NothingEmerald else NothingGrayLight,
                                 fontSize = 9.sp,
                             ),
                         )
@@ -503,6 +512,7 @@ fun LiveIslandPhoneBezelPreview(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable { onSelectStage(stage) }
                             .testTag("preview_stage_${stage.name.lowercase()}"),

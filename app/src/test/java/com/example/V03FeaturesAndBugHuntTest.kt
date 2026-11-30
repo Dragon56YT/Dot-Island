@@ -123,33 +123,37 @@ class V03FeaturesAndBugHuntTest {
         val engine = InternalTimerEngine(manager).apply {
             onAutoDndChanged = { active -> dndHistory.add(active) }
         }
+        try {
+            engine.startPomodoro(focusMinutes = 25, breakMinutes = 5, cycles = 2, autoDnd = true)
+            assertEquals(PomodoroPhase.FOCUS, engine.snapshot.value.pomodoroPhase)
+            assertEquals(1, engine.snapshot.value.pomodoroCycle)
+            assertEquals(listOf(true), dndHistory)
 
-        engine.startPomodoro(focusMinutes = 25, breakMinutes = 5, cycles = 2, autoDnd = true)
-        assertEquals(PomodoroPhase.FOCUS, engine.snapshot.value.pomodoroPhase)
-        assertEquals(1, engine.snapshot.value.pomodoroCycle)
-        assertEquals(listOf(true), dndHistory)
+            // Pause turns DND off, resume restores DND on
+            engine.togglePauseResume()
+            assertEquals(listOf(true, false), dndHistory)
+            engine.togglePauseResume()
+            assertEquals(listOf(true, false, true), dndHistory)
 
-        // Pause turns DND off, resume restores DND on
-        engine.togglePauseResume()
-        assertEquals(listOf(true, false), dndHistory)
-        engine.togglePauseResume()
-        assertEquals(listOf(true, false, true), dndHistory)
+            // Skip Focus 1/2 -> Break 1/2 (DND turns off)
+            engine.skipPomodoroPhase()
+            assertEquals(PomodoroPhase.BREAK, engine.snapshot.value.pomodoroPhase)
+            assertEquals(listOf(true, false, true, false), dndHistory)
 
-        // Skip Focus 1/2 -> Break 1/2 (DND turns off)
-        engine.skipPomodoroPhase()
-        assertEquals(PomodoroPhase.BREAK, engine.snapshot.value.pomodoroPhase)
-        assertEquals(listOf(true, false, true, false), dndHistory)
+            // Skip Break 1/2 -> Focus 2/2 (DND turns back on)
+            engine.skipPomodoroPhase()
+            assertEquals(PomodoroPhase.FOCUS, engine.snapshot.value.pomodoroPhase)
+            assertEquals(2, engine.snapshot.value.pomodoroCycle)
+            assertEquals(listOf(true, false, true, false, true), dndHistory)
 
-        // Skip Break 1/2 -> Focus 2/2 (DND turns back on)
-        engine.skipPomodoroPhase()
-        assertEquals(PomodoroPhase.FOCUS, engine.snapshot.value.pomodoroPhase)
-        assertEquals(2, engine.snapshot.value.pomodoroCycle)
-        assertEquals(listOf(true, false, true, false, true), dndHistory)
-
-        // Stop restores DND off cleanly
-        engine.stopAndClear()
-        assertFalse(engine.snapshot.value.active)
-        assertEquals(listOf(true, false, true, false, true, false), dndHistory)
+            // Stop restores DND off cleanly
+            engine.stopAndClear()
+            assertFalse(engine.snapshot.value.active)
+            assertEquals(listOf(true, false, true, false, true, false), dndHistory)
+        } finally {
+            engine.stopAndClear()
+            manager.release()
+        }
     }
 
     @Test

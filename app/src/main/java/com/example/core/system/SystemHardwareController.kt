@@ -18,6 +18,8 @@ import com.example.core.engine.IslandEventManager
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.SystemExtraKind
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 class SystemHardwareController(
@@ -30,23 +32,60 @@ class SystemHardwareController(
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val clipboardManager =
+        context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    private val hardwareScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+    )
+
     private var backFlashCameraId: String? = null
     private var torchEnabled: Boolean = false
+    private var torchStrengthLevel: Int = 1
+    private var torchMaxStrengthLevel: Int = 1
+    private var torchSosActive: Boolean = false
+    private var sosJob: kotlinx.coroutines.Job? = null
     private var callbackRegistered = false
+    private var clipboardListenerRegistered = false
+    private var lastCapturedClipText: String = ""
     private var savedInterruptionFilterBeforePomodoro: Int? = null
     private val btBatteryByDeviceName = ConcurrentHashMap<String, Int>()
+
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        capturePrimaryClipboard()
+    }
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             if (cameraId == backFlashCameraId) {
                 torchEnabled = enabled
-                eventManager.updateTorchState(enabled)
+                if (!enabled && torchSosActive) {
+                    // Preserve SOS while SOS coroutine toggles flash off between pulses
+                    eventManager.updateTorchState(
+                        isOn = true,
+                        strengthLevel = torchStrengthLevel,
+                        maxStrengthLevel = torchMaxStrengthLevel,
+                        isSosActive = true,
+                    )
+                } else {
+                    eventManager.updateTorchState(
+                        isOn = enabled,
+                        strengthLevel = torchStrengthLevel,
+                        maxStrengthLevel = torchMaxStrengthLevel,
+                        isSosActive = torchSosActive,
+                    )
+                }
             }
         }
     }
 
     fun start() {
         refreshAudioProfileState()
+        if (!clipboardListenerRegistered) {
+            runCatching {
+                clipboardManager?.addPrimaryClipChangedListener(clipboardListener)
+                clipboardListenerRegistered = true
+            }
+        }
         val cm = cameraManager ?: return
         if (callbackRegistered) return
         runCatching {
@@ -59,7 +98,24 @@ class SystemHardwareController(
                 cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
 
-            if (backFlashCameraId != null) {
+            backFlashCameraId?.let { id ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val maxLevel = runCatching {
+                        cm.getCameraCharacteristics(id)
+                            .get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL)
+                    }.getOrNull() ?: 1
+                    torchMaxStrengthLevel = maxLevel.coerceAtLeast(1)
+                    torchStrengthLevel = torchStrengthLevel.coerceIn(1, torchMaxStrengthLevel)
+                } else {
+                    torchMaxStrengthLevel = 1
+                    torchStrengthLevel = 1
+                }
+                eventManager.updateTorchState(
+                    isOn = torchEnabled,
+                    strengthLevel = torchStrengthLevel,
+                    maxStrengthLevel = torchMaxStrengthLevel,
+                    isSosActive = torchSosActive,
+                )
                 cm.registerTorchCallback(torchCallback, mainHandler)
                 callbackRegistered = true
             }
@@ -67,6 +123,11 @@ class SystemHardwareController(
     }
 
     fun stop() {
+        stopSosLoop()
+        if (clipboardListenerRegistered) {
+            runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
+            clipboardListenerRegistered = false
+        }
         if (!callbackRegistered) return
         runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
         callbackRegistered = false
@@ -75,31 +136,174 @@ class SystemHardwareController(
     fun toggleFlashlight(): Boolean {
         val cm = cameraManager ?: return false
         val id = backFlashCameraId ?: return false
-        val next = !torchEnabled
-        val ok = runCatching {
-            cm.setTorchMode(id, next)
-            true
-        }.getOrDefault(false)
-
+        val next = !(torchEnabled || torchSosActive)
+        if (!next) {
+            stopSosLoop()
+        }
+        val ok = applyTorchHardwareState(cm, id, enabled = next, strength = torchStrengthLevel)
         if (ok) {
             torchEnabled = next
-            eventManager.updateTorchState(next)
-            if (next) {
-                eventManager.upsertEvent(
-                    IslandEvent.SystemExtraEvent(
-                        id = "sys_flashlight",
-                        kind = SystemExtraKind.FLASHLIGHT,
-                        title = "Linterna Glyph activa",
-                        subtitle = "Toca para apagar desde el panel",
-                        isPersistent = true,
-                    ),
-                    autoExpandIfAllowed = false,
-                )
-            } else {
-                eventManager.removeEvent("sys_flashlight")
-            }
+            eventManager.updateTorchState(
+                isOn = next,
+                strengthLevel = torchStrengthLevel,
+                maxStrengthLevel = torchMaxStrengthLevel,
+                isSosActive = false,
+            )
+            updateFlashlightIslandEvent(active = next)
         }
         return ok
+    }
+
+    fun setTorchStrengthLevel(level: Int): Boolean {
+        val clamped = level.coerceIn(1, torchMaxStrengthLevel.coerceAtLeast(1))
+        torchStrengthLevel = clamped
+        val cm = cameraManager
+        val id = backFlashCameraId
+        if (cm != null && id != null && !torchSosActive) {
+            val ok = applyTorchHardwareState(cm, id, enabled = true, strength = clamped)
+            if (ok) {
+                torchEnabled = true
+                updateFlashlightIslandEvent(active = true)
+            }
+        }
+        eventManager.updateTorchState(
+            isOn = torchEnabled || torchSosActive,
+            strengthLevel = clamped,
+            maxStrengthLevel = torchMaxStrengthLevel,
+            isSosActive = torchSosActive,
+        )
+        return true
+    }
+
+    fun toggleTorchSos(): Boolean {
+        val nextSos = !torchSosActive
+        if (!nextSos) {
+            stopSosLoop()
+            val cm = cameraManager
+            val id = backFlashCameraId
+            if (cm != null && id != null) {
+                applyTorchHardwareState(cm, id, enabled = false, strength = torchStrengthLevel)
+            }
+            torchEnabled = false
+            eventManager.updateTorchState(
+                isOn = false,
+                strengthLevel = torchStrengthLevel,
+                maxStrengthLevel = torchMaxStrengthLevel,
+                isSosActive = false,
+            )
+            updateFlashlightIslandEvent(active = false)
+            return true
+        }
+
+        val cm = cameraManager ?: return false
+        val id = backFlashCameraId ?: return false
+        torchSosActive = true
+        torchEnabled = true
+        eventManager.updateTorchState(
+            isOn = true,
+            strengthLevel = torchStrengthLevel,
+            maxStrengthLevel = torchMaxStrengthLevel,
+            isSosActive = true,
+        )
+        updateFlashlightIslandEvent(active = true, sos = true)
+
+        sosJob?.cancel()
+        sosJob = hardwareScope.launch {
+            // Morse SOS: ... --- ... (unit = 160ms)
+            val sequence = listOf(
+                true to 160L, false to 140L,
+                true to 160L, false to 140L,
+                true to 160L, false to 320L,
+                true to 420L, false to 140L,
+                true to 420L, false to 140L,
+                true to 420L, false to 320L,
+                true to 160L, false to 140L,
+                true to 160L, false to 140L,
+                true to 160L, false to 900L,
+            )
+            var idx = 0
+            while (torchSosActive) {
+                val (on, durationMs) = sequence[idx]
+                applyTorchHardwareState(cm, id, enabled = on, strength = torchStrengthLevel)
+                kotlinx.coroutines.delay(durationMs)
+                idx = (idx + 1) % sequence.size
+            }
+        }
+        return true
+    }
+
+    private fun stopSosLoop() {
+        torchSosActive = false
+        sosJob?.cancel()
+        sosJob = null
+    }
+
+    private fun applyTorchHardwareState(
+        cm: CameraManager,
+        cameraId: String,
+        enabled: Boolean,
+        strength: Int,
+    ): Boolean = runCatching {
+        if (!enabled) {
+            cm.setTorchMode(cameraId, false)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && torchMaxStrengthLevel > 1) {
+            cm.turnOnTorchWithStrengthLevel(cameraId, strength.coerceIn(1, torchMaxStrengthLevel))
+        } else {
+            cm.setTorchMode(cameraId, true)
+        }
+        true
+    }.getOrElse {
+        runCatching {
+            cm.setTorchMode(cameraId, enabled)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun updateFlashlightIslandEvent(active: Boolean, sos: Boolean = false) {
+        if (active) {
+            val subtitle = when {
+                sos -> "Baliza SOS Morse activa • Pulsa para detener"
+                torchMaxStrengthLevel > 1 -> "Intensidad $torchStrengthLevel/$torchMaxStrengthLevel • Desliza o ajusta"
+                else -> "Toca para ajustar o apagar desde la isla"
+            }
+            eventManager.upsertEvent(
+                IslandEvent.SystemExtraEvent(
+                    id = "sys_flashlight",
+                    kind = SystemExtraKind.FLASHLIGHT,
+                    title = if (sos) "Linterna SOS activa" else "Linterna Glyph activa",
+                    subtitle = subtitle,
+                    progress = if (torchMaxStrengthLevel > 1) {
+                        torchStrengthLevel.toFloat() / torchMaxStrengthLevel.toFloat()
+                    } else {
+                        null
+                    },
+                    isPersistent = true,
+                ),
+                autoExpandIfAllowed = false,
+            )
+        } else {
+            eventManager.removeEvent("sys_flashlight")
+        }
+    }
+
+    private fun capturePrimaryClipboard() {
+        if (!eventManager.preferences.value.enableClipVault) return
+        val cm = clipboardManager ?: return
+        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return
+        if (clip.itemCount <= 0) return
+        val text = runCatching {
+            clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+        }.getOrNull().orEmpty()
+        if (text.isBlank() || text == lastCapturedClipText) return
+        lastCapturedClipText = text
+        val label = clip.description?.label?.toString()?.takeIf { it.isNotBlank() } ?: "Portapapeles"
+        val looksOtp = Regex("""^\d{4,8}$""").matches(text)
+        eventManager.recordClipVaultItem(
+            text = text,
+            sourceLabel = label,
+            isOtp = looksOtp,
+            isQuickNote = false,
+        )
     }
 
     fun adjustMediaVolume(deltaSteps: Int): Int {
@@ -249,7 +453,7 @@ class SystemHardwareController(
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && d.type == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
         } ?: devices.firstOrNull { d ->
-            d.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && d.type == AudioDeviceInfo.TYPE_USB_HEADSET) ||
                 d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                 d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
         }
@@ -258,7 +462,7 @@ class SystemHardwareController(
             val label = when {
                 rawLabel.isNotBlank() -> rawLabel
                 preferred.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Audio Bluetooth"
-                preferred.type == AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio"
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && preferred.type == AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio"
                 else -> "Auriculares"
             }
             val battery = btBatteryByDeviceName[label]
@@ -282,13 +486,23 @@ class SystemHardwareController(
         return runCatching { context.startActivity(btIntent) }.isSuccess
     }
 
-    fun copyToClipboard(label: String, text: String): Boolean {
+    fun copyToClipboard(label: String, text: String, recordInVault: Boolean = true): Boolean {
         if (text.isBlank()) return false
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-        return runCatching {
+        val ok = runCatching {
             cm.setPrimaryClip(ClipData.newPlainText(label, text))
             true
         }.getOrDefault(false)
+        if (ok && recordInVault && eventManager.preferences.value.enableClipVault) {
+            lastCapturedClipText = text.trim()
+            eventManager.recordClipVaultItem(
+                text = text.trim(),
+                sourceLabel = label.ifBlank { "Clip" },
+                isOtp = Regex("""^\d{4,8}$""").matches(text.trim()),
+                isQuickNote = false,
+            )
+        }
+        return ok
     }
 
     fun launchCameraShortcut(): Boolean {

@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 class DotIslandViewModel(application: Application) : AndroidViewModel(application) {
@@ -55,10 +57,13 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     val actionDispatcher = IslandActionDispatcher(app)
 
-    // Immediate in-memory override during rapid continuous slider drags to keep preview 60fps
-    // while coalescing DataStore disk commits and overlay WindowManager layout updates.
+    // Immediate in-memory override during rapid slider drags and preset taps to keep preview 60fps
+    // while coalescing DataStore disk commits and preserving FIFO ordering.
     private val _optimisticPrefs = MutableStateFlow<IslandPreferences?>(null)
     private var sliderCommitJob: Job? = null
+    private var optimisticVersion = 0L
+    private var pendingSliderApplier: ((IslandPreferences) -> IslandPreferences)? = null
+    private val prefsWriteMutex = Mutex()
 
     val preferences: StateFlow<IslandPreferences> = combine(
         prefsRepo.preferencesFlow,
@@ -76,6 +81,9 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     val timerSnapshot: StateFlow<InternalTimerSnapshot> = app.timerEngine.snapshot
         .stateIn(viewModelScope, SharingStarted.Eagerly, InternalTimerSnapshot())
+
+    val timerSnapshots: StateFlow<List<InternalTimerSnapshot>> = app.timerEngine.snapshots
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val recorderSnapshot: StateFlow<RecorderSnapshot> = app.audioRecorder.snapshot
         .stateIn(viewModelScope, SharingStarted.Eagerly, RecorderSnapshot())
@@ -247,8 +255,17 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun resetAppearance() {
         sliderCommitJob?.cancel()
+        pendingSliderApplier = null
+        val gen = ++optimisticVersion
         _optimisticPrefs.value = null
-        viewModelScope.launch { prefsRepo.resetAppearanceDefaults() }
+        viewModelScope.launch {
+            prefsWriteMutex.withLock {
+                prefsRepo.resetAppearanceDefaults()
+                if (optimisticVersion == gen) {
+                    _optimisticPrefs.value = null
+                }
+            }
+        }
     }
 
     // --- Animation Updates ---
@@ -369,6 +386,32 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setEnableGlyphSync(enabled: Boolean) = updatePrefs { it.copy(enableGlyphSync = enabled) }
+    fun setEnableGlyphProgressBar(enabled: Boolean) = updatePrefs { it.copy(enableGlyphProgressBar = enabled) }
+    fun toggleEssentialPackage(packageName: String) = updatePrefs { prefs ->
+        val next = if (packageName in prefs.essentialPackages) {
+            prefs.essentialPackages - packageName
+        } else {
+            prefs.essentialPackages + packageName
+        }
+        prefs.copy(essentialPackages = next)
+    }
+    fun addEssentialSender(sender: String) {
+        val clean = sender.trim()
+        if (clean.isBlank()) return
+        updatePrefs { prefs ->
+            prefs.copy(essentialSenders = (prefs.essentialSenders + clean).distinctBy { it.lowercase() }.take(8))
+        }
+    }
+    fun removeEssentialSender(sender: String) = updatePrefs { prefs ->
+        prefs.copy(essentialSenders = prefs.essentialSenders.filterNot { it.equals(sender, ignoreCase = true) })
+    }
+    fun setEnableOptimalChargeAlarm(enabled: Boolean) = updatePrefs { it.copy(enableOptimalChargeAlarm = enabled) }
+    fun setOptimalChargeTargetPercent(percent: Int) = updatePrefs {
+        it.copy(optimalChargeTargetPercent = percent.coerceIn(70, 100))
+    }
+    fun setEnableClipVault(enabled: Boolean) = updatePrefs { it.copy(enableClipVault = enabled) }
+    fun setEnableBurstAntiSpam(enabled: Boolean) = updatePrefs { it.copy(enableBurstAntiSpam = enabled) }
+    fun setEnableLiveActivities(enabled: Boolean) = updatePrefs { it.copy(enableLiveActivities = enabled) }
     fun testGlyphSyncPulse() {
         val currentPrefs = preferences.value
         app.glyphSyncController.syncOnEvent(
@@ -423,14 +466,29 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleAppNotification(packageName: String, enabled: Boolean) {
-        viewModelScope.launch {
-            prefsRepo.setAppNotificationEnabled(packageName, enabled)
-        }
+        setAppNotificationRule(
+            packageName = packageName,
+            rule = if (enabled) AppNotificationRule.FOLLOW_GLOBAL else AppNotificationRule.BLOCKED,
+        )
     }
 
     fun setAppNotificationRule(packageName: String, rule: AppNotificationRule) {
-        viewModelScope.launch {
-            prefsRepo.setAppNotificationRule(packageName, rule)
+        updatePrefs { prefs ->
+            val nextRules = prefs.appNotificationRules.toMutableMap()
+            if (rule == AppNotificationRule.FOLLOW_GLOBAL) {
+                nextRules.remove(packageName)
+            } else {
+                nextRules[packageName] = rule
+            }
+            val nextBlocked = if (rule == AppNotificationRule.BLOCKED) {
+                prefs.blockedNotificationPackages + packageName
+            } else {
+                prefs.blockedNotificationPackages - packageName
+            }
+            prefs.copy(
+                blockedNotificationPackages = nextBlocked,
+                appNotificationRules = nextRules,
+            )
         }
     }
 
@@ -465,8 +523,18 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         val current = preferences.value
         val parsed = PreferencesRepository.importConfigJson(rawJson, current)
         return if (parsed != null) {
+            sliderCommitJob?.cancel()
+            pendingSliderApplier = null
+            val target = parsed.copy(onboardingCompleted = true)
+            val gen = ++optimisticVersion
+            _optimisticPrefs.value = target
             viewModelScope.launch {
-                prefsRepo.update { parsed.copy(onboardingCompleted = true) }
+                prefsWriteMutex.withLock {
+                    prefsRepo.update { target }
+                    if (optimisticVersion == gen) {
+                        _optimisticPrefs.value = null
+                    }
+                }
             }
             _configTransferStatus.value = "Configuración importada correctamente"
             true
@@ -548,10 +616,18 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
             autoDnd = preferences.value.autoDndOnPomodoro,
         )
     }
-    fun skipPomodoroPhase() = app.timerEngine.skipPomodoroPhase()
-    fun toggleTimerPause() = app.timerEngine.togglePauseResume()
-    fun addTimerMinute() = app.timerEngine.addTimeSeconds(60L)
-    fun stopTimer() = app.timerEngine.stopAndClear()
+    fun skipPomodoroPhase(timerId: String? = null) = app.timerEngine.skipPomodoroPhase(timerId)
+    fun toggleTimerPause(timerId: String? = null) = app.timerEngine.togglePauseResume(timerId)
+    fun addTimerMinute(timerId: String? = null) = app.timerEngine.addTimeSeconds(60L, timerId)
+    fun stopTimer(timerId: String? = null) = app.timerEngine.stopAndClear(timerId)
+
+    fun toggleFlashlight() = app.systemHardwareController.toggleFlashlight()
+    fun setTorchStrengthLevel(level: Int) = app.systemHardwareController.setTorchStrengthLevel(level)
+    fun toggleTorchSos() = app.systemHardwareController.toggleTorchSos()
+    fun addQuickClipNote(text: String) = actionDispatcher.onAddQuickClipNote(text)
+    fun copyClipItem(item: com.example.domain.model.ClipVaultItem) = actionDispatcher.onCopyClipItem(item)
+    fun deleteClipItem(clipId: String) = actionDispatcher.onDeleteClipItem(clipId)
+    fun clearClipVault() = actionDispatcher.onClearClipVault()
 
     fun selectRingerProfile(mode: Int) {
         app.systemHardwareController.setRingerProfile(mode)
@@ -579,19 +655,55 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun updateSliderPref(transform: (IslandPreferences) -> IslandPreferences) {
-        val next = transform(_optimisticPrefs.value ?: preferences.value)
+        val current = _optimisticPrefs.value ?: preferences.value
+        val next = transform(current)
+        val prevApplier = pendingSliderApplier
+        val composedApplier: (IslandPreferences) -> IslandPreferences = if (prevApplier == null) {
+            transform
+        } else {
+            { p -> transform(prevApplier(p)) }
+        }
+        pendingSliderApplier = composedApplier
+        val gen = ++optimisticVersion
         _optimisticPrefs.value = next
         sliderCommitJob?.cancel()
         sliderCommitJob = viewModelScope.launch {
             delay(90L)
-            prefsRepo.update(transform)
-            _optimisticPrefs.value = null
+            val applierToCommit = pendingSliderApplier ?: return@launch
+            pendingSliderApplier = null
+            prefsWriteMutex.withLock {
+                prefsRepo.update(applierToCommit)
+                if (optimisticVersion == gen) {
+                    _optimisticPrefs.value = null
+                }
+            }
         }
     }
 
     private fun updatePrefs(transform: (IslandPreferences) -> IslandPreferences) {
+        val pendingSlider = pendingSliderApplier
+        pendingSliderApplier = null
         sliderCommitJob?.cancel()
-        _optimisticPrefs.value = null
-        viewModelScope.launch { prefsRepo.update(transform) }
+        val combinedTransform: (IslandPreferences) -> IslandPreferences = if (pendingSlider != null) {
+            { p -> transform(pendingSlider(p)) }
+        } else {
+            transform
+        }
+        val optimisticBase = _optimisticPrefs.value
+        val next = if (optimisticBase != null) {
+            transform(optimisticBase)
+        } else {
+            combinedTransform(preferences.value)
+        }
+        val gen = ++optimisticVersion
+        _optimisticPrefs.value = next
+        viewModelScope.launch {
+            prefsWriteMutex.withLock {
+                prefsRepo.update(combinedTransform)
+                if (optimisticVersion == gen) {
+                    _optimisticPrefs.value = null
+                }
+            }
+        }
     }
 }

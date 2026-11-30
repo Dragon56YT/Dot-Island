@@ -8,6 +8,7 @@ import com.example.core.system.DotNotificationListenerService
 import com.example.data.prefs.DismissSwipeBehavior
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.AdjustmentHudKind
+import com.example.domain.model.ClipVaultItem
 import com.example.domain.model.IslandEvent
 import com.example.ui.island.IslandActionCallbacks
 
@@ -70,6 +71,64 @@ class IslandActionDispatcher(
         app.systemHardwareController.toggleFlashlight()
     }
 
+    override fun onSetTorchStrength(level: Int) {
+        app.systemHardwareController.setTorchStrengthLevel(level)
+    }
+
+    override fun onToggleTorchSos() {
+        app.systemHardwareController.toggleTorchSos()
+    }
+
+    override fun onCopyClipItem(item: ClipVaultItem) {
+        val state = app.eventManager.state.value
+        val prefs = app.eventManager.preferences.value
+        if (state.isDeviceLocked && prefs.privacyMaskOnLockscreen) {
+            app.eventManager.triggerFeedbackShake()
+            app.eventManager.collapseToCompact()
+            return
+        }
+        val ok = app.systemHardwareController.copyToClipboard(
+            label = item.sourceLabel,
+            text = item.text,
+            recordInVault = false,
+        )
+        if (ok) {
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.VOLUME,
+                levelPercent = 100,
+                label = if (item.isOtp) "OTP ${item.text} COPIADO" else "CLIP COPIADO",
+            )
+        } else {
+            app.eventManager.triggerFeedbackShake()
+        }
+    }
+
+    override fun onAddQuickClipNote(text: String) {
+        val state = app.eventManager.state.value
+        val prefs = app.eventManager.preferences.value
+        if (state.isDeviceLocked && prefs.privacyMaskOnLockscreen) {
+            app.eventManager.triggerFeedbackShake()
+            return
+        }
+        val clean = text.trim()
+        if (clean.isNotBlank()) {
+            app.eventManager.recordClipVaultItem(
+                text = clean,
+                sourceLabel = "Nota rápida",
+                isOtp = false,
+                isQuickNote = true,
+            )
+        }
+    }
+
+    override fun onDeleteClipItem(clipId: String) {
+        app.eventManager.removeClipVaultItem(clipId)
+    }
+
+    override fun onClearClipVault() {
+        app.eventManager.clearClipVault()
+    }
+
     override fun onCallAnswer(event: IslandEvent.CallEvent) {
         if (event.isDemo) {
             app.eventManager.answerDemoCall()
@@ -105,7 +164,7 @@ class IslandActionDispatcher(
             event.isExternal -> {
                 event.externalToggleIntent?.let { sendPendingIntentSafely(it) }
             }
-            else -> app.timerEngine.togglePauseResume()
+            else -> app.timerEngine.togglePauseResume(event.id)
         }
     }
 
@@ -116,19 +175,23 @@ class IslandActionDispatcher(
                 event.externalCancelIntent?.let { sendPendingIntentSafely(it) }
                 app.eventManager.removeEvent(event.id)
             }
-            else -> app.timerEngine.stopAndClear()
+            else -> app.timerEngine.stopTimer(event.id)
         }
     }
 
     override fun onTimerAddMinute(event: IslandEvent.TimerEvent) {
         when {
             event.isDemo -> app.eventManager.addTimeToDemoTimer(60L)
-            !event.isExternal && !event.isStopwatch -> app.timerEngine.addTimeSeconds(60L)
+            !event.isExternal && !event.isStopwatch -> app.timerEngine.addTimeSeconds(60L, event.id)
         }
     }
 
     override fun onSkipPomodoroPhase() {
         app.timerEngine.skipPomodoroPhase()
+    }
+
+    override fun onSkipPomodoroPhase(timerId: String) {
+        app.timerEngine.skipPomodoroPhase(timerId)
     }
 
     override fun onStartPomodoro() {

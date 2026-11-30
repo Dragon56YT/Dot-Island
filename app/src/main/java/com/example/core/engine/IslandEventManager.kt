@@ -19,10 +19,12 @@ import com.example.domain.model.AdjustmentHudKind
 import com.example.domain.model.AdjustmentHudState
 import com.example.domain.model.BluetoothDeviceKind
 import com.example.domain.model.CallState
+import com.example.domain.model.ClipVaultItem
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
+import com.example.domain.model.LiveActivityKind
 import com.example.domain.model.NetworkSpeedSnapshot
 import com.example.domain.model.SystemExtraKind
 import com.example.domain.model.TurnDirection
@@ -100,6 +102,7 @@ class IslandEventManager(
         event: IslandEvent,
         autoExpandIfAllowed: Boolean = true,
         transientTimeoutSec: Int? = null,
+        suppressAlertPulse: Boolean = false,
     ) {
         val prefs = _preferences.value
         val previousPrimaryId = _state.value.primaryEvent?.id
@@ -108,7 +111,13 @@ class IslandEventManager(
 
         val contentUpdatedOnExisting = when {
             existingEvent is IslandEvent.NotificationEvent && event is IslandEvent.NotificationEvent ->
-                existingEvent.message != event.message || existingEvent.sender != event.sender
+                existingEvent.message != event.message ||
+                    existingEvent.sender != event.sender ||
+                    existingEvent.burstCount != event.burstCount
+            existingEvent is IslandEvent.LiveActivityEvent && event is IslandEvent.LiveActivityEvent ->
+                existingEvent.primaryMetric != event.primaryMetric ||
+                    existingEvent.statusBadge != event.statusBadge ||
+                    existingEvent.subtitle != event.subtitle
             existingEvent is IslandEvent.SystemExtraEvent && event is IslandEvent.SystemExtraEvent ->
                 existingEvent.title != event.title || existingEvent.subtitle != event.subtitle
             existingEvent is IslandEvent.TimerEvent && event is IslandEvent.TimerEvent ->
@@ -247,7 +256,7 @@ class IslandEventManager(
             }
         }
 
-        if (isIncomingAlert && prefs.enableGlyphSync && prefs.islandEnabled) {
+        if (!suppressAlertPulse && isIncomingAlert && prefs.enableGlyphSync && prefs.islandEnabled) {
             onGlyphAlertHook?.invoke(normalizedEvent.category)
         }
 
@@ -309,13 +318,17 @@ class IslandEventManager(
     }
 
     fun reconcileActiveNotifications(activeSbnKeys: Set<String>) {
-        val trackedPrefixes = listOf("notif_", "call_", "nav_", "ext_timer_", "sys_")
+        val trackedPrefixes = listOf("notif_", "call_", "nav_", "ext_timer_", "sys_", "live_")
         val staleIds = _state.value.activeEvents.mapNotNull { ev ->
             if (ev.isDemo) return@mapNotNull null
             if (ev is IslandEvent.NotificationEvent && ev.isLocallySuppressed) return@mapNotNull null
             val prefix = trackedPrefixes.firstOrNull { ev.id.startsWith(it) } ?: return@mapNotNull null
             // Keep internal system events like sys_ringer / sys_dnd / sys_usb / sys_flashlight
             if (prefix == "sys_" && ev.id in SYSTEM_INTERNAL_IDS) return@mapNotNull null
+            if (prefix == "live_") {
+                val liveKey = (ev as? IslandEvent.LiveActivityEvent)?.sbnKey
+                return@mapNotNull if (liveKey != null && liveKey !in activeSbnKeys) ev.id else null
+            }
             val key = ev.id.removePrefix(prefix)
             if (key !in activeSbnKeys) ev.id else null
         }
@@ -330,6 +343,38 @@ class IslandEventManager(
 
     fun clearRecentNotifications() {
         _state.update { it.copy(recentNotifications = emptyList()) }
+    }
+
+    fun recordClipVaultItem(
+        text: String,
+        sourceLabel: String = "Portapapeles",
+        isOtp: Boolean = false,
+        isQuickNote: Boolean = false,
+    ) {
+        val clean = text.trim().take(240)
+        if (clean.isBlank()) return
+        if (!_preferences.value.enableClipVault) return
+        val item = ClipVaultItem(
+            id = "clip_${System.currentTimeMillis()}_${clean.hashCode()}",
+            text = clean,
+            sourceLabel = sourceLabel.ifBlank { "Clip" },
+            isOtp = isOtp,
+            isQuickNote = isQuickNote,
+        )
+        _state.update { current ->
+            val deduped = current.clipVault.filterNot { it.text == clean }
+            current.copy(clipVault = (listOf(item) + deduped).take(MAX_CLIP_VAULT_ITEMS))
+        }
+    }
+
+    fun removeClipVaultItem(clipId: String) {
+        _state.update { current ->
+            current.copy(clipVault = current.clipVault.filterNot { it.id == clipId })
+        }
+    }
+
+    fun clearClipVault() {
+        _state.update { it.copy(clipVault = emptyList()) }
     }
 
     private fun purgeBlockedNotifications(prefs: IslandPreferences) {
@@ -375,8 +420,20 @@ class IslandEventManager(
         _state.update { it.copy(batteryLevel = level, isCharging = isCharging) }
     }
 
-    fun updateTorchState(isOn: Boolean) {
-        _state.update { it.copy(isTorchOn = isOn) }
+    fun updateTorchState(
+        isOn: Boolean,
+        strengthLevel: Int = _state.value.torchStrengthLevel,
+        maxStrengthLevel: Int = _state.value.torchMaxStrengthLevel,
+        isSosActive: Boolean = _state.value.isTorchSosActive,
+    ) {
+        _state.update {
+            it.copy(
+                isTorchOn = isOn,
+                torchStrengthLevel = strengthLevel.coerceAtLeast(1),
+                torchMaxStrengthLevel = maxStrengthLevel.coerceAtLeast(1),
+                isTorchSosActive = isSosActive,
+            )
+        }
     }
 
     fun updateNetworkSpeed(snapshot: NetworkSpeedSnapshot) {
@@ -754,6 +811,7 @@ class IslandEventManager(
                 is IslandEvent.CallEvent -> event.packageName
                 is IslandEvent.NavigationEvent -> event.packageName
                 is IslandEvent.TimerEvent -> event.packageName
+                is IslandEvent.LiveActivityEvent -> event.packageName
                 else -> null
             }
             if (!sourcePackage.isNullOrBlank() && sourcePackage != context.packageName) {
@@ -839,6 +897,7 @@ class IslandEventManager(
         is IslandEvent.RecordingEvent -> event.copy(timestampMs = timestampMs)
         is IslandEvent.BluetoothEvent -> event.copy(timestampMs = timestampMs)
         is IslandEvent.BatteryEvent -> event.copy(timestampMs = timestampMs)
+        is IslandEvent.LiveActivityEvent -> event.copy(timestampMs = timestampMs)
         is IslandEvent.SystemExtraEvent -> event.copy(timestampMs = timestampMs)
     }
 
@@ -965,6 +1024,57 @@ class IslandEventManager(
                     isDemo = true,
                 ),
             )
+            DemoScenario.SPORTS -> upsertEvent(
+                IslandEvent.LiveActivityEvent(
+                    id = "demo_live_sports",
+                    kind = LiveActivityKind.SPORTS,
+                    title = "Real Madrid 2 - 1 Barça",
+                    subtitle = "68' • LaLiga EA Sports • Santiago Bernabéu",
+                    primaryMetric = "2-1",
+                    secondaryTag = "68'",
+                    teamAName = "RMA",
+                    teamAScore = "2",
+                    teamBName = "FCB",
+                    teamBScore = "1",
+                    statusBadge = "68' EN VIVO",
+                    appName = "Sofascore",
+                    packageName = context.packageName,
+                    isPersistent = true,
+                    isDemo = true,
+                ),
+            )
+            DemoScenario.DELIVERY -> upsertEvent(
+                IslandEvent.LiveActivityEvent(
+                    id = "demo_live_delivery",
+                    kind = LiveActivityKind.DELIVERY,
+                    title = "Paquete Amazon Prime",
+                    subtitle = "A 3 paradas • Repartidor en tu zona",
+                    primaryMetric = "18:35",
+                    secondaryTag = "REPARTO",
+                    progress = 0.78f,
+                    statusBadge = "EN REPARTO",
+                    appName = "Amazon",
+                    packageName = context.packageName,
+                    isPersistent = true,
+                    isDemo = true,
+                ),
+            )
+            DemoScenario.FLIGHT -> upsertEvent(
+                IslandEvent.LiveActivityEvent(
+                    id = "demo_live_flight",
+                    kind = LiveActivityKind.FLIGHT,
+                    title = "IB3162 • MAD → LHR",
+                    subtitle = "Puerta B14 • Embarque abierto en Terminal 4",
+                    primaryMetric = "P.B14",
+                    secondaryTag = "EMBARQUE",
+                    progress = 0.55f,
+                    statusBadge = "EMBARQUE",
+                    appName = "Iberia",
+                    packageName = context.packageName,
+                    isPersistent = true,
+                    isDemo = true,
+                ),
+            )
         }
     }
 
@@ -1084,9 +1194,24 @@ class IslandEventManager(
         }
     }
 
+    fun release() {
+        autoCollapseJob?.cancel()
+        autoCollapseJob = null
+        demoTickerJob?.cancel()
+        demoTickerJob = null
+        hudClearJob?.cancel()
+        hudClearJob = null
+        glyphPulseJob?.cancel()
+        glyphPulseJob = null
+        transientExpiryJobs.values.forEach { it.cancel() }
+        transientExpiryJobs.clear()
+        (scope.coroutineContext[Job])?.cancel()
+    }
+
     companion object {
         const val MAX_ACTIVE_EVENTS = 12
         const val MAX_RECENT_NOTIFICATIONS = 8
+        const val MAX_CLIP_VAULT_ITEMS = 5
         private val SYSTEM_INTERNAL_IDS = setOf("sys_ringer", "sys_dnd", "sys_usb", "sys_flashlight")
     }
 }
@@ -1102,4 +1227,7 @@ enum class DemoScenario(val label: String, val tag: String) {
     RECORDING("Grabación", "REC"),
     POMODORO("Pomodoro", "FOCUS"),
     DOWNLOAD("Descarga", "NET"),
+    SPORTS("Partido", "LIVE"),
+    DELIVERY("Paquete", "ENVÍO"),
+    FLIGHT("Vuelo", "FLY"),
 }

@@ -53,7 +53,6 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingSurfaceElevated
@@ -166,7 +165,7 @@ fun QuickReplySection(
                         if (draftText.isEmpty()) {
                             Text(
                                 text = "Escribe tu respuesta...",
-                                style = MaterialTheme.typography.bodySmall.copy(color = NothingGray),
+                                style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                                 maxLines = 1,
                             )
                         }

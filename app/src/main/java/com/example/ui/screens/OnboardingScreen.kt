@@ -5,6 +5,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -63,6 +66,7 @@ import com.example.R
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.ui.components.NothingCard
+import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixGridBackdrop
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.LocalIslandAccent
@@ -84,6 +88,7 @@ fun OnboardingScreen(
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var step by remember { mutableIntStateOf(0) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -124,11 +129,21 @@ fun OnboardingScreen(
                     )
                     Text(
                         text = "0${step + 1}/02",
-                        style = MaterialTheme.typography.labelLarge.copy(color = NothingGray),
+                        style = MaterialTheme.typography.labelLarge.copy(color = NothingGrayLight),
                     )
                 }
 
-                AnimatedContent(targetState = step, label = "onboarding_step") { currentStep ->
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            androidx.compose.animation.fadeIn() togetherWith androidx.compose.animation.fadeOut()
+                        }
+                    },
+                    label = "onboarding_step",
+                ) { currentStep ->
                     if (currentStep == 0) {
                         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             Surface(
@@ -155,7 +170,7 @@ fun OnboardingScreen(
                                 ),
                             )
                             Text(
-                                text = "Una cápsula dinámica diseñada para integrarse con la cámara frontal de Nothing Phone (3a). Música, llamadas, navegación, temporizadores y notificaciones con física fluida y precisión dot-matrix.",
+                                text = "Una cápsula dinámica diseñada para integrarse con la cámara frontal de Nothing Phone (3a) y sincronizarse con los LEDs Glyph. Música, llamadas, Live Activities, temporizadores y avisos con precisión dot-matrix.",
                                 style = MaterialTheme.typography.bodyLarge.copy(color = NothingGrayLight),
                             )
 

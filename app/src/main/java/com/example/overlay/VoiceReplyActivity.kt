@@ -16,6 +16,7 @@ import com.example.DotIslandApplication
 class VoiceReplyActivity : ComponentActivity() {
 
     private var targetEventId: String? = null
+    private var launchedSpeech: Boolean = false
 
     private val speechLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -33,8 +34,14 @@ class VoiceReplyActivity : ComponentActivity() {
         overridePendingTransition(0, 0)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_LAUNCHED_SPEECH, launchedSpeech)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        launchedSpeech = savedInstanceState?.getBoolean(KEY_LAUNCHED_SPEECH, false) == true
         val app = application as? DotIslandApplication
         val kg = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
         val locked = app?.eventManager?.state?.value?.isDeviceLocked == true || (kg?.isKeyguardLocked == true)
@@ -50,20 +57,24 @@ class VoiceReplyActivity : ComponentActivity() {
             return
         }
 
-        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
-        runCatching {
-            speechLauncher.launch(speechIntent)
-        }.onFailure {
-            (application as? DotIslandApplication)?.eventManager?.triggerFeedbackShake()
-            finish()
+        if (savedInstanceState == null && !launchedSpeech) {
+            launchedSpeech = true
+            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            runCatching {
+                speechLauncher.launch(speechIntent)
+            }.onFailure {
+                (application as? DotIslandApplication)?.eventManager?.triggerFeedbackShake()
+                finish()
+            }
         }
     }
 
     companion object {
+        private const val KEY_LAUNCHED_SPEECH = "key_launched_speech"
         const val EXTRA_EVENT_ID = "extra_voice_reply_event_id"
         const val EXTRA_PROMPT = "extra_voice_reply_prompt"
 

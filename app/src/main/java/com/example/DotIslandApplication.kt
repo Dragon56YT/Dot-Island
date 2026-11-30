@@ -134,6 +134,13 @@ class DotIslandApplication : Application() {
                     systemHardwareController.clearBluetoothBattery(deviceName)
                 }
             },
+            onOptimalChargeAlert = { _ ->
+                val currentPrefs = eventManager.preferences.value
+                if (currentPrefs.islandEnabled && currentPrefs.enableGlyphSync) {
+                    glyphSyncController.syncChargeAlarmPulse(currentPrefs.enableHaptics)
+                    eventManager.triggerGlyphVisualPulse(1200L)
+                }
+            },
         )
         timerEngine = InternalTimerEngine(eventManager).apply {
             onAutoDndChanged = { active ->
@@ -190,6 +197,41 @@ class DotIslandApplication : Application() {
                     isScreenInteractive = interactive,
                     enabledInPrefs = enabled,
                 )
+            }
+        }
+
+        // Glyph Real-Time Progress Bar & Essential VIP continuous rear LED pulse
+        appScope.launch {
+            combine(
+                eventManager.state,
+                eventManager.preferences,
+            ) { state, prefs ->
+                val glyphReady = prefs.islandEnabled && prefs.enableGlyphSync
+                val essentialActive = glyphReady && state.hasEssentialNotification
+                val progressFraction = if (glyphReady && prefs.enableGlyphProgressBar) {
+                    val activeTimer = state.activeEvents.filterIsInstance<IslandEvent.TimerEvent>()
+                        .firstOrNull { !it.isStopwatch && it.totalMs > 0L && it.isRunning }
+                    val activeDownload = state.activeEvents.filterIsInstance<IslandEvent.SystemExtraEvent>()
+                        .firstOrNull { it.progress != null }
+                    val activeLive = state.activeEvents.filterIsInstance<IslandEvent.LiveActivityEvent>()
+                        .firstOrNull { it.progress != null }
+                    when {
+                        activeTimer != null -> (activeTimer.currentMs.toFloat() / activeTimer.totalMs.toFloat()).coerceIn(0f, 1f)
+                        activeDownload?.progress != null -> activeDownload.progress.coerceIn(0f, 1f)
+                        activeLive?.progress != null -> activeLive.progress.coerceIn(0f, 1f)
+                        else -> null
+                    }
+                } else {
+                    null
+                }
+                essentialActive to progressFraction
+            }.distinctUntilChanged().collect { (essentialActive, progressFraction) ->
+                glyphSyncController.setEssentialPulseActive(essentialActive)
+                if (progressFraction != null) {
+                    glyphSyncController.syncProgress(progressFraction)
+                } else {
+                    glyphSyncController.clearProgress()
+                }
             }
         }
     }
@@ -343,6 +385,23 @@ class DotIslandApplication : Application() {
         } else {
             runCatching { stopService(intent) }
             refreshOverlayHostStatus()
+        }
+    }
+
+    override fun onTerminate() {
+        super.onTerminate()
+        runCatching { systemBroadcastMonitor.stop() }
+        runCatching { mediaSessionMonitor.stop() }
+        runCatching { audioVisualizerMonitor.stop() }
+        runCatching { systemHardwareController.stop() }
+        runCatching { networkSpeedMonitor.stop() }
+        runCatching { glyphSyncController.release() }
+        runCatching { timerEngine.stopAndClear() }
+        runCatching { audioRecorder.stopRecording() }
+        runCatching { audioRecorder.stopPlayback() }
+        runCatching { eventManager.release() }
+        runCatching {
+            (appScope.coroutineContext[kotlinx.coroutines.Job])?.cancel()
         }
     }
 }

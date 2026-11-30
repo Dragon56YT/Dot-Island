@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,7 +64,6 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingPitchBlack
@@ -228,6 +228,10 @@ fun CalibratorScreen(
                                         onHorizontalOffsetChange(dragX)
                                         onVerticalOffsetChange(dragY)
                                     },
+                                    onDragCancel = {
+                                        dragX = prefs.horizontalOffsetDp
+                                        dragY = prefs.verticalOffsetDp
+                                    },
                                 )
                             }
                             .testTag("calibrator_draggable_pill"),
@@ -252,9 +256,11 @@ fun CalibratorScreen(
                                 text = "ARRASTRA",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 8.sp,
+                                    fontSize = 9.sp,
                                     color = NothingWhite,
                                 ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

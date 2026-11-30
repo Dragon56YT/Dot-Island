@@ -1,5 +1,7 @@
 package com.example.overlay
 
+import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -45,8 +47,7 @@ class DotIslandTileService : TileService() {
                     )
                     startActivityAndCollapse(pendingIntent)
                 } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(targetIntent)
+                    launchLegacySettingsAndCollapse(targetIntent)
                 }
             }
             return
@@ -59,6 +60,12 @@ class DotIslandTileService : TileService() {
             app.syncOverlayService(nextEnabled)
             updateTileUi(active = nextEnabled, hasOverlay = true)
         }
+    }
+
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun launchLegacySettingsAndCollapse(intent: Intent) {
+        startActivityAndCollapse(intent)
     }
 
     override fun onDestroy() {
