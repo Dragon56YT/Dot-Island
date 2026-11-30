@@ -84,5 +84,5 @@ gradle :app:testDebugUnitTest
 ## Disclaimer & License
 
 - Dot Island is an independent open-source community project and is **not affiliated with or endorsed by Nothing Technology Limited**.
-- Created by **[@AlejandroArbos](https://github.com/Dragon56YT)**.
+- Created by **[@Dragon56YT](https://github.com/Dragon56YT)**.
 - Licensed under [**CC BY-NC 4.0**](LICENSE).
