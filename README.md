@@ -1,7 +1,5 @@
 # Dot Island 
 
-##  WORKING ON THE ENGLISH VERSION; RELEASE TOMORROW
-
 **A native Dynamic Island & Glyph Sync experience built for Nothing Phone (3a)**, inspired by **Nothing OS 5.0**. Written 100% in **Kotlin + Jetpack Compose** with strictly on-device processing — no servers, no analytics, and no telemetry.
 
 [![Build Dot Island APK](https://github.com/Dragon56YT/Dot-Island/blob/main/IMG.jpg)](https://github.com/AlejandroArbos/DotIsland/actions/workflows/build-apk.yml)
