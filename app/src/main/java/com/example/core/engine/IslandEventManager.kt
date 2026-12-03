@@ -28,6 +28,9 @@ import com.example.domain.model.LiveActivityKind
 import com.example.domain.model.NetworkSpeedSnapshot
 import com.example.domain.model.SystemExtraKind
 import com.example.domain.model.TurnDirection
+import com.example.ui.i18n.AppStringsCatalog
+import com.example.ui.i18n.IslandStrings
+import com.example.ui.i18n.ServiceStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,6 +72,12 @@ class IslandEventManager(
     private var lastMultiEventMode: MultiEventMode = MultiEventMode.SHOW_COUNT_BADGE
     private var lastQueueBehaviorMode: QueueBehaviorMode = QueueBehaviorMode.LATEST_FIRST
     private var lastIslandEnabled: Boolean? = null
+
+    private fun currentIslandStrings(): IslandStrings =
+        AppStringsCatalog.forLanguage(_preferences.value.appLanguage).island
+
+    private fun currentServiceStrings(): ServiceStrings =
+        AppStringsCatalog.forLanguage(_preferences.value.appLanguage).service
 
     init {
         scope.launch {
@@ -347,7 +356,7 @@ class IslandEventManager(
 
     fun recordClipVaultItem(
         text: String,
-        sourceLabel: String = "Portapapeles",
+        sourceLabel: String = "",
         isOtp: Boolean = false,
         isQuickNote: Boolean = false,
     ) {
@@ -357,7 +366,7 @@ class IslandEventManager(
         val item = ClipVaultItem(
             id = "clip_${System.currentTimeMillis()}_${clean.hashCode()}",
             text = clean,
-            sourceLabel = sourceLabel.ifBlank { "Clip" },
+            sourceLabel = sourceLabel.ifBlank { currentServiceStrings().clipboardLabel },
             isOtp = isOtp,
             isQuickNote = isQuickNote,
         )
@@ -498,7 +507,7 @@ class IslandEventManager(
             triggerFeedbackShake()
             return false
         }
-        val previewLabel = "Tú: $cleanText"
+        val previewLabel = currentIslandStrings().replyYouPrefix(cleanText)
         _state.update { current ->
             current.copy(
                 activeEvents = current.activeEvents.map { ev ->
@@ -912,6 +921,7 @@ class IslandEventManager(
     // --- Visual Demo Mode Sandbox (Clearly tagged isDemo = true) ---
 
     fun triggerDemoScenario(scenario: DemoScenario) {
+        val svc = currentServiceStrings()
         when (scenario) {
             DemoScenario.MUSIC -> upsertEvent(
                 IslandEvent.MediaEvent(
@@ -930,17 +940,17 @@ class IslandEventManager(
                 IslandEvent.CallEvent(
                     id = "demo_call",
                     callerName = "Carl Pei",
-                    subtitle = "Llamada entrante • HD Voice",
+                    subtitle = svc.demoCallSubtitle,
                     callState = CallState.RINGING,
                     startedAtElapsedMs = SystemClock.elapsedRealtime(),
-                    appName = "Teléfono",
+                    appName = svc.demoPhoneAppName,
                     isDemo = true,
                 ),
             )
             DemoScenario.NAVIGATION -> upsertEvent(
                 IslandEvent.NavigationEvent(
                     id = "demo_nav",
-                    instruction = "Gira a la derecha en Gran Vía",
+                    instruction = svc.demoNavInstruction,
                     distanceText = "180 m",
                     etaText = "12 min • 4.2 km",
                     turnDirection = TurnDirection.RIGHT,
@@ -952,9 +962,9 @@ class IslandEventManager(
                 IslandEvent.NotificationEvent(
                     id = "demo_notif",
                     packageName = context.packageName,
-                    appName = "Mensajes",
+                    appName = svc.demoNotifAppName,
                     sender = "Elena Martín",
-                    message = "¿Probamos las animaciones Ultra de Dot Island?",
+                    message = svc.demoNotifMessage,
                     isMessaging = true,
                     isDemo = true,
                 ),
@@ -994,7 +1004,7 @@ class IslandEventManager(
             DemoScenario.RECORDING -> upsertEvent(
                 IslandEvent.RecordingEvent(
                     id = "demo_rec",
-                    label = "Nota de voz",
+                    label = svc.demoRecLabel,
                     elapsedMs = 24_000L,
                     isRecording = true,
                     isPaused = false,
@@ -1006,8 +1016,8 @@ class IslandEventManager(
                 IslandEvent.SystemExtraEvent(
                     id = "demo_extra",
                     kind = SystemExtraKind.FOCUS_POMODORO,
-                    title = "Sesión Deep Work",
-                    subtitle = "Bloque 2/4 • Sin distracciones",
+                    title = svc.demoPomodoroTitle,
+                    subtitle = svc.demoPomodoroSub,
                     progress = 0.65f,
                     isPersistent = true,
                     isDemo = true,
@@ -1017,7 +1027,7 @@ class IslandEventManager(
                 IslandEvent.SystemExtraEvent(
                     id = "demo_download",
                     kind = SystemExtraKind.NETWORK_SPEED,
-                    title = "Descarga activa • 14.8 MB/s",
+                    title = svc.demoDownloadTitle,
                     subtitle = "Wi-Fi 6 • ↑ 1.2 MB/s",
                     progress = 0.72f,
                     isPersistent = true,
@@ -1036,7 +1046,7 @@ class IslandEventManager(
                     teamAScore = "2",
                     teamBName = "FCB",
                     teamBScore = "1",
-                    statusBadge = "68' EN VIVO",
+                    statusBadge = svc.demoSportsBadge,
                     appName = "Sofascore",
                     packageName = context.packageName,
                     isPersistent = true,
@@ -1047,12 +1057,12 @@ class IslandEventManager(
                 IslandEvent.LiveActivityEvent(
                     id = "demo_live_delivery",
                     kind = LiveActivityKind.DELIVERY,
-                    title = "Paquete Amazon Prime",
-                    subtitle = "A 3 paradas • Repartidor en tu zona",
+                    title = svc.demoDeliveryTitle,
+                    subtitle = svc.demoDeliverySub,
                     primaryMetric = "18:35",
-                    secondaryTag = "REPARTO",
+                    secondaryTag = svc.demoDeliveryTag,
                     progress = 0.78f,
-                    statusBadge = "EN REPARTO",
+                    statusBadge = svc.demoDeliveryBadge,
                     appName = "Amazon",
                     packageName = context.packageName,
                     isPersistent = true,
@@ -1064,11 +1074,11 @@ class IslandEventManager(
                     id = "demo_live_flight",
                     kind = LiveActivityKind.FLIGHT,
                     title = "IB3162 • MAD → LHR",
-                    subtitle = "Puerta B14 • Embarque abierto en Terminal 4",
-                    primaryMetric = "P.B14",
-                    secondaryTag = "EMBARQUE",
+                    subtitle = svc.demoFlightSub,
+                    primaryMetric = svc.demoFlightMetric,
+                    secondaryTag = svc.demoFlightBadge,
                     progress = 0.55f,
-                    statusBadge = "EMBARQUE",
+                    statusBadge = svc.demoFlightBadge,
                     appName = "Iberia",
                     packageName = context.packageName,
                     isPersistent = true,
@@ -1093,7 +1103,7 @@ class IslandEventManager(
         upsertEvent(
             current.copy(
                 callState = CallState.ACTIVE,
-                subtitle = "En curso • 00:01",
+                subtitle = currentServiceStrings().demoCallActiveSub,
                 startedAtElapsedMs = SystemClock.elapsedRealtime(),
             ),
             autoExpandIfAllowed = false,
@@ -1217,17 +1227,17 @@ class IslandEventManager(
 }
 
 enum class DemoScenario(val label: String, val tag: String) {
-    MUSIC("Música", "MEDIA"),
-    CALL("Llamada", "CALL"),
-    NAVIGATION("Navegación", "NAV"),
-    NOTIFICATION("Mensaje", "NOTIF"),
+    MUSIC("Music", "MEDIA"),
+    CALL("Call", "CALL"),
+    NAVIGATION("Navigation", "NAV"),
+    NOTIFICATION("Message", "NOTIF"),
     BLUETOOTH("Ear (a)", "BT"),
-    CHARGING("Carga 50W", "PWR"),
+    CHARGING("50W Charge", "PWR"),
     TIMER("Timer", "TIME"),
-    RECORDING("Grabación", "REC"),
+    RECORDING("Recording", "REC"),
     POMODORO("Pomodoro", "FOCUS"),
-    DOWNLOAD("Descarga", "NET"),
-    SPORTS("Partido", "LIVE"),
-    DELIVERY("Paquete", "ENVÍO"),
-    FLIGHT("Vuelo", "FLY"),
+    DOWNLOAD("Download", "NET"),
+    SPORTS("Match", "LIVE"),
+    DELIVERY("Delivery", "PKG"),
+    FLIGHT("Flight", "FLY"),
 }

@@ -25,6 +25,8 @@ import com.example.domain.model.IslandEvent
 import com.example.domain.model.NotificationReplyAction
 import com.example.domain.model.SystemExtraKind
 import com.example.domain.model.TurnDirection
+import com.example.ui.i18n.AppStringsCatalog
+import com.example.ui.i18n.ServiceStrings
 import java.util.concurrent.ConcurrentHashMap
 
 class DotNotificationListenerService : NotificationListenerService() {
@@ -43,6 +45,9 @@ class DotNotificationListenerService : NotificationListenerService() {
     private val recentFingerprints = ConcurrentHashMap<String, PostedFingerprint>()
     private val liveActivityIdsByKey = ConcurrentHashMap<String, String>()
     private val burstHistoryByKey = ConcurrentHashMap<String, MutableList<Long>>()
+
+    private fun serviceStrings(): ServiceStrings =
+        AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -197,6 +202,7 @@ class DotNotificationListenerService : NotificationListenerService() {
         val text = extracted.body
 
         if (title.isBlank() && text.isBlank()) return
+        val svc = serviceStrings()
 
         // Keyword content filter [S2] — drop noisy statuses like "escribiendo..." or "backup"
         val isCallOrNav = notification.category == Notification.CATEGORY_CALL ||
@@ -235,8 +241,8 @@ class DotNotificationListenerService : NotificationListenerService() {
             eventManager.upsertEvent(
                 IslandEvent.CallEvent(
                     id = callEventId,
-                    callerName = title.ifBlank { "Llamada" },
-                    subtitle = text.ifBlank { if (callState == CallState.RINGING) "Llamada entrante" else "En curso" },
+                    callerName = title.ifBlank { svc.callDefaultCaller },
+                    subtitle = text.ifBlank { if (callState == CallState.RINGING) svc.callRingingSub else svc.callActiveSub },
                     callState = callState,
                     startedAtElapsedMs = startedAtMs,
                     appName = appName,
@@ -254,7 +260,7 @@ class DotNotificationListenerService : NotificationListenerService() {
         // 2. Navigation (Maps / Waze / Navigation category)
         if (notification.category == Notification.CATEGORY_NAVIGATION || pkg in NAVIGATION_PACKAGES) {
             val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
-            val distanceToken = extractDistanceToken(title, text)
+            val distanceToken = extractDistanceToken(title, text, svc.navEnRoute)
             val cleanedInstruction = when {
                 title.isNotBlank() && !title.equals(distanceToken, ignoreCase = true) -> title
                 text.isNotBlank() -> text
@@ -304,7 +310,7 @@ class DotNotificationListenerService : NotificationListenerService() {
             eventManager.upsertEvent(
                 IslandEvent.TimerEvent(
                     id = "ext_timer_${sbn.key}",
-                    label = title.ifBlank { "Temporizador ($appName)" },
+                    label = title.ifBlank { svc.extTimerTitle(appName) },
                     isStopwatch = !isCountDown,
                     totalMs = if (isCountDown && initialCurrentMs > 0L) initialCurrentMs else 0L,
                     currentMs = initialCurrentMs,
@@ -329,7 +335,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                 IslandEvent.SystemExtraEvent(
                     id = "sys_${sbn.key}",
                     kind = SystemExtraKind.ALARM,
-                    title = title.ifBlank { "Alarma" },
+                    title = title.ifBlank { svc.alarmTitle },
                     subtitle = text.ifBlank { appName },
                     contentIntent = notification.contentIntent,
                     isPersistent = false,
@@ -361,6 +367,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                 isOngoing = isOngoing,
                 contentIntent = notification.contentIntent,
                 sbnKey = sbn.key,
+                strings = svc,
             )
             if (liveEvent != null) {
                 liveActivityIdsByKey[sbn.key] = liveEvent.id
@@ -453,7 +460,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                 val primaryInput = inputs.firstOrNull { it.allowFreeFormInput } ?: inputs.firstOrNull()
                 if (primaryInput != null) {
                     NotificationReplyAction(
-                        label = action.title?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: "Responder",
+                        label = action.title?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: svc.notifReplyFallback,
                         actionIntent = action.actionIntent,
                         resultKey = primaryInput.resultKey,
                         remoteInputs = inputs,
@@ -481,7 +488,7 @@ class DotNotificationListenerService : NotificationListenerService() {
             .orEmpty()
 
         val displayMessage = if (prefs.privacyMaskNotifications) {
-            "Contenido protegido • Toca para abrir"
+            svc.notifMaskedBody
         } else {
             bodyDisplay
         }
@@ -726,9 +733,9 @@ class DotNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun extractDistanceToken(title: String, text: String): String {
+    private fun extractDistanceToken(title: String, text: String, fallback: String): String {
         val regex = Regex("""\b\d+([.,]\d+)?\s?(m|km|mi|ft)\b""", RegexOption.IGNORE_CASE)
-        return regex.find(title)?.value ?: regex.find(text)?.value ?: "En ruta"
+        return regex.find(title)?.value ?: regex.find(text)?.value ?: fallback
     }
 
     companion object {

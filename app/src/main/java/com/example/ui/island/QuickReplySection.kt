@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.prefs.IslandPreferences
 import com.example.domain.model.IslandEvent
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
@@ -78,6 +79,7 @@ fun QuickReplySection(
 
     var showTextField by remember(event.id) { mutableStateOf(false) }
     var draftText by remember(event.id) { mutableStateOf("") }
+    val strings = LocalAppStrings.current.island
 
     DisposableEffect(event.id, showTextField) {
         onInlineFocusChanged(showTextField)
@@ -107,7 +109,7 @@ fun QuickReplySection(
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    text = "Enviado • ${event.replySentPreview}",
+                    text = strings.notifReplySent(event.replySentPreview),
                     style = MaterialTheme.typography.labelMedium.copy(
                         color = NothingEmerald,
                         fontWeight = FontWeight.SemiBold,
@@ -164,7 +166,7 @@ fun QuickReplySection(
                     decorationBox = { inner ->
                         if (draftText.isEmpty()) {
                             Text(
-                                text = "Escribe tu respuesta...",
+                                text = strings.notifReplyPlaceholder,
                                 style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                                 maxLines = 1,
                             )
@@ -188,7 +190,7 @@ fun QuickReplySection(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Enviar respuesta",
+                        contentDescription = strings.notifSendCd,
                         tint = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
                         modifier = Modifier.size(14.dp),
                     )
@@ -203,7 +205,7 @@ fun QuickReplySection(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Cancelar respuesta",
+                        contentDescription = strings.cancelReplyCd,
                         tint = NothingGrayLight,
                         modifier = Modifier.size(14.dp),
                     )
@@ -239,7 +241,7 @@ fun QuickReplySection(
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
-                            text = "Responder",
+                            text = strings.notifReplyChip,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
@@ -263,7 +265,7 @@ fun QuickReplySection(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Mic,
-                                contentDescription = "Responder por voz",
+                                contentDescription = strings.notifVoiceCd,
                                 tint = accentColor,
                                 modifier = Modifier.size(14.dp),
                             )

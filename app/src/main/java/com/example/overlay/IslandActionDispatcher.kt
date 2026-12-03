@@ -10,11 +10,15 @@ import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.AdjustmentHudKind
 import com.example.domain.model.ClipVaultItem
 import com.example.domain.model.IslandEvent
+import com.example.ui.i18n.AppStringsCatalog
 import com.example.ui.island.IslandActionCallbacks
 
 class IslandActionDispatcher(
     private val app: DotIslandApplication,
 ) : IslandActionCallbacks {
+
+    private fun islandStrings() =
+        AppStringsCatalog.forLanguage(app.eventManager.preferences.value.appLanguage).island
 
     override fun onTap() = app.eventManager.onIslandTap()
 
@@ -93,10 +97,11 @@ class IslandActionDispatcher(
             recordInVault = false,
         )
         if (ok) {
+            val strings = islandStrings()
             app.eventManager.showAdjustmentHud(
                 kind = AdjustmentHudKind.VOLUME,
                 levelPercent = 100,
-                label = if (item.isOtp) "OTP ${item.text} COPIADO" else "CLIP COPIADO",
+                label = if (item.isOtp) strings.hudOtpCopied(item.text) else strings.hudClipCopied,
             )
         } else {
             app.eventManager.triggerFeedbackShake()
@@ -114,7 +119,7 @@ class IslandActionDispatcher(
         if (clean.isNotBlank()) {
             app.eventManager.recordClipVaultItem(
                 text = clean,
-                sourceLabel = "Nota rápida",
+                sourceLabel = islandStrings().hudQuickNoteLabel,
                 isOtp = false,
                 isQuickNote = true,
             )
@@ -258,7 +263,7 @@ class IslandActionDispatcher(
             return
         }
         runCatching {
-            app.startActivity(VoiceReplyActivity.createIntent(app, event.id, event.sender))
+            app.startActivity(VoiceReplyActivity.createIntent(app, event.id, event.sender, prefs.appLanguage))
         }.onFailure {
             app.eventManager.triggerFeedbackShake()
         }
@@ -273,12 +278,13 @@ class IslandActionDispatcher(
             return
         }
         val code = event.detectedOtpCode ?: return
-        val copied = app.systemHardwareController.copyToClipboard("Código Dot Island", code)
+        val strings = islandStrings()
+        val copied = app.systemHardwareController.copyToClipboard(strings.hudOtpSource, code)
         if (copied) {
             app.eventManager.showAdjustmentHud(
                 kind = AdjustmentHudKind.VOLUME,
                 levelPercent = 100,
-                label = "OTP $code COPIADO",
+                label = strings.hudOtpCopied(code),
             )
             if (!event.isDemo && event.sbnKey != null) {
                 DotNotificationListenerService.dismissSystemNotification(event.sbnKey)
@@ -301,7 +307,7 @@ class IslandActionDispatcher(
             app.eventManager.showAdjustmentHud(
                 kind = AdjustmentHudKind.VOLUME,
                 levelPercent = 50,
-                label = "ACTIVA ACCESO DND",
+                label = islandStrings().hudEnableDndAccess,
             )
         }
     }
@@ -313,7 +319,7 @@ class IslandActionDispatcher(
             app.eventManager.showAdjustmentHud(
                 kind = AdjustmentHudKind.VOLUME,
                 levelPercent = 50,
-                label = "ACTIVA ACCESO DND",
+                label = islandStrings().hudEnableDndAccess,
             )
         }
     }
@@ -327,33 +333,35 @@ class IslandActionDispatcher(
         app.eventManager.showAdjustmentHud(
             kind = AdjustmentHudKind.VOLUME,
             levelPercent = pct,
-            label = "VOL $pct%",
+            label = islandStrings().hudVolume(pct),
         )
     }
 
     override fun onEdgeAdjustBrightness(raise: Boolean) {
+        val strings = islandStrings()
         val pct = app.systemHardwareController.adjustScreenBrightness(if (raise) 1 else -1)
         if (pct != null) {
             app.eventManager.showAdjustmentHud(
                 kind = AdjustmentHudKind.BRIGHTNESS,
                 levelPercent = pct,
-                label = "BRILLO $pct%",
+                label = strings.hudBrightness(pct),
             )
         } else {
             app.eventManager.triggerFeedbackShake()
             app.eventManager.showAdjustmentHud(
                 kind = AdjustmentHudKind.BRIGHTNESS,
                 levelPercent = app.systemHardwareController.currentBrightnessPercent(),
-                label = "ACTIVA PERMISO BRILLO",
+                label = strings.hudEnableBrightnessPerm,
             )
         }
     }
 
     override fun onExecuteStandbyShortcut(shortcutId: String) {
+        val strings = islandStrings()
         val executed = app.systemHardwareController.executeStandbyShortcut(
             shortcutId = shortcutId,
             onStartQuickTimer = {
-                app.timerEngine.startCountdown(300L, "Timer 5m")
+                app.timerEngine.startCountdown(300L, strings.hudQuick5mLabel)
             },
             onToggleRecording = { onToggleRecording() },
             onOpenSettings = { onOpenAppSettings() },
@@ -363,7 +371,7 @@ class IslandActionDispatcher(
             app.eventManager.showAdjustmentHud(
                 kind = AdjustmentHudKind.VOLUME,
                 levelPercent = 0,
-                label = "NO SE PUDO ABRIR ATAJO",
+                label = strings.hudCannotOpenShortcut,
             )
             return
         }

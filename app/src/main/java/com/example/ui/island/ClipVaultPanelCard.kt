@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.ClipVaultItem
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingEmerald
@@ -60,6 +61,7 @@ fun ClipVaultPanelCard(
     onDone: () -> Unit,
 ) {
     var noteDraft by remember { mutableStateOf("") }
+    val strings = LocalAppStrings.current.island
 
     Column(
         modifier = Modifier
@@ -74,7 +76,7 @@ fun ClipVaultPanelCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "PORTAPAPELES & NOTAS (${items.size}/5)",
+                text = "${strings.clipVaultHeader} (${items.size}/5)",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
                     color = accentColor,
@@ -84,14 +86,14 @@ fun ClipVaultPanelCard(
                 if (items.isNotEmpty() && !redactLockscreen) {
                     IslandRoundControlButton(
                         icon = Icons.Rounded.DeleteSweep,
-                        contentDescription = "Limpiar Clip Vault",
+                        contentDescription = strings.clipVaultClearCd,
                         size = 28.dp,
                         onClick = callbacks::onClearClipVault,
                     )
                 }
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = "Volver",
+                    contentDescription = strings.backCd,
                     size = 28.dp,
                     onClick = onDone,
                 )
@@ -114,12 +116,12 @@ fun ClipVaultPanelCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
-                        contentDescription = "Clip Vault bloqueado",
+                        contentDescription = strings.clipVaultLocked,
                         tint = accentColor,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Clip Vault y OTPs ocultos en pantalla de bloqueo.",
+                        text = strings.clipVaultLocked,
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                     )
                 }
@@ -158,7 +160,7 @@ fun ClipVaultPanelCard(
                     decorationBox = { innerTextField ->
                         if (noteDraft.isEmpty()) {
                             Text(
-                                text = "Nota rápida efímera...",
+                                text = strings.clipVaultNoteHint,
                                 style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                             )
                         }
@@ -186,7 +188,7 @@ fun ClipVaultPanelCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "Guardar nota rápida",
+                    contentDescription = strings.clipVaultAddCd,
                     tint = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
                     modifier = Modifier
                         .padding(8.dp)
@@ -203,7 +205,7 @@ fun ClipVaultPanelCard(
         ) {
             if (items.isEmpty()) {
                 Text(
-                    text = "Copia cualquier texto, recibe un OTP o guarda una nota rápida para tenerla a mano aquí.",
+                    text = strings.clipVaultEmpty,
                     style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
@@ -244,7 +246,7 @@ fun ClipVaultPanelCard(
                                     )
                                     if (item.isOtp) {
                                         Text(
-                                            text = "OTP",
+                                            text = strings.clipVaultOtpTag,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 8.sp,
@@ -266,7 +268,7 @@ fun ClipVaultPanelCard(
                             }
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = null,
+                                contentDescription = strings.clipVaultCopyCd,
                                 tint = accentColor,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -276,7 +278,7 @@ fun ClipVaultPanelCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Borrar clip",
+                                    contentDescription = strings.clipVaultDeleteCd,
                                     tint = NothingGrayLight,
                                     modifier = Modifier.size(16.dp),
                                 )

@@ -9,6 +9,7 @@ import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.NetworkSpeedSnapshot
 import com.example.domain.model.SystemExtraKind
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +29,8 @@ class NetworkSpeedMonitor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+    private fun svc() = AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service
 
     private var monitorJob: Job? = null
     private var watcherJob: Job? = null
@@ -136,7 +139,7 @@ class NetworkSpeedMonitor(
                     IslandEvent.SystemExtraEvent(
                         id = LIVE_NETWORK_EVENT_ID,
                         kind = SystemExtraKind.NETWORK_SPEED,
-                        title = "Descarga activa • ${formatSpeed(rxRate)}",
+                        title = svc().netDownloadTitle(formatSpeed(rxRate)),
                         subtitle = "$netLabel • ↑ ${formatSpeed(txRate)}",
                         progress = normalizedProgress,
                         isPersistent = true,
@@ -162,14 +165,15 @@ class NetworkSpeedMonitor(
     }.getOrDefault(0L)
 
     private fun isNetworkConnected(): Pair<Boolean, String> {
-        val cm = connectivityManager ?: return false to "Sin red"
-        val network = runCatching { cm.activeNetwork }.getOrNull() ?: return false to "Sin red"
-        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: return false to "Sin red"
+        val strings = svc()
+        val cm = connectivityManager ?: return false to strings.netOffline
+        val network = runCatching { cm.activeNetwork }.getOrNull() ?: return false to strings.netOffline
+        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: return false to strings.netOffline
         val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        if (!hasInternet) return false to "Sin red"
+        if (!hasInternet) return false to strings.netOffline
         return when {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> true to "Wi-Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> true to "5G/Datos"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> true to strings.netCellular
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> true to "Ethernet"
             else -> true to "Online"
         }

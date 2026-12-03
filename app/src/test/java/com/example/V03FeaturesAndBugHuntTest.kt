@@ -316,7 +316,7 @@ class V03FeaturesAndBugHuntTest {
             }
         }
         composeRule.onNodeWithTag("otp_copy_button", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Copiar código 482910", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Copy code 482910", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("notif_grouped_badge", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("quick_reply_voice_button", useUnmergedTree = true).assertIsDisplayed()
     }

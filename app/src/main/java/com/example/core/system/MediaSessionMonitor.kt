@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -159,7 +160,7 @@ class MediaSessionMonitor(
         val metadata = controller.metadata
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: "Reproducción multimedia"
+            ?: AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service.mediaFallbackTitle
         val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: controller.packageName

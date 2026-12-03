@@ -24,6 +24,7 @@ import com.example.core.engine.IslandEventManager
 import com.example.domain.model.BluetoothDeviceKind
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.SystemExtraKind
+import com.example.ui.i18n.AppStringsCatalog
 
 class SystemBroadcastMonitor(
     private val context: Context,
@@ -44,6 +45,8 @@ class SystemBroadcastMonitor(
     private var lastAlertedTargetPercent: Int? = null
     private var lastRingerMode: Int? = null
     private val connectedBtAddresses = mutableSetOf<String>()
+
+    private fun svc() = AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -86,12 +89,13 @@ class SystemBroadcastMonitor(
                     eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    val strings = svc()
                     eventManager.upsertEvent(
                         IslandEvent.SystemExtraEvent(
                             id = "sys_usb",
                             kind = SystemExtraKind.USB,
-                            title = "Dispositivo USB conectado",
-                            subtitle = "Conexión OTG / Datos detectada",
+                            title = strings.usbTitle,
+                            subtitle = strings.usbSubtitle,
                             isPersistent = false,
                         ),
                         autoExpandIfAllowed = true,
@@ -291,7 +295,7 @@ class SystemBroadcastMonitor(
         val devType = runCatching { device.type }.getOrDefault(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
         if (devType == BluetoothDevice.DEVICE_TYPE_LE) return
 
-        val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Dispositivo Bluetooth"
+        val name = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: svc().btDefaultDevice
         if (connected) {
             connectedBtAddresses.add(address)
         } else {
@@ -381,10 +385,11 @@ class SystemBroadcastMonitor(
         if (!eventManager.preferences.value.showSystemModeAlerts) return
         if (previous == null || previous == mode) return
 
+        val strings = svc()
         val (title, subtitle) = when (mode) {
-            AudioManager.RINGER_MODE_SILENT -> "Modo Silencio" to "Llamadas y alertas silenciadas"
-            AudioManager.RINGER_MODE_VIBRATE -> "Modo Vibración" to "Solo respuesta háptica activa"
-            else -> "Timbre Activo" to "Sonido de llamadas y alertas activo"
+            AudioManager.RINGER_MODE_SILENT -> strings.ringerSilentTitle to strings.ringerSilentSub
+            AudioManager.RINGER_MODE_VIBRATE -> strings.ringerVibrateTitle to strings.ringerVibrateSub
+            else -> strings.ringerNormalTitle to strings.ringerNormalSub
         }
         eventManager.upsertEvent(
             IslandEvent.SystemExtraEvent(
@@ -411,12 +416,13 @@ class SystemBroadcastMonitor(
 
         if (!eventManager.preferences.value.showSystemModeAlerts) return
         if (active) {
+            val strings = svc()
             eventManager.upsertEvent(
                 IslandEvent.SystemExtraEvent(
                     id = "sys_dnd",
                     kind = SystemExtraKind.FOCUS_POMODORO,
-                    title = "No Molestar activo",
-                    subtitle = "Interrupciones filtradas por el sistema",
+                    title = strings.dndActiveTitle,
+                    subtitle = strings.dndActiveSub,
                     isPersistent = false,
                 ),
                 autoExpandIfAllowed = true,

@@ -58,6 +58,7 @@ import com.example.data.prefs.IslandPreferences
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSliderRow
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.island.DotMatrixLedPulse
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -72,9 +73,9 @@ import com.example.ui.theme.NothingWhite
 import kotlin.math.roundToInt
 
 /**
- * Calibrador visual guiado en pantalla para Phone (3a).
- * Permite arrastrar directamente la cápsula sobre la retícula de la cámara perforada
- * y ajustar anchura, altura y redondeo con precisión de píxel.
+ * On-screen guided visual calibrator for Phone (3a).
+ * Lets users drag the pill directly over the punch-hole camera reticle
+ * and tune width, height, and corner radius with sub-dp precision.
  */
 @Composable
 fun CalibratorScreen(
@@ -91,6 +92,9 @@ fun CalibratorScreen(
 ) {
     BackHandler(onBack = onBack)
     val accent = LocalIslandAccent.current
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.calibrator
+    val appStr = appStrings.appearance
     val density = LocalDensity.current
 
     var dragX by remember(prefs.horizontalOffsetDp) { mutableFloatStateOf(prefs.horizontalOffsetDp) }
@@ -120,18 +124,18 @@ fun CalibratorScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("calibrator_back_button")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver", tint = NothingWhite)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.backCd, tint = NothingWhite)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "CALIBRADOR VISUAL",
+                        text = strings.title,
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
                         ),
                     )
                     Text(
-                        text = "Arrastra la cápsula sobre la retícula para alinearla con la cámara",
+                        text = strings.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -253,7 +257,7 @@ fun CalibratorScreen(
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = "ARRASTRA",
+                                text = strings.dragHandleText,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 9.sp,
@@ -275,7 +279,7 @@ fun CalibratorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "X: ${if (dragX >= 0) "+" else ""}${dragX.roundToInt()}dp  Y: ${if (dragY >= 0) "+" else ""}${dragY.roundToInt()}dp",
+                            text = "X: ${if (dragX >= 0) "+" else ""}${dragX.roundToInt()}${appStr.unitDp}  Y: ${if (dragY >= 0) "+" else ""}${dragY.roundToInt()}${appStr.unitDp}",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 color = accent,
@@ -294,8 +298,8 @@ fun CalibratorScreen(
 
             NothingCard {
                 NothingSliderRow(
-                    label = "Ajuste horizontal (X)",
-                    valueText = "${if (dragX >= 0) "+" else ""}${dragX.roundToInt()} dp",
+                    label = strings.horizontalSlider,
+                    valueText = "${if (dragX >= 0) "+" else ""}${dragX.roundToInt()} ${appStr.unitDp}",
                     value = dragX,
                     valueRange = -24f..24f,
                     onValueChange = {
@@ -304,8 +308,8 @@ fun CalibratorScreen(
                     },
                 )
                 NothingSliderRow(
-                    label = "Ajuste vertical (Y)",
-                    valueText = "${if (dragY >= 0) "+" else ""}${dragY.roundToInt()} dp",
+                    label = strings.verticalSlider,
+                    valueText = "${if (dragY >= 0) "+" else ""}${dragY.roundToInt()} ${appStr.unitDp}",
                     value = dragY,
                     valueRange = -12f..32f,
                     onValueChange = {
@@ -314,35 +318,35 @@ fun CalibratorScreen(
                     },
                 )
                 NothingSliderRow(
-                    label = "Anchura compacta",
-                    valueText = "${prefs.compactWidthDp.roundToInt()} dp",
+                    label = appStr.widthSlider,
+                    valueText = "${prefs.compactWidthDp.roundToInt()} ${appStr.unitDp}",
                     value = prefs.compactWidthDp,
                     valueRange = 104f..200f,
                     onValueChange = onWidthChange,
                 )
                 NothingSliderRow(
-                    label = "Altura compacta",
-                    valueText = "${prefs.compactHeightDp.roundToInt()} dp",
+                    label = appStr.heightSlider,
+                    valueText = "${prefs.compactHeightDp.roundToInt()} ${appStr.unitDp}",
                     value = prefs.compactHeightDp,
                     valueRange = 28f..48f,
                     onValueChange = onHeightChange,
                 )
                 NothingSliderRow(
-                    label = "Redondeo de bordes",
-                    valueText = "${prefs.cornerRadiusDp.roundToInt()} dp",
+                    label = appStr.radiusSlider,
+                    valueText = "${prefs.cornerRadiusDp.roundToInt()} ${appStr.unitDp}",
                     value = prefs.cornerRadiusDp,
                     valueRange = 12f..36f,
                     onValueChange = onCornerRadiusChange,
                 )
                 NothingSwitchRow(
-                    title = "Integrar recorte de cámara",
-                    subtitle = "Reserva hueco central alrededor del lente",
+                    title = strings.cutoutSwitchTitle,
+                    subtitle = strings.cutoutSwitchSub,
                     checked = prefs.showCameraCutoutHole,
                     onCheckedChange = onShowCameraCutoutChange,
                 )
                 NothingSwitchRow(
-                    title = "Desplegar bajo la cámara",
-                    subtitle = "Evita que el lente tape texto al expandir",
+                    title = strings.belowCamSwitchTitle,
+                    subtitle = strings.belowCamSwitchSub,
                     checked = prefs.expandBelowCamera,
                     onCheckedChange = onExpandBelowCameraChange,
                 )
@@ -365,7 +369,7 @@ fun CalibratorScreen(
                 ) {
                     Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NothingWhite)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Centrar", color = NothingWhite)
+                    Text(strings.centerBtn, color = NothingWhite)
                 }
                 Button(
                     onClick = onBack,
@@ -378,7 +382,7 @@ fun CalibratorScreen(
                 ) {
                     Icon(Icons.Rounded.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Listo")
+                    Text(strings.doneBtn)
                 }
             }
         }

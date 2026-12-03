@@ -8,6 +8,8 @@ import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.DotIslandApplication
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStringsCatalog
 
 /**
  * Actividad transparente de puente para lanzar el reconocimiento de voz del sistema
@@ -50,7 +52,9 @@ class VoiceReplyActivity : ComponentActivity() {
             return
         }
         targetEventId = intent.getStringExtra(EXTRA_EVENT_ID)
-        val prompt = intent.getStringExtra(EXTRA_PROMPT) ?: "Dicta tu respuesta rápida..."
+        val lang = app?.eventManager?.preferences?.value?.appLanguage ?: AppLanguage.ENGLISH
+        val prompt = intent.getStringExtra(EXTRA_PROMPT)
+            ?: AppStringsCatalog.forLanguage(lang).island.voiceReplyHint
 
         if (targetEventId.isNullOrBlank()) {
             finish()
@@ -78,11 +82,17 @@ class VoiceReplyActivity : ComponentActivity() {
         const val EXTRA_EVENT_ID = "extra_voice_reply_event_id"
         const val EXTRA_PROMPT = "extra_voice_reply_prompt"
 
-        fun createIntent(context: Context, eventId: String, senderLabel: String): Intent {
+        fun createIntent(
+            context: Context,
+            eventId: String,
+            senderLabel: String,
+            language: AppLanguage = AppLanguage.ENGLISH,
+        ): Intent {
+            val title = AppStringsCatalog.forLanguage(language).island.voiceReplyTitle(senderLabel)
             return Intent(context, VoiceReplyActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 putExtra(EXTRA_EVENT_ID, eventId)
-                putExtra(EXTRA_PROMPT, "Responder a $senderLabel")
+                putExtra(EXTRA_PROMPT, title)
             }
         }
     }

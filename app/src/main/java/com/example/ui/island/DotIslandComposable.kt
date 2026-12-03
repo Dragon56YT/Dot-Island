@@ -135,6 +135,7 @@ import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import com.example.domain.model.SystemExtraKind
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.IslandAccentPreset
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -715,6 +716,9 @@ private fun CompactIslandContent(
     }
     val animateMicro = prefs.enableMicroInteractions && state.isScreenInteractive
     val showUltraHalo = prefs.animationProfile == AnimationProfile.ULTRA && animateMicro
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.island
 
     Row(
         modifier = Modifier
@@ -826,7 +830,7 @@ private fun CompactIslandContent(
                 is IslandEvent.LiveActivityEvent -> {
                     Icon(
                         imageVector = liveActivityIcon(event.kind),
-                        contentDescription = event.kind.label,
+                        contentDescription = event.kind.label(lang),
                         tint = NothingEmerald,
                         modifier = Modifier.size(15.dp),
                     )
@@ -910,7 +914,7 @@ private fun CompactIslandContent(
                                 color = accentColor,
                                 fontSize = 10.sp,
                             ),
-                            fallbackText = "EXT",
+                            fallbackText = strings.timerExtBadge,
                         )
                     }
                     is IslandEvent.RecordingEvent -> {
@@ -1023,6 +1027,7 @@ private fun AutoExpandedContent(
         )
         return
     }
+    val strings = LocalAppStrings.current.island
 
     Row(
         modifier = Modifier
@@ -1190,7 +1195,7 @@ private fun AutoExpandedContent(
                                     .testTag("notif_burst_badge"),
                             ) {
                                 Text(
-                                    text = "RÁFAGA x${event.burstCount}",
+                                    text = strings.burstShortBadge(event.burstCount),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 8.sp,
@@ -1220,7 +1225,7 @@ private fun AutoExpandedContent(
                         if (redactLockscreen) {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Contenido privado en pantalla de bloqueo",
+                                contentDescription = strings.notifProtectedHint,
                                 tint = accentColor,
                                 modifier = Modifier.size(13.dp),
                             )
@@ -1229,7 +1234,7 @@ private fun AutoExpandedContent(
                     }
                     Text(
                         text = if (redactLockscreen) {
-                            "Notificación privada • Desbloquea para leer"
+                            strings.notifProtectedSub
                         } else {
                             event.message.ifBlank { event.appName }
                         },
@@ -1254,12 +1259,12 @@ private fun AutoExpandedContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Copiar código $otpCode",
+                                contentDescription = strings.notifCopyOtp(otpCode),
                                 tint = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = "Copiar $otpCode",
+                                text = strings.copyShortOtp(otpCode),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 9.sp,
@@ -1302,7 +1307,7 @@ private fun AutoExpandedContent(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
                         ),
-                        fallbackText = "Temporizador activo",
+                        fallbackText = strings.timerFallbackLabel,
                     )
                 }
             }
@@ -1364,7 +1369,7 @@ private fun AutoExpandedContent(
                         if (event.isDemo) DemoChip()
                     }
                     Text(
-                        text = if (event.isConnected) "Conectado" else "Desconectado",
+                        text = if (event.isConnected) strings.btConnected else strings.btDisconnected,
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = if (event.isConnected) NothingEmerald else NothingGrayLight,
                         ),
@@ -1397,11 +1402,11 @@ private fun AutoExpandedContent(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = when {
-                                    event.reachedTargetPercent != null -> "Carga óptima ${event.reachedTargetPercent}%"
-                                    event.isFull -> "Batería completa"
-                                    event.isFastCharging -> "Carga rápida"
-                                    event.isCharging -> "Cargando"
-                                    else -> "Desconectado"
+                                    event.reachedTargetPercent != null -> strings.batteryTargetReached(event.reachedTargetPercent)
+                                    event.isFull -> strings.batteryFull
+                                    event.isFastCharging -> strings.batteryFast
+                                    event.isCharging -> strings.batteryCharging
+                                    else -> strings.batteryDischarging
                                 },
                                 style = MaterialTheme.typography.bodyMedium.copy(color = NothingWhite),
                             )
@@ -1478,6 +1483,7 @@ private fun InteractiveExpandedContent(
         )
         return
     }
+    val strings = LocalAppStrings.current.island
 
     Column(
         modifier = Modifier
@@ -1545,7 +1551,7 @@ private fun InteractiveExpandedContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Headphones,
-                                contentDescription = "Salida de audio",
+                                contentDescription = strings.audioOutputCd,
                                 tint = accentColor,
                                 modifier = Modifier.size(12.dp),
                             )
@@ -1600,24 +1606,24 @@ private fun InteractiveExpandedContent(
                 ) {
                     IslandRoundControlButton(
                         icon = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Anterior",
+                        contentDescription = strings.prevCd,
                         onClick = callbacks::onMediaPrevious,
                     )
                     IslandRoundControlButton(
                         icon = if (event.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (event.isPlaying) "Pausar" else "Reproducir",
+                        contentDescription = if (event.isPlaying) strings.pauseCd else strings.playCd,
                         containerColor = accentColor,
                         iconTint = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
                         onClick = callbacks::onMediaPlayPause,
                     )
                     IslandRoundControlButton(
                         icon = Icons.Rounded.SkipNext,
-                        contentDescription = "Siguiente",
+                        contentDescription = strings.nextCd,
                         onClick = callbacks::onMediaNext,
                     )
                     IslandRoundControlButton(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Abrir aplicación",
+                        contentDescription = strings.openAppCd,
                         onClick = { callbacks.onOpenEventApp(event) },
                     )
                 }
@@ -1675,7 +1681,7 @@ private fun InteractiveExpandedContent(
                 ) {
                     if (event.callState == CallState.RINGING) {
                         IslandPillActionButton(
-                            label = "Responder",
+                            label = strings.callAnswerLabel,
                             icon = Icons.Rounded.Call,
                             backgroundColor = NothingEmerald,
                             contentColor = NothingObsidian,
@@ -1684,7 +1690,7 @@ private fun InteractiveExpandedContent(
                         )
                     } else {
                         IslandPillActionButton(
-                            label = "Abrir llamada",
+                            label = strings.callOpenLabel,
                             icon = Icons.AutoMirrored.Rounded.OpenInNew,
                             backgroundColor = NothingSurfaceElevated,
                             contentColor = NothingWhite,
@@ -1693,7 +1699,7 @@ private fun InteractiveExpandedContent(
                         )
                     }
                     IslandPillActionButton(
-                        label = if (event.callState == CallState.RINGING) "Rechazar" else "Finalizar",
+                        label = if (event.callState == CallState.RINGING) strings.callDeclineLabel else strings.callEndLabel,
                         icon = Icons.Rounded.CallEnd,
                         backgroundColor = NothingRed,
                         contentColor = NothingWhite,
@@ -1738,7 +1744,7 @@ private fun InteractiveExpandedContent(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IslandPillActionButton(
-                        label = "Abrir mapa",
+                        label = strings.navOpenMaps,
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         backgroundColor = NothingSurfaceElevated,
                         contentColor = NothingWhite,
@@ -1746,7 +1752,7 @@ private fun InteractiveExpandedContent(
                         onClick = { callbacks.onOpenEventApp(event) },
                     )
                     IslandPillActionButton(
-                        label = "Contraer",
+                        label = strings.collapseLabel,
                         icon = Icons.Rounded.Close,
                         backgroundColor = NothingCharcoal,
                         contentColor = NothingGrayLight,
@@ -1810,7 +1816,7 @@ private fun InteractiveExpandedContent(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Star,
-                                            contentDescription = "Notificación esencial",
+                                            contentDescription = strings.essentialNotifCd,
                                             tint = NothingRed,
                                             modifier = Modifier.size(9.dp),
                                         )
@@ -1835,7 +1841,7 @@ private fun InteractiveExpandedContent(
                                         .testTag("notif_burst_badge"),
                                 ) {
                                     Text(
-                                        text = "Ráfaga ×${event.burstCount} · Silenciada",
+                                        text = strings.burstSilencedExpanded(event.burstCount),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 8.sp,
@@ -1853,7 +1859,7 @@ private fun InteractiveExpandedContent(
                                         .testTag("notif_grouped_badge"),
                                 ) {
                                     Text(
-                                        text = "${event.groupedCount} msg",
+                                        text = strings.notifGroupLabel(event.groupedCount),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 8.sp,
@@ -1866,7 +1872,7 @@ private fun InteractiveExpandedContent(
                             if (redactLockscreen || prefs.privacyMaskNotifications) {
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "Modo privacidad",
+                                    contentDescription = strings.notifProtectedHint,
                                     tint = accentColor,
                                     modifier = Modifier.size(13.dp),
                                 )
@@ -1875,8 +1881,8 @@ private fun InteractiveExpandedContent(
                         }
                         Text(
                             text = when {
-                                redactLockscreen -> "PANTALLA BLOQUEADA • PRIVADO"
-                                event.isLocallySuppressed -> "${event.appName.uppercase()} • SOLO ISLA"
+                                redactLockscreen -> strings.lockscreenPrivateTag
+                                event.isLocallySuppressed -> "${event.appName.uppercase()} • ${strings.islandOnlyTag}"
                                 else -> event.appName.uppercase()
                             },
                             style = MaterialTheme.typography.labelSmall.copy(color = accentColor),
@@ -1887,17 +1893,17 @@ private fun InteractiveExpandedContent(
                     if (!event.isDemo && !redactLockscreen) {
                         IslandRoundControlButton(
                             icon = Icons.Rounded.NotificationsOff,
-                            contentDescription = "Silenciar notificaciones de ${event.appName}",
+                            contentDescription = "${strings.muteAppCd}: ${event.appName}",
                             size = 34.dp,
                             onClick = { callbacks.onMuteNotificationApp(event.packageName) },
                         )
                     }
                 }
                 val displayBody = when {
-                    redactLockscreen -> "Notificación privada. Desbloquea el teléfono para leer el contenido."
+                    redactLockscreen -> strings.notifProtectedSub
                     showGroupBadge && event.groupedMessages.isNotEmpty() ->
                         event.groupedMessages.takeLast(2).joinToString(" • ")
-                    else -> event.message.ifBlank { "Nueva notificación recibida" }
+                    else -> event.message.ifBlank { strings.newNotifFallback }
                 }
                 Text(
                     text = displayBody,
@@ -1907,7 +1913,7 @@ private fun InteractiveExpandedContent(
                 )
                 if (otpCode != null) {
                     IslandPillActionButton(
-                        label = "Copiar código $otpCode",
+                        label = strings.notifCopyOtp(otpCode),
                         icon = Icons.Rounded.ContentCopy,
                         backgroundColor = accentColor,
                         contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
@@ -1928,7 +1934,7 @@ private fun InteractiveExpandedContent(
                 )
                 if (redactLockscreen) {
                     IslandPillActionButton(
-                        label = "Contraer",
+                        label = strings.collapseLabel,
                         icon = Icons.Rounded.Lock,
                         backgroundColor = NothingCharcoal,
                         contentColor = NothingWhite,
@@ -1937,9 +1943,9 @@ private fun InteractiveExpandedContent(
                     )
                 } else {
                     val dismissLabel = if (prefs.dismissSwipeBehavior == DismissSwipeBehavior.SNOOZE_10M) {
-                        "Posponer 10m"
+                        strings.snoozeCd
                     } else {
-                        "Descartar"
+                        strings.closeCd
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (event.actions.size >= 2) {
@@ -1964,7 +1970,7 @@ private fun InteractiveExpandedContent(
                                 onClick = { callbacks.onTriggerNotificationAction(event.id, act) },
                             )
                             IslandPillActionButton(
-                                label = "Abrir",
+                                label = strings.liveOpenBtn,
                                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                 backgroundColor = accentColor,
                                 contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
@@ -1973,7 +1979,7 @@ private fun InteractiveExpandedContent(
                             )
                         } else {
                             IslandPillActionButton(
-                                label = "Abrir",
+                                label = strings.liveOpenBtn,
                                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                 backgroundColor = accentColor,
                                 contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
@@ -2054,7 +2060,7 @@ private fun InteractiveExpandedContent(
                                 fontFamily = DotoFontFamily,
                                 color = NothingWhite,
                             ),
-                            fallbackText = "En curso",
+                            fallbackText = strings.timerRunning,
                         )
                     }
                     val progress = if (event.totalMs > 0L) (event.currentMs.toFloat() / event.totalMs) else 0.5f
@@ -2067,7 +2073,7 @@ private fun InteractiveExpandedContent(
                 val isPomodoro = event.id == InternalTimerEngine.INTERNAL_POMODORO_EVENT_ID
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IslandPillActionButton(
-                        label = if (event.isRunning) "Pausar" else "Reanudar",
+                        label = if (event.isRunning) strings.timerPauseBtn else strings.timerResumeBtn,
                         icon = if (event.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         backgroundColor = accentColor,
                         contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
@@ -2076,7 +2082,7 @@ private fun InteractiveExpandedContent(
                     )
                     if (isPomodoro) {
                         IslandPillActionButton(
-                            label = "Saltar",
+                            label = strings.timerSkipBtn,
                             icon = Icons.Rounded.SkipNext,
                             backgroundColor = NothingSurfaceElevated,
                             contentColor = NothingWhite,
@@ -2085,7 +2091,7 @@ private fun InteractiveExpandedContent(
                         )
                     } else if (!event.isExternal && !event.isStopwatch) {
                         IslandPillActionButton(
-                            label = "+1m",
+                            label = strings.timerPlus1m,
                             icon = Icons.Rounded.Add,
                             backgroundColor = NothingSurfaceElevated,
                             contentColor = NothingWhite,
@@ -2094,7 +2100,7 @@ private fun InteractiveExpandedContent(
                         )
                     }
                     IslandPillActionButton(
-                        label = "Parar",
+                        label = strings.stopLabel,
                         icon = Icons.Rounded.Stop,
                         backgroundColor = NothingCharcoal,
                         contentColor = NothingWhite,
@@ -2113,7 +2119,7 @@ private fun InteractiveExpandedContent(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (event.isPaused) "GRABACIÓN EN PAUSA" else "GRABANDO AUDIO",
+                                text = if (event.isPaused) strings.recPaused.uppercase() else strings.recRecording.uppercase(),
                                 style = MaterialTheme.typography.labelSmall.copy(color = NothingRed),
                             )
                             if (event.isDemo) DemoChip()
@@ -2136,7 +2142,7 @@ private fun InteractiveExpandedContent(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IslandPillActionButton(
-                        label = if (event.isPaused) "Reanudar" else "Pausar",
+                        label = if (event.isPaused) strings.timerResumeBtn else strings.timerPauseBtn,
                         icon = if (event.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                         backgroundColor = NothingSurfaceElevated,
                         contentColor = NothingWhite,
@@ -2144,7 +2150,7 @@ private fun InteractiveExpandedContent(
                         onClick = callbacks::onToggleRecording,
                     )
                     IslandPillActionButton(
-                        label = "Guardar",
+                        label = strings.saveLabel,
                         icon = Icons.Rounded.Stop,
                         backgroundColor = NothingRed,
                         contentColor = NothingWhite,
@@ -2168,7 +2174,7 @@ private fun InteractiveExpandedContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(event.deviceName, style = MaterialTheme.typography.titleLarge, color = NothingWhite)
                         Text(
-                            text = if (event.isConnected) "Dispositivo vinculado activo" else "Dispositivo desconectado",
+                            text = if (event.isConnected) strings.btActiveDeviceSub else strings.btDisconnectedDeviceSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (event.isConnected) NothingEmerald else NothingGrayLight,
                         )
@@ -2182,7 +2188,7 @@ private fun InteractiveExpandedContent(
                     }
                 }
                 IslandPillActionButton(
-                    label = "Cerrar",
+                    label = strings.closeBtn,
                     icon = Icons.Rounded.Close,
                     backgroundColor = NothingSurfaceElevated,
                     contentColor = NothingWhite,
@@ -2201,10 +2207,10 @@ private fun InteractiveExpandedContent(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = when {
-                                    event.reachedTargetPercent != null -> "CARGA ÓPTIMA ${event.reachedTargetPercent}%"
-                                    event.isFastCharging -> "CARGA RÁPIDA"
-                                    event.isCharging -> "CARGANDO"
-                                    else -> "BATERÍA"
+                                    event.reachedTargetPercent != null -> strings.batteryOptimalTag(event.reachedTargetPercent)
+                                    event.isFastCharging -> strings.batteryFast.uppercase()
+                                    event.isCharging -> strings.batteryCharging.uppercase()
+                                    else -> strings.batteryHeaderTag
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (event.reachedTargetPercent != null) accentColor else NothingEmerald,
@@ -2261,7 +2267,7 @@ private fun InteractiveExpandedContent(
                     ) {
                         Icon(
                             Icons.Rounded.FlashlightOn,
-                            contentDescription = "Linterna",
+                            contentDescription = strings.torchTitle,
                             tint = if (state.isTorchSosActive) NothingRed else accentColor,
                             modifier = Modifier.size(30.dp),
                         )
@@ -2304,7 +2310,7 @@ private fun InteractiveExpandedContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         IslandPillActionButton(
-                            label = if (state.isTorchSosActive) "Parar SOS" else "Modo SOS",
+                            label = if (state.isTorchSosActive) strings.torchStopSosLabel else strings.torchModeSosLabel,
                             icon = Icons.Rounded.Bolt,
                             backgroundColor = if (state.isTorchSosActive) NothingRed else NothingSurfaceElevated,
                             contentColor = NothingWhite,
@@ -2314,7 +2320,7 @@ private fun InteractiveExpandedContent(
                             onClick = callbacks::onToggleTorchSos,
                         )
                         IslandPillActionButton(
-                            label = "Apagar",
+                            label = strings.torchOffBtn,
                             icon = Icons.Rounded.FlashlightOff,
                             backgroundColor = accentColor,
                             contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
@@ -2345,7 +2351,7 @@ private fun InteractiveExpandedContent(
                         )
                     }
                     IslandPillActionButton(
-                        label = "Descartar",
+                        label = strings.closeCd,
                         icon = Icons.Rounded.Close,
                         backgroundColor = NothingSurfaceElevated,
                         contentColor = NothingWhite,
@@ -2374,6 +2380,7 @@ private fun IdleAutoExpandedContent(
     }
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val timeText = remember(nowMillis) { timeFormatter.format(Date(nowMillis)) }
+    val strings = LocalAppStrings.current.island
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -2389,13 +2396,13 @@ private fun IdleAutoExpandedContent(
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Standby • Dot Island",
+                text = strings.standbyIdleHeader,
                 style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "Sin eventos activos • $timeText",
+                text = strings.standbyNoActiveEvents(timeText),
                 style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2437,6 +2444,7 @@ private fun IdleQuickControlsContent(
     }
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val timeText = remember(nowMillis) { timeFormatter.format(Date(nowMillis)) }
+    val strings = LocalAppStrings.current.island
 
     Column(
         modifier = Modifier
@@ -2477,13 +2485,13 @@ private fun IdleQuickControlsContent(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Settings,
-                    contentDescription = "Ajustes",
+                    contentDescription = strings.settingsCd,
                     size = 30.dp,
                     onClick = callbacks::onOpenAppSettings,
                 )
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = "Contraer",
+                    contentDescription = strings.collapseLabel,
                     size = 30.dp,
                     onClick = callbacks::onCollapse,
                 )
@@ -2523,6 +2531,7 @@ private fun FullPanelContent(
     var activeSubTab by remember { mutableStateOf(FullPanelSubTab.EVENT) }
     val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
     val hasHistoryTab = state.recentNotifications.isNotEmpty()
+    val strings = LocalAppStrings.current.island
 
     LaunchedEffect(redactLockscreen, prefs.enableClipVault, hasHistoryTab) {
         if (redactLockscreen && activeSubTab != FullPanelSubTab.EVENT) {
@@ -2574,7 +2583,7 @@ private fun FullPanelContent(
                         border = BorderStroke(1.dp, NothingBorder),
                     ) {
                         Text(
-                            text = "${state.activeEvents.size} ACTIVOS",
+                            text = strings.fullActiveCount(state.activeEvents.size),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 8.sp,
@@ -2601,7 +2610,7 @@ private fun FullPanelContent(
                         border = BorderStroke(1.dp, if (clipsSelected) accentColor else NothingBorder),
                     ) {
                         Text(
-                            text = "CLIPS (${state.clipVault.size})",
+                            text = strings.fullClipsTab(state.clipVault.size),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 8.sp,
@@ -2624,7 +2633,7 @@ private fun FullPanelContent(
                         border = BorderStroke(1.dp, if (histSelected) accentColor else NothingBorder),
                     ) {
                         Text(
-                            text = "AVISOS (${state.recentNotifications.size})",
+                            text = strings.fullAlertsTab(state.recentNotifications.size),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 8.sp,
@@ -2636,13 +2645,13 @@ private fun FullPanelContent(
                 }
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Settings,
-                    contentDescription = "Ajustes",
+                    contentDescription = strings.settingsCd,
                     size = 34.dp,
                     onClick = callbacks::onOpenAppSettings,
                 )
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = "Contraer",
+                    contentDescription = strings.collapseLabel,
                     size = 34.dp,
                     onClick = callbacks::onCollapse,
                 )
@@ -2767,15 +2776,15 @@ private fun FullPanelContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             IslandPillActionButton(
-                label = "5m",
+                label = strings.standbyQuick5m,
                 icon = Icons.Rounded.Timer,
                 backgroundColor = NothingSurfaceElevated,
                 contentColor = NothingWhite,
                 modifier = Modifier.weight(1f),
-                onClick = { callbacks.onStartQuickTimer(300L, "Timer 5m") },
+                onClick = { callbacks.onStartQuickTimer(300L, strings.hudQuick5mLabel) },
             )
             IslandPillActionButton(
-                label = "Focus",
+                label = strings.standbyQuickFocus,
                 icon = Icons.Rounded.Bolt,
                 backgroundColor = NothingSurfaceElevated,
                 contentColor = NothingWhite,
@@ -2783,7 +2792,7 @@ private fun FullPanelContent(
                 onClick = callbacks::onStartPomodoro,
             )
             IslandPillActionButton(
-                label = "Luz",
+                label = strings.standbyQuickTorch,
                 icon = if (state.isTorchOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
                 backgroundColor = if (state.isTorchOn) accentColor else NothingSurfaceElevated,
                 contentColor = if (state.isTorchOn && accentColor == NothingWhite) NothingObsidian else NothingWhite,
@@ -2791,7 +2800,7 @@ private fun FullPanelContent(
                 onClick = callbacks::onToggleFlashlight,
             )
             IslandPillActionButton(
-                label = "Rec",
+                label = strings.standbyQuickRec,
                 icon = Icons.Rounded.Mic,
                 backgroundColor = NothingSurfaceElevated,
                 contentColor = accentColor,
@@ -2850,6 +2859,7 @@ private fun ExpandedHeaderHandleStrip(
         )
 
         if (state.activeEvents.size > 1) {
+            val strings = LocalAppStrings.current.island
             val currentIdx = state.activeEvents.indexOfFirst { it.id == event.id }.coerceAtLeast(0) + 1
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2864,7 +2874,7 @@ private fun ExpandedHeaderHandleStrip(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Evento anterior",
+                        contentDescription = strings.prevEventCd,
                         tint = NothingGrayLight,
                         modifier = Modifier.size(18.dp),
                     )
@@ -2886,7 +2896,7 @@ private fun ExpandedHeaderHandleStrip(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "Siguiente evento",
+                        contentDescription = strings.nextEventCd,
                         tint = NothingGrayLight,
                         modifier = Modifier.size(18.dp),
                     )
@@ -2963,6 +2973,7 @@ private fun RecentNotificationsHistoryCard(
     callbacks: IslandActionCallbacks,
     onDone: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current.island
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2976,7 +2987,7 @@ private fun RecentNotificationsHistoryCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "AVISOS RECIENTES (${notifications.size})",
+                text = strings.recentAlertsHeader(notifications.size),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
                     color = accentColor,
@@ -2984,7 +2995,7 @@ private fun RecentNotificationsHistoryCard(
             )
             if (!redactLockscreen) {
                 Text(
-                    text = "Limpiar todo",
+                    text = strings.clearAllLabel,
                     style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -3028,9 +3039,9 @@ private fun RecentNotificationsHistoryCard(
                     )
                     Text(
                         text = if (redactLockscreen) {
-                            "Notificación privada • Desbloquea para leer"
+                            strings.notifProtectedSub
                         } else {
-                            item.message.ifBlank { "Toca para abrir" }
+                            item.message.ifBlank { strings.tapToOpenLabel }
                         },
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                         maxLines = 1,
@@ -3040,7 +3051,7 @@ private fun RecentNotificationsHistoryCard(
                 if (!redactLockscreen) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Abrir",
+                        contentDescription = strings.liveOpenBtn,
                         tint = NothingGrayLight,
                         modifier = Modifier.size(15.dp),
                     )
@@ -3145,8 +3156,9 @@ private fun LiveCallTimerText(
             delay(1000L)
         }
     }
+    val strings = LocalAppStrings.current.island
     Text(
-        text = if (isCallActive) InternalTimerEngine.formatDuration(elapsedSec * 1000L) else "ENTRANTE",
+        text = if (isCallActive) InternalTimerEngine.formatDuration(elapsedSec * 1000L) else strings.ringingLabel,
         style = MaterialTheme.typography.labelSmall.copy(
             fontFamily = JetBrainsMonoFontFamily,
             color = color,
@@ -3157,6 +3169,7 @@ private fun LiveCallTimerText(
 
 @Composable
 internal fun DemoChip() {
+    val strings = LocalAppStrings.current.island
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -3165,7 +3178,7 @@ internal fun DemoChip() {
             .padding(horizontal = 6.dp, vertical = 1.dp),
     ) {
         Text(
-            text = "DEMO",
+            text = strings.demoBadge,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 8.sp,
                 color = NothingRed,

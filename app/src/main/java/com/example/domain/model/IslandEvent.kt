@@ -4,21 +4,38 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import android.graphics.Bitmap
 import android.media.AudioManager
+import com.example.ui.i18n.AppLanguage
 
 enum class IslandEventCategory(
     val displayName: String,
     val shortCode: String,
 ) {
-    CALL("Llamadas", "CALL"),
-    NAVIGATION("Navegación GPS", "NAV"),
-    MEDIA("Música y Multimedia", "MEDIA"),
-    LIVE_ACTIVITY("Actividades en vivo", "LIVE"),
-    NOTIFICATION("Notificaciones", "NOTIF"),
-    TIMER("Temporizadores", "TIMER"),
-    RECORDING("Grabación de Audio", "REC"),
+    CALL("Calls", "CALL"),
+    NAVIGATION("GPS Navigation", "NAV"),
+    MEDIA("Music & Media", "MEDIA"),
+    LIVE_ACTIVITY("Live Activities", "LIVE"),
+    NOTIFICATION("Notifications", "NOTIF"),
+    TIMER("Timers", "TIMER"),
+    RECORDING("Audio Recording", "REC"),
     BLUETOOTH("Bluetooth", "BT"),
-    BATTERY("Batería y Carga", "PWR"),
-    SYSTEM_EXTRA("Sistema y Extras", "SYS");
+    BATTERY("Battery & Charging", "PWR"),
+    SYSTEM_EXTRA("System & Extras", "SYS");
+
+    fun displayName(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> displayName
+        AppLanguage.SPANISH -> when (this) {
+            CALL -> "Llamadas"
+            NAVIGATION -> "Navegación GPS"
+            MEDIA -> "Música y Multimedia"
+            LIVE_ACTIVITY -> "Actividades en vivo"
+            NOTIFICATION -> "Notificaciones"
+            TIMER -> "Temporizadores"
+            RECORDING -> "Grabación de Audio"
+            BLUETOOTH -> "Bluetooth"
+            BATTERY -> "Batería y Carga"
+            SYSTEM_EXTRA -> "Sistema y Extras"
+        }
+    }
 
     companion object {
         val DEFAULT_PRIORITY: List<IslandEventCategory> = listOf(
@@ -93,13 +110,22 @@ data class NetworkSpeedSnapshot(
     val rxBytesPerSec: Long = 0L,
     val txBytesPerSec: Long = 0L,
     val isConnected: Boolean = false,
-    val networkTypeLabel: String = "Sin red",
+    val networkTypeLabel: String = "Offline",
 )
 
 enum class LiveActivityKind(val label: String) {
-    SPORTS("Deportes"),
-    DELIVERY("Paquete"),
-    FLIGHT("Vuelo"),
+    SPORTS("Sports"),
+    DELIVERY("Delivery"),
+    FLIGHT("Flight");
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            SPORTS -> "Deportes"
+            DELIVERY -> "Paquete"
+            FLIGHT -> "Vuelo"
+        }
+    }
 }
 
 data class ClipVaultItem(
@@ -292,7 +318,7 @@ sealed interface IslandEvent {
         val teamBName: String = "",
         val teamBScore: String = "",
         val progress: Float? = null,
-        val statusBadge: String = "EN VIVO",
+        val statusBadge: String = "LIVE",
         val appName: String = "",
         val packageName: String = "",
         val sbnKey: String? = null,

@@ -7,13 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.OverlayHostStatus
 import com.example.core.system.InternalTimerEngine
 import com.example.core.system.NetworkSpeedMonitor
@@ -53,6 +51,8 @@ import com.example.ui.components.LiveIslandPhoneBezelPreview
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.i18n.HomeStrings
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.island.DotMatrixLedPulse
 import com.example.ui.island.IslandActionCallbacks
 import com.example.ui.theme.DotoFontFamily
@@ -84,6 +84,8 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.home
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -110,7 +112,7 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "DOT ISLAND",
+                            text = strings.title,
                             style = MaterialTheme.typography.displayMedium.copy(
                                 fontFamily = DotoFontFamily,
                                 color = NothingWhite,
@@ -118,7 +120,7 @@ fun HomeScreen(
                             ),
                         )
                         Text(
-                            text = "NOTHING OS 5.0 • MOTOR ADAPTATIVO v1.0",
+                            text = strings.headerSubtitle,
                             style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -143,7 +145,7 @@ fun HomeScreen(
                                 modifier = Modifier.size(10.dp),
                             )
                             Text(
-                                text = if (activeReady) "ONLINE" else "STANDBY",
+                                text = if (activeReady) strings.statusOnline else strings.statusStandby,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = if (activeReady) NothingEmerald else NothingGrayLight,
                                 ),
@@ -156,26 +158,26 @@ fun HomeScreen(
             // Live System Telemetry Bento Strip
             item {
                 val activeEngineShort = when {
-                    !prefs.islandEnabled || !permissions.anyOverlayReady -> "Inactivo"
+                    !prefs.islandEnabled || !permissions.anyOverlayReady -> strings.engineInactive
                     permissions.accessibilityGranted &&
                         (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted) ->
-                        "Accesib."
-                    prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR -> "Bajo barra"
-                    else -> "Estándar"
+                        strings.engineA11y
+                    prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR -> strings.engineBelowBar
+                    else -> strings.engineStandard
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TelemetryBentoPill(
-                        label = "MOTOR",
+                        label = strings.bentoEngine,
                         value = activeEngineShort,
                         highlight = prefs.islandEnabled && permissions.anyOverlayReady,
                         accentColor = NothingEmerald,
                         modifier = Modifier.weight(1f),
                     )
                     TelemetryBentoPill(
-                        label = "BATERÍA",
+                        label = strings.bentoBattery,
                         value = "${islandState.batteryLevel}%${if (islandState.isCharging) " ⚡" else ""}",
                         highlight = islandState.isCharging,
                         accentColor = NothingEmerald,
@@ -183,7 +185,7 @@ fun HomeScreen(
                     )
                     if (prefs.enableNetworkSpeedMonitor && prefs.islandEnabled) {
                         TelemetryBentoPill(
-                            label = "RED ↓",
+                            label = strings.bentoNetDown,
                             value = NetworkSpeedMonitor.formatSpeed(islandState.networkSpeed.rxBytesPerSec),
                             highlight = islandState.networkSpeed.rxBytesPerSec > 0L,
                             accentColor = accent,
@@ -191,7 +193,7 @@ fun HomeScreen(
                         )
                     } else {
                         TelemetryBentoPill(
-                            label = "EN COLA",
+                            label = strings.bentoQueued,
                             value = "${islandState.activeEvents.size}",
                             highlight = islandState.activeEvents.isNotEmpty(),
                             accentColor = accent,
@@ -204,26 +206,26 @@ fun HomeScreen(
             // Master Power Card
             item {
                 val engineLabel = when {
-                    !permissions.anyOverlayReady -> "Requiere superposición o Accesibilidad para mostrarse sobre otras apps"
-                    !prefs.islandEnabled -> "Cápsula desactivada temporalmente"
+                    !permissions.anyOverlayReady -> strings.engineNeedPerms
+                    !prefs.islandEnabled -> strings.engineDisabled
                     overlayHostStatus == OverlayHostStatus.ATTACH_ERROR ->
-                        "Error al adjuntar ventana flotante: ${overlayHostError ?: "desconocido"}"
+                        strings.engineAttachError(overlayHostError ?: appStrings.system.unknownError)
                     overlayHostStatus == OverlayHostStatus.WAITING_ACCESSIBILITY_BIND ->
-                        "Accesibilidad activada pero Android aún no enlaza el servicio (toca en Ajustes o concede Superposición estándar)"
+                        strings.engineWaitingA11y
                     prefs.hideWhenIdle && islandState.activeEvents.isEmpty() ->
-                        "Activo • Dormir en reposo total (sin consumo hasta el próximo evento)"
+                        strings.engineIdleSleep
                     overlayHostStatus == OverlayHostStatus.ACTIVE_ACCESSIBILITY ||
                         (permissions.accessibilityGranted &&
                             (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted)) ->
-                        "Motor Accesibilidad activo • Sobre barra de estado y cámara"
+                        strings.engineActiveA11y
                     prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR ->
-                        "Motor estándar activo • Anclado debajo de la barra de estado"
+                        strings.engineActiveBelowBar
                     else ->
-                        "Superposición estándar activa (activa Accesibilidad para tocar sobre la cámara)"
+                        strings.engineActiveStandard
                 }
                 NothingCard {
                     NothingSwitchRow(
-                        title = "Activar Dot Island",
+                        title = strings.masterSwitchLabel,
                         subtitle = engineLabel,
                         checked = prefs.islandEnabled && permissions.anyOverlayReady,
                         testTag = "master_island_switch",
@@ -258,12 +260,12 @@ fun HomeScreen(
                             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NothingRed)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Permisos esenciales pendientes",
+                                    text = strings.bannerCoreMissingTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = NothingWhite,
                                 )
                                 Text(
-                                    text = "Toca para configurar. Si Android bloquea alguno: Info de la app → ⋮ → Permitir ajustes restringidos.",
+                                    text = strings.bannerCoreMissingSub,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -298,12 +300,12 @@ fun HomeScreen(
                             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = accent)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Mejora la respuesta táctil sobre la cámara",
+                                    text = strings.bannerA11yTipTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = NothingWhite,
                                 )
                                 Text(
-                                    text = "Activa Dot Island en Accesibilidad para tocar directamente sobre la barra de estado.",
+                                    text = strings.bannerA11yTipSub,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -353,8 +355,8 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Calibrador", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("Alinear cámara", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.calibratorTitle, style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.calibratorSub, style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(18.dp))
                         }
@@ -377,8 +379,8 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Rounded.AutoAwesomeMotion, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Lab & Tools", style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("Demos, Timer, Rec", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.labTitle, style = MaterialTheme.typography.titleSmall, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(strings.labSub, style = MaterialTheme.typography.labelSmall, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(18.dp))
                         }
@@ -389,8 +391,8 @@ fun HomeScreen(
             // Active Events Queue
             item {
                 NothingSectionHeader(
-                    title = "Eventos activos",
-                    trailing = "${islandState.activeEvents.size} en cola",
+                    title = strings.activeQueueTitle,
+                    trailing = strings.activeQueueCount(islandState.activeEvents.size),
                 )
             }
 
@@ -399,11 +401,11 @@ fun HomeScreen(
                     if (islandState.activeEvents.isEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Sin eventos en curso. Cuando reproduzcas música, recibas avisos o inicies una descarga aparecerán aquí.",
+                                text = strings.activeQueueEmpty,
                                 style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
                             )
                             Text(
-                                text = "Abrir banco de pruebas Demo y herramientas →",
+                                text = strings.openLabLink,
                                 style = MaterialTheme.typography.labelMedium.copy(color = accent, fontWeight = FontWeight.SemiBold),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -417,6 +419,7 @@ fun HomeScreen(
                                 ActiveEventRow(
                                     event = ev,
                                     isSelected = ev.id == islandState.primaryEvent?.id,
+                                    strings = strings,
                                     onSelect = { callbacks.onSelectEvent(ev.id) },
                                     onDismiss = { callbacks.onDismissEvent(ev.id) },
                                 )
@@ -434,7 +437,7 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "DOT ISLAND v1.0 • ALEJANDRO ARBÓS GÓMEZ",
+                        text = strings.footerCredit(BuildConfig.VERSION_NAME),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             color = NothingGrayLight,
@@ -450,6 +453,7 @@ fun HomeScreen(
 private fun ActiveEventRow(
     event: IslandEvent,
     isSelected: Boolean,
+    strings: HomeStrings,
     onSelect: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -480,7 +484,7 @@ private fun ActiveEventRow(
                             color = accent.copy(alpha = 0.16f),
                         ) {
                             Text(
-                                text = "ACTIVO",
+                                text = strings.activePillBadge,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = accent,
                                     fontSize = 8.sp,
@@ -492,12 +496,12 @@ private fun ActiveEventRow(
                     }
                     if (event.isDemo) {
                         Text(
-                            text = "DEMO",
+                            text = LocalAppStrings.current.island.demoBadge,
                             style = MaterialTheme.typography.labelSmall.copy(color = NothingRed, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
-                val descriptionText = describeEvent(event)
+                val descriptionText = describeEvent(event, strings)
                 Text(
                     text = descriptionText,
                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingWhite),
@@ -506,21 +510,21 @@ private fun ActiveEventRow(
                 )
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Descartar ${describeEvent(event)}", tint = NothingGrayLight)
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "${strings.dismissCdPrefix} ${describeEvent(event, strings)}", tint = NothingGrayLight)
             }
         }
     }
 }
 
-private fun describeEvent(event: IslandEvent): String = when (event) {
+private fun describeEvent(event: IslandEvent, strings: HomeStrings): String = when (event) {
     is IslandEvent.CallEvent -> "${event.callerName} • ${event.subtitle}"
     is IslandEvent.NavigationEvent -> "${event.distanceText} • ${event.instruction}"
     is IslandEvent.MediaEvent -> "${event.title} — ${event.artist}"
     is IslandEvent.NotificationEvent -> "${event.sender}: ${event.message}"
     is IslandEvent.TimerEvent -> "${event.label} (${InternalTimerEngine.formatDuration(event.currentMs)})"
     is IslandEvent.RecordingEvent -> "${event.label} (${InternalTimerEngine.formatDuration(event.elapsedMs)})"
-    is IslandEvent.BluetoothEvent -> "${event.deviceName} (${if (event.isConnected) "Conectado" else "Desconectado"})"
-    is IslandEvent.BatteryEvent -> "Batería ${event.levelPercent}%"
+    is IslandEvent.BluetoothEvent -> "${event.deviceName} (${if (event.isConnected) strings.btConnectedShort else strings.btDisconnectedShort})"
+    is IslandEvent.BatteryEvent -> strings.batteryPrefix(event.levelPercent)
     is IslandEvent.LiveActivityEvent -> "${event.title} (${event.primaryMetric})"
     is IslandEvent.SystemExtraEvent -> event.title
 }

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.IslandEventCategory
+import com.example.ui.i18n.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -26,6 +27,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 class PreferencesRepository(private val context: Context) {
 
     private object Keys {
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val ISLAND_ENABLED = booleanPreferencesKey("island_enabled")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val OVERLAY_RENDER_MODE = stringPreferencesKey("overlay_render_mode")
@@ -158,6 +160,7 @@ class PreferencesRepository(private val context: Context) {
                 }
                 .toSet()
 
+            prefs[Keys.APP_LANGUAGE] = updated.appLanguage.code
             prefs[Keys.ISLAND_ENABLED] = updated.islandEnabled
             prefs[Keys.ONBOARDING_COMPLETED] = updated.onboardingCompleted
             prefs[Keys.OVERLAY_RENDER_MODE] = updated.overlayRenderMode.name
@@ -221,7 +224,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ENABLE_BURST_ANTI_SPAM] = updated.enableBurstAntiSpam
             prefs[Keys.ENABLE_LIVE_ACTIVITIES] = updated.enableLiveActivities
             prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] = updated.enableNetworkSpeedMonitor
-            prefs[Keys.UPDATE_REPO_SLUG] = updated.updateRepoSlug.trim().ifBlank { "AlejandroArbos/DotIsland" }
+            prefs[Keys.UPDATE_REPO_SLUG] = updated.updateRepoSlug.trim().ifBlank { "Dragon56YT/Dot-Island" }
             prefs[Keys.AUTO_CHECK_UPDATES] = updated.autoCheckUpdates
             prefs[Keys.DISMISSED_UPDATE_VERSION] = updated.dismissedUpdateVersion.trim()
             prefs[Keys.GITHUB_UPDATE_TOKEN] = updated.githubUpdateToken.trim()
@@ -295,6 +298,7 @@ class PreferencesRepository(private val context: Context) {
         } ?: if (legacyHideLandscape) LandscapeBehavior.HIDE else LandscapeBehavior.STAY_TOP
 
         return IslandPreferences(
+            appLanguage = AppLanguage.fromCode(prefs[Keys.APP_LANGUAGE]),
             islandEnabled = prefs[Keys.ISLAND_ENABLED] ?: false,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             overlayRenderMode = prefs[Keys.OVERLAY_RENDER_MODE]?.let { name ->
@@ -364,7 +368,7 @@ class PreferencesRepository(private val context: Context) {
             showBluetoothAudioBattery = prefs[Keys.SHOW_BT_AUDIO_BATTERY] ?: true,
             quickReplyPresets = decodeStringList(
                 prefs[Keys.QUICK_REPLY_PRESETS],
-                fallback = StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES,
+                fallback = StandbyShortcutCatalog.defaultQuickReplies(AppLanguage.fromCode(prefs[Keys.APP_LANGUAGE])),
             ),
             edgeSwipeControl = prefs[Keys.EDGE_SWIPE_CONTROL]?.let { name ->
                 EdgeSwipeControlMode.entries.firstOrNull { it.name == name }
@@ -386,7 +390,7 @@ class PreferencesRepository(private val context: Context) {
             enableBurstAntiSpam = prefs[Keys.ENABLE_BURST_ANTI_SPAM] ?: true,
             enableLiveActivities = prefs[Keys.ENABLE_LIVE_ACTIVITIES] ?: true,
             enableNetworkSpeedMonitor = prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] ?: true,
-            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() } ?: "AlejandroArbos/DotIsland",
+            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() } ?: "Dragon56YT/Dot-Island",
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: "",
             githubUpdateToken = prefs[Keys.GITHUB_UPDATE_TOKEN] ?: "",
@@ -458,7 +462,8 @@ class PreferencesRepository(private val context: Context) {
 
         fun exportConfigJson(prefs: IslandPreferences): String {
             val root = JSONObject().apply {
-                put("schemaVersion", 3)
+                put("schemaVersion", 4)
+                put("appLanguage", prefs.appLanguage.code)
                 put("overlayRenderMode", prefs.overlayRenderMode.name)
                 put("capsuleDensity", prefs.capsuleDensity.name)
                 put("compactWidthDp", prefs.compactWidthDp.toDouble())
@@ -575,6 +580,11 @@ class PreferencesRepository(private val context: Context) {
             } ?: current.effectiveLandscapeBehavior()
 
             current.copy(
+                appLanguage = if (obj.has("appLanguage")) {
+                    AppLanguage.fromCode(obj.optString("appLanguage"))
+                } else {
+                    current.appLanguage
+                },
                 overlayRenderMode = OverlayRenderMode.entries.firstOrNull {
                     it.name == obj.optString("overlayRenderMode")
                 } ?: current.overlayRenderMode,

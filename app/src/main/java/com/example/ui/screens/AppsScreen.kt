@@ -61,6 +61,8 @@ import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingOptionChips
+import com.example.ui.i18n.AppsStrings
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
@@ -72,11 +74,18 @@ import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 
-private enum class AppFilterTab(val label: String) {
-    ALL("Todas"),
-    ISLAND_ONLY("Solo Isla"),
-    ACTIVE("Activas"),
-    MUTED("Silenciadas"),
+private enum class AppFilterTab {
+    ALL,
+    ISLAND_ONLY,
+    ACTIVE,
+    MUTED;
+
+    fun label(strings: AppsStrings): String = when (this) {
+        ALL -> strings.filterAll
+        ISLAND_ONLY -> strings.filterIslandOnly
+        ACTIVE -> strings.filterActive
+        MUTED -> strings.filterMuted
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -96,6 +105,9 @@ fun AppsScreen(
     BackHandler(onBack = onBack)
 
     val accent = LocalIslandAccent.current
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.apps
     var query by remember { mutableStateOf("") }
     var keywordDraft by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
@@ -145,23 +157,18 @@ fun AppsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver", tint = NothingWhite)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.backCd, tint = NothingWhite)
                 }
                 Column {
                     Text(
-                        text = "REGLAS POR APP",
+                        text = strings.title,
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
                         ),
                     )
                     Text(
-                        text = buildString {
-                            append("${filtered.size} de ${apps.size} aplicaciones")
-                            if (prefs.essentialPackages.isNotEmpty()) {
-                                append(" • ${prefs.essentialPackages.size} VIP")
-                            }
-                        },
+                        text = strings.subtitleStats(filtered.size, apps.size, prefs.essentialPackages.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -174,12 +181,12 @@ fun AppsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                placeholder = { Text("Buscar aplicación o paquete…", color = NothingGrayLight) },
+                placeholder = { Text(strings.searchPlaceholder, color = NothingGrayLight) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Limpiar búsqueda", tint = NothingGrayLight)
+                            Icon(Icons.Rounded.Close, contentDescription = strings.clearSearchCd, tint = NothingGrayLight)
                         }
                     }
                 },
@@ -202,13 +209,13 @@ fun AppsScreen(
                 NothingOptionChips(
                     options = AppFilterTab.entries,
                     selected = filterTab,
-                    labelOf = { it.label },
+                    labelOf = { it.label(strings) },
                     onSelect = { filterTab = it },
                     modifier = Modifier.weight(1f),
                 )
                 if (customRuleCount > 0) {
                     TextButton(onClick = onClearCustomRules) {
-                        Text("Reset ($customRuleCount)", color = accent, maxLines = 1)
+                        Text(strings.resetCountBtn(customRuleCount), color = accent, maxLines = 1)
                     }
                 }
             }
@@ -233,9 +240,9 @@ fun AppsScreen(
                             ) {
                                 Icon(Icons.Rounded.FilterAlt, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Filtro por palabras clave", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    Text(strings.keywordTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                     Text(
-                                        text = "Silencia en la isla avisos que contengan estas frases (ej. escribiendo, copia de seguridad)",
+                                        text = strings.keywordDesc,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = NothingGrayLight,
                                     )
@@ -262,7 +269,7 @@ fun AppsScreen(
                                             }
                                         },
                                     ),
-                                    placeholder = { Text("Ej: escribiendo…", color = NothingGrayLight) },
+                                    placeholder = { Text(strings.keywordPlaceholder, color = NothingGrayLight) },
                                     shape = RoundedCornerShape(50),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = accent,
@@ -291,7 +298,7 @@ fun AppsScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Add,
-                                            contentDescription = "Añadir palabra",
+                                            contentDescription = strings.keywordAddCd,
                                             tint = if (!canAddKeyword) NothingGrayLight else if (accent == NothingWhite) NothingObsidian else NothingWhite,
                                         )
                                     }
@@ -299,7 +306,7 @@ fun AppsScreen(
                             }
                             if (prefs.notificationKeywordFilters.size >= 20) {
                                 Text(
-                                    text = "Límite máximo alcanzado (20/20 palabras filtradas)",
+                                    text = strings.keywordLimitReached(20),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = NothingGrayLight,
                                 )
@@ -324,11 +331,11 @@ fun AppsScreen(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             Text(kw, style = MaterialTheme.typography.labelSmall, color = NothingWhite)
-                                            Icon(Icons.Rounded.Close, contentDescription = "Eliminar", tint = accent, modifier = Modifier.size(12.dp))
+                                            Icon(Icons.Rounded.Close, contentDescription = strings.keywordRemoveCd, tint = accent, modifier = Modifier.size(12.dp))
                                         }
                                     }
                                 }
-                                StandbyShortcutCatalog.KEYWORD_FILTER_PRESETS
+                                StandbyShortcutCatalog.keywordFilterPresets(lang)
                                     .filterNot { preset -> prefs.notificationKeywordFilters.any { it.equals(preset, ignoreCase = true) } }
                                     .forEach { preset ->
                                         Surface(
@@ -359,130 +366,131 @@ fun AppsScreen(
                                     .padding(vertical = 32.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("No se encontraron aplicaciones", color = NothingGrayLight)
+                                Text(strings.emptyApps, color = NothingGrayLight)
                             }
                         }
                     } else {
                         items(filtered, key = { it.packageName }) { app ->
-                        val rule = prefs.notificationRuleFor(app.packageName)
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
-                            color = NothingCharcoal,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = when (rule) {
-                                    AppNotificationRule.ISLAND_ONLY -> accent.copy(alpha = 0.6f)
-                                    AppNotificationRule.BLOCKED -> NothingRed.copy(alpha = 0.45f)
-                                    AppNotificationRule.SYSTEM_AND_ISLAND -> NothingEmerald.copy(alpha = 0.45f)
-                                    else -> NothingBorder
-                                },
-                            ),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            val rule = prefs.notificationRuleFor(app.packageName)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(20.dp),
+                                color = NothingCharcoal,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = when (rule) {
+                                        AppNotificationRule.ISLAND_ONLY -> accent.copy(alpha = 0.6f)
+                                        AppNotificationRule.BLOCKED -> NothingRed.copy(alpha = 0.45f)
+                                        AppNotificationRule.SYSTEM_AND_ISLAND -> NothingEmerald.copy(alpha = 0.45f)
+                                        else -> NothingBorder
+                                    },
+                                ),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    val iconBmp = app.icon?.takeIf { !it.isRecycled }
-                                    if (iconBmp != null) {
-                                        Image(
-                                            bitmap = iconBmp.asImageBitmap(),
-                                            contentDescription = app.appName,
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp)),
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(NothingSurfaceElevated),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Rounded.Apps, contentDescription = null, tint = NothingGrayLight)
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = app.appName,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = NothingWhite,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = rule.description,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = NothingGrayLight,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    val isVip = app.packageName in prefs.essentialPackages
-                                    IconButton(
-                                        onClick = { onToggleEssentialPackage(app.packageName) },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .testTag("app_vip_toggle_${app.packageName}"),
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = if (isVip) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                            contentDescription = if (isVip) "Quitar de Essential VIP" else "Marcar como Essential VIP",
-                                            tint = if (isVip) accent else NothingGrayLight,
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    AppNotificationRule.entries.forEach { option ->
-                                        val selected = rule == option
-                                        val pillColor = when {
-                                            !selected -> NothingSurfaceElevated
-                                            option == AppNotificationRule.BLOCKED -> NothingRed
-                                            option == AppNotificationRule.SYSTEM_AND_ISLAND -> NothingEmerald
-                                            else -> accent
-                                        }
-                                        val textColor = when {
-                                            !selected -> NothingGrayLight
-                                            option == AppNotificationRule.SYSTEM_AND_ISLAND -> NothingObsidian
-                                            pillColor == NothingWhite -> NothingObsidian
-                                            else -> NothingWhite
-                                        }
-                                        Surface(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(50))
-                                                .clickable { onSetAppRule(app.packageName, option) }
-                                                .testTag("app_rule_${app.packageName}_${option.name.lowercase()}"),
-                                            shape = RoundedCornerShape(50),
-                                            color = pillColor,
-                                            border = BorderStroke(
-                                                width = 1.dp,
-                                                color = if (selected) pillColor else NothingBorder,
-                                            ),
-                                        ) {
+                                        val iconBmp = app.icon?.takeIf { !it.isRecycled }
+                                        if (iconBmp != null) {
+                                            Image(
+                                                bitmap = iconBmp.asImageBitmap(),
+                                                contentDescription = app.appName,
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(10.dp)),
+                                            )
+                                        } else {
                                             Box(
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(NothingSurfaceElevated),
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                Text(
-                                                    text = option.shortLabel,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontSize = 10.sp,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = textColor,
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
+                                                Icon(Icons.Rounded.Apps, contentDescription = null, tint = NothingGrayLight)
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = app.appName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = NothingWhite,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = rule.description(lang),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = NothingGrayLight,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        val isVip = app.packageName in prefs.essentialPackages
+                                        IconButton(
+                                            onClick = { onToggleEssentialPackage(app.packageName) },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("app_vip_toggle_${app.packageName}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isVip) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                                contentDescription = if (isVip) strings.vipRemoveCd else strings.vipAddCd,
+                                                tint = if (isVip) accent else NothingGrayLight,
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        AppNotificationRule.entries.forEach { option ->
+                                            val selected = rule == option
+                                            val pillColor = when {
+                                                !selected -> NothingSurfaceElevated
+                                                option == AppNotificationRule.BLOCKED -> NothingRed
+                                                option == AppNotificationRule.SYSTEM_AND_ISLAND -> NothingEmerald
+                                                else -> accent
+                                            }
+                                            val textColor = when {
+                                                !selected -> NothingGrayLight
+                                                option == AppNotificationRule.SYSTEM_AND_ISLAND -> NothingObsidian
+                                                pillColor == NothingWhite -> NothingObsidian
+                                                else -> NothingWhite
+                                            }
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable { onSetAppRule(app.packageName, option) }
+                                                    .testTag("app_rule_${app.packageName}_${option.name.lowercase()}"),
+                                                shape = RoundedCornerShape(50),
+                                                color = pillColor,
+                                                border = BorderStroke(
+                                                    width = 1.dp,
+                                                    color = if (selected) pillColor else NothingBorder,
+                                                ),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = option.shortLabel(lang),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 10.sp,
+                                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                            color = textColor,
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -490,7 +498,6 @@ fun AppsScreen(
                             }
                         }
                     }
-                }
                 }
             }
         }

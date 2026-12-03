@@ -206,7 +206,10 @@ class OverlayWindowHost(
                 val nativeBlurActive by nativeBlurActiveState
                 val maxBounds by maxBoundsDpState
 
-                DotIslandTheme(accentColor = accent) {
+                DotIslandTheme(
+                    accentColor = accent,
+                    language = currentPrefs.appLanguage,
+                ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         contentAlignment = Alignment.TopCenter,

@@ -9,6 +9,8 @@ import android.service.quicksettings.TileService
 import com.example.DotIslandApplication
 import com.example.R
 import com.example.core.system.PermissionsChecker
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,7 +28,11 @@ class DotIslandTileService : TileService() {
             val app = application as DotIslandApplication
             val prefs = app.preferencesRepository.preferencesFlow.first()
             val canOverlay = PermissionsChecker.snapshot(this@DotIslandTileService).anyOverlayReady
-            updateTileUi(active = prefs.islandEnabled && canOverlay, hasOverlay = canOverlay)
+            updateTileUi(
+                active = prefs.islandEnabled && canOverlay,
+                hasOverlay = canOverlay,
+                language = prefs.appLanguage,
+            )
         }
     }
 
@@ -58,7 +64,7 @@ class DotIslandTileService : TileService() {
             val nextEnabled = !current.islandEnabled
             app.preferencesRepository.update { it.copy(islandEnabled = nextEnabled) }
             app.syncOverlayService(nextEnabled)
-            updateTileUi(active = nextEnabled, hasOverlay = true)
+            updateTileUi(active = nextEnabled, hasOverlay = true, language = current.appLanguage)
         }
     }
 
@@ -73,19 +79,24 @@ class DotIslandTileService : TileService() {
         super.onDestroy()
     }
 
-    private fun updateTileUi(active: Boolean, hasOverlay: Boolean) {
+    private fun updateTileUi(
+        active: Boolean,
+        hasOverlay: Boolean,
+        language: AppLanguage = AppLanguage.ENGLISH,
+    ) {
         val tile = qsTile ?: return
+        val strings = AppStringsCatalog.forLanguage(language).island
         tile.label = getString(R.string.app_name)
         tile.icon = Icon.createWithResource(this, R.drawable.ic_dot_island_status)
         if (!hasOverlay) {
             tile.state = Tile.STATE_INACTIVE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.subtitle = "Sin permiso"
+                tile.subtitle = strings.tileNoPerm
             }
         } else {
             tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.subtitle = if (active) "Activo" else "En pausa"
+                tile.subtitle = if (active) strings.tileActive else strings.tilePaused
             }
         }
         tile.updateTile()

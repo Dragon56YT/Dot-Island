@@ -1,6 +1,7 @@
 package com.example.data.prefs
 
 import com.example.domain.model.IslandEventCategory
+import com.example.ui.i18n.AppLanguage
 
 enum class AnimationProfile(
     val label: String,
@@ -10,22 +11,40 @@ enum class AnimationProfile(
 ) {
     BALANCED(
         label = "Balanced",
-        subtitle = "Respuesta rápida y precisa estilo Nothing OS",
+        subtitle = "Fast, crisp spring physics tuned for Nothing OS",
         dampingRatio = 0.78f,
         stiffness = 460f,
     ),
     SMOOTH(
         label = "Smooth",
-        subtitle = "Desplazamiento orgánico suave sin rebote marcado",
+        subtitle = "Gentle organic glide with minimal bounce",
         dampingRatio = 0.88f,
         stiffness = 320f,
     ),
     ULTRA(
         label = "Ultra",
-        subtitle = "Física elástica avanzada, halos dot-matrix y gota líquida",
+        subtitle = "Expressive elastic springs, dot-matrix halos, and liquid drop",
         dampingRatio = 0.68f,
         stiffness = 390f,
     );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            BALANCED -> "Equilibrado"
+            SMOOTH -> "Suave"
+            ULTRA -> "Ultra"
+        }
+    }
+
+    fun subtitle(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> subtitle
+        AppLanguage.SPANISH -> when (this) {
+            BALANCED -> "Respuesta rápida y precisa estilo Nothing OS"
+            SMOOTH -> "Desplazamiento orgánico suave sin rebote marcado"
+            ULTRA -> "Física elástica avanzada, halos dot-matrix y gota líquida"
+        }
+    }
 }
 
 enum class CapsuleDensity(
@@ -33,8 +52,17 @@ enum class CapsuleDensity(
     val scaleFactor: Float,
 ) {
     MINI("Mini", 0.86f),
-    STANDARD("Estándar", 1.0f),
-    XL("XL", 1.15f),
+    STANDARD("Standard", 1.0f),
+    XL("XL", 1.15f);
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            MINI -> "Mini"
+            STANDARD -> "Estándar"
+            XL -> "XL"
+        }
+    }
 }
 
 enum class LandscapeBehavior(
@@ -42,17 +70,35 @@ enum class LandscapeBehavior(
     val description: String,
 ) {
     HIDE(
-        "Ocultar",
-        "Oculta la cápsula automáticamente al girar a horizontal",
+        "Hide",
+        "Automatically hides the capsule in landscape mode",
     ),
     MOVE_SIDE_CUTOUT(
-        "Junto a cámara",
-        "Mueve la isla al lateral izquierdo/derecho junto al recorte de cámara",
+        "Side Cutout",
+        "Moves the island beside the left or right camera cutout",
     ),
     STAY_TOP(
-        "Mantener arriba",
-        "Mantiene la isla centrada en la parte superior también en horizontal",
-    ),
+        "Stay on Top",
+        "Keeps the island centered at the top even in landscape",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            HIDE -> "Ocultar"
+            MOVE_SIDE_CUTOUT -> "Junto a cámara"
+            STAY_TOP -> "Mantener arriba"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            HIDE -> "Oculta la cápsula automáticamente al girar a horizontal"
+            MOVE_SIDE_CUTOUT -> "Mueve la isla al lateral izquierdo/derecho junto al recorte de cámara"
+            STAY_TOP -> "Mantiene la isla centrada en la parte superior también en horizontal"
+        }
+    }
 }
 
 enum class DismissSwipeBehavior(
@@ -60,17 +106,35 @@ enum class DismissSwipeBehavior(
     val description: String,
 ) {
     DISMISS_BOTH(
-        "Isla + Sistema",
-        "Descartar desde la isla también limpia el aviso de Android",
+        "Island + System",
+        "Swiping away from the island also clears the Android notification",
     ),
     ISLAND_ONLY(
-        "Solo Isla",
-        "Cierra la tarjeta en Dot Island manteniendo el aviso del sistema",
+        "Island Only",
+        "Dismisses the card inside Dot Island while keeping the system notification",
     ),
     SNOOZE_10M(
-        "Posponer 10 min",
-        "Pospone el aviso 10 minutos para retomarlo más tarde",
-    ),
+        "Snooze 10 min",
+        "Snoozes the alert for 10 minutes so it returns later",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            DISMISS_BOTH -> "Isla + Sistema"
+            ISLAND_ONLY -> "Solo Isla"
+            SNOOZE_10M -> "Posponer 10 min"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            DISMISS_BOTH -> "Descartar desde la isla también limpia el aviso de Android"
+            ISLAND_ONLY -> "Cierra la tarjeta en Dot Island manteniendo el aviso del sistema"
+            SNOOZE_10M -> "Pospone el aviso 10 minutos para retomarlo más tarde"
+        }
+    }
 }
 
 enum class NothingThemePreset(
@@ -87,7 +151,7 @@ enum class NothingThemePreset(
     NOTHING_PURE(
         id = "nothing_pure",
         label = "Phone (3a) Pure",
-        description = "Negro OLED puro, acento Nothing Red y recorte físico exacto",
+        description = "Pure OLED black, Nothing Red accent, and exact punch-hole cutout",
         accentColorId = "nothing_red",
         transparencyAlpha = 0.94f,
         cornerRadiusDp = 24f,
@@ -98,7 +162,7 @@ enum class NothingThemePreset(
     MONOCHROME_PAPER(
         id = "stealth",
         label = "Monochrome Paper",
-        description = "Minimalismo monocromo compacto de alto contraste",
+        description = "Compact high-contrast monochrome minimalism",
         accentColorId = "pure_white",
         transparencyAlpha = 0.98f,
         cornerRadiusDp = 22f,
@@ -109,7 +173,7 @@ enum class NothingThemePreset(
     FROSTED_GLASS(
         id = "glass",
         label = "Frosted Glass",
-        description = "Cápsula XL translúcida con blur nativo y fusión líquida",
+        description = "Translucent XL capsule with native blur and liquid fusion",
         accentColorId = "nothing_red",
         transparencyAlpha = 0.80f,
         cornerRadiusDp = 26f,
@@ -120,7 +184,7 @@ enum class NothingThemePreset(
     MATRIX_CYBER(
         id = "cyber",
         label = "Matrix Cyber",
-        description = "Estética cian eléctrica con esquinas técnicas marcadas",
+        description = "Electric cyan aesthetic with sharp technical corners",
         accentColorId = "matrix_cyan",
         transparencyAlpha = 0.90f,
         cornerRadiusDp = 18f,
@@ -131,7 +195,7 @@ enum class NothingThemePreset(
     AMBER_OLED(
         id = "amber",
         label = "Amber OLED",
-        description = "Ámbar cálido estilo Glyph nocturno con alta legibilidad",
+        description = "Warm night-friendly Glyph amber with crisp legibility",
         accentColorId = "signal_amber",
         transparencyAlpha = 0.93f,
         cornerRadiusDp = 24f,
@@ -140,6 +204,17 @@ enum class NothingThemePreset(
         enableLiquidMetaball = true,
     );
 
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            NOTHING_PURE -> "Negro OLED puro, acento Nothing Red y recorte físico exacto"
+            MONOCHROME_PAPER -> "Minimalismo monocromo compacto de alto contraste"
+            FROSTED_GLASS -> "Cápsula XL translúcida con blur nativo y fusión líquida"
+            MATRIX_CYBER -> "Estética cian eléctrica con esquinas técnicas marcadas"
+            AMBER_OLED -> "Ámbar cálido estilo Glyph nocturno con alta legibilidad"
+        }
+    }
+
     companion object {
         fun fromId(id: String): NothingThemePreset =
             entries.firstOrNull { it.id == id } ?: NOTHING_PURE
@@ -147,51 +222,132 @@ enum class NothingThemePreset(
 }
 
 enum class IslandTapAction(val label: String) {
-    EXPAND_INTERACTIVE("Expandir controles"),
-    OPEN_FULL_PANEL("Abrir panel completo"),
-    OPEN_SOURCE_APP("Abrir aplicación origen"),
+    EXPAND_INTERACTIVE("Expand controls"),
+    OPEN_FULL_PANEL("Open full dashboard"),
+    OPEN_SOURCE_APP("Open source app");
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            EXPAND_INTERACTIVE -> "Expandir controles"
+            OPEN_FULL_PANEL -> "Abrir panel completo"
+            OPEN_SOURCE_APP -> "Abrir aplicación origen"
+        }
+    }
 }
 
 enum class IslandLongPressAction(val label: String) {
-    OPEN_FULL_PANEL("Abrir panel completo"),
-    DISMISS_EVENT("Descartar evento actual"),
-    OPEN_DOT_ISLAND_APP("Abrir ajustes de Dot Island"),
+    OPEN_FULL_PANEL("Open full dashboard"),
+    DISMISS_EVENT("Dismiss current event"),
+    OPEN_DOT_ISLAND_APP("Open Dot Island settings");
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            OPEN_FULL_PANEL -> "Abrir panel completo"
+            DISMISS_EVENT -> "Descartar evento actual"
+            OPEN_DOT_ISLAND_APP -> "Abrir ajustes de Dot Island"
+        }
+    }
 }
 
 enum class MultiEventMode(val label: String, val description: String) {
-    PRIORITY_STACK("Pila por prioridad", "Muestra siempre el evento de mayor rango y permite cambiar en el panel"),
-    SHOW_COUNT_BADGE("Indicador múltiple", "Muestra el evento principal con insignia +N de eventos en espera"),
-    CYCLE_CAROUSEL("Rotación contextual", "Alterna entre eventos secundarios al deslizar la cápsula"),
+    PRIORITY_STACK(
+        "Priority Stack",
+        "Always highlights the highest-ranked event and lets you switch in the panel",
+    ),
+    SHOW_COUNT_BADGE(
+        "Multi-Event Badge",
+        "Shows the primary event with a +N counter badge for queued items",
+    ),
+    CYCLE_CAROUSEL(
+        "Swipe Carousel",
+        "Cycles cleanly between active events when swiping horizontally",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            PRIORITY_STACK -> "Pila por prioridad"
+            SHOW_COUNT_BADGE -> "Indicador múltiple"
+            CYCLE_CAROUSEL -> "Rotación contextual"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            PRIORITY_STACK -> "Muestra siempre el evento de mayor rango y permite cambiar en el panel"
+            SHOW_COUNT_BADGE -> "Muestra el evento principal con insignia +N de eventos en espera"
+            CYCLE_CAROUSEL -> "Alterna entre eventos secundarios al deslizar la cápsula"
+        }
+    }
 }
 
 enum class OverlayRenderMode(val label: String, val description: String) {
     AUTO_HYBRID(
-        "Híbrido inteligente",
-        "Usa Accesibilidad encima de la barra si está activa; si no, superposición estándar",
+        "Smart Hybrid",
+        "Uses Accessibility above the status bar when active; otherwise standard overlay",
     ),
     ACCESSIBILITY_TOP(
-        "Sobre barra (Accesibilidad)",
-        "Dibuja sobre los iconos del sistema y recibe toques directamente sobre la cámara",
+        "Above Status Bar (Accessibility)",
+        "Draws over system status icons and accepts taps directly over the camera",
     ),
     BELOW_STATUS_BAR(
-        "Bajo barra (Sin Accesibilidad)",
-        "Sitúa la cápsula justo debajo de la barra de estado para evitar que intercepte toques",
-    ),
+        "Below Status Bar (Standard)",
+        "Places the capsule just under the status bar to avoid intercepting status icons",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            AUTO_HYBRID -> "Híbrido inteligente"
+            ACCESSIBILITY_TOP -> "Sobre barra (Accesibilidad)"
+            BELOW_STATUS_BAR -> "Bajo barra (Sin Accesibilidad)"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            AUTO_HYBRID -> "Usa Accesibilidad encima de la barra si está activa; si no, superposición estándar"
+            ACCESSIBILITY_TOP -> "Dibuja sobre los iconos del sistema y recibe toques directamente sobre la cámara"
+            BELOW_STATUS_BAR -> "Sitúa la cápsula justo debajo de la barra de estado para evitar que intercepte toques"
+        }
+    }
 }
 
 enum class NotificationSuppressionMode(val label: String, val description: String) {
     HEADS_UP_ONLY(
-        "Solo Isla (Emergentes)",
-        "Intercepta avisos emergentes con el móvil desbloqueado para que no salten a la vez que Dot Island; mantiene llamadas, GPS y música intactos",
+        "Solo Island (Heads-up)",
+        "Intercepts pop-up banners while unlocked so they don't overlap Dot Island; keeps calls, GPS, and music intact",
     ),
     ALL_STANDARD(
-        "Solo Isla (Todas)",
-        "Intercepta todas las notificaciones estándar descartables en pantalla desbloqueada y las guarda en el historial de la isla",
+        "Solo Island (All Alerts)",
+        "Intercepts all dismissible standard notifications when unlocked and keeps them in island history",
     ),
     OFF(
-        "Sistema + Isla",
-        "Mantiene las notificaciones nativas de Android además de mostrar Dot Island",
-    ),
+        "System + Island",
+        "Keeps native Android notification banners alongside Dot Island",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            HEADS_UP_ONLY -> "Solo Isla (Emergentes)"
+            ALL_STANDARD -> "Solo Isla (Todas)"
+            OFF -> "Sistema + Isla"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            HEADS_UP_ONLY -> "Intercepta avisos emergentes con el móvil desbloqueado para que no salten a la vez que Dot Island; mantiene llamadas, GPS y música intactos"
+            ALL_STANDARD -> "Intercepta todas las notificaciones estándar descartables en pantalla desbloqueada y las guarda en el historial de la isla"
+            OFF -> "Mantiene las notificaciones nativas de Android además de mostrar Dot Island"
+        }
+    }
 }
 
 enum class AppNotificationRule(
@@ -200,25 +356,55 @@ enum class AppNotificationRule(
     val description: String,
 ) {
     FOLLOW_GLOBAL(
-        "Regla global",
+        "Global Rule",
         "Global",
-        "Aplica el modo de Solo Isla configurado en Reglas",
+        "Follows the Solo Island mode configured in Behavior",
     ),
     ISLAND_ONLY(
-        "Solo Isla (Ocultar banner)",
-        "Solo Isla",
-        "Oculta siempre el aviso nativo del sistema y muéstralo únicamente en Dot Island",
+        "Island Only (Hide Banner)",
+        "Island",
+        "Always hides the native system banner and shows alerts exclusively in Dot Island",
     ),
     SYSTEM_AND_ISLAND(
-        "Sistema + Isla",
-        "Sis+Isla",
-        "Mantiene el banner nativo de Android además de mostrarlo en la isla",
+        "System + Island",
+        "Sys+Isl",
+        "Keeps the native Android banner in addition to Dot Island",
     ),
     BLOCKED(
-        "Silenciada",
-        "Silencio",
-        "No mostrar notificaciones de esta aplicación en Dot Island",
-    ),
+        "Muted",
+        "Muted",
+        "Do not show notifications from this app in Dot Island",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            FOLLOW_GLOBAL -> "Regla global"
+            ISLAND_ONLY -> "Solo Isla (Ocultar banner)"
+            SYSTEM_AND_ISLAND -> "Sistema + Isla"
+            BLOCKED -> "Silenciada"
+        }
+    }
+
+    fun shortLabel(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> shortLabel
+        AppLanguage.SPANISH -> when (this) {
+            FOLLOW_GLOBAL -> "Global"
+            ISLAND_ONLY -> "Solo Isla"
+            SYSTEM_AND_ISLAND -> "Sis+Isla"
+            BLOCKED -> "Silencio"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            FOLLOW_GLOBAL -> "Aplica el modo de Solo Isla configurado en Reglas"
+            ISLAND_ONLY -> "Oculta siempre el aviso nativo del sistema y muéstralo únicamente en Dot Island"
+            SYSTEM_AND_ISLAND -> "Mantiene el banner nativo de Android además de mostrarlo en la isla"
+            BLOCKED -> "No mostrar notificaciones de esta aplicación en Dot Island"
+        }
+    }
 }
 
 enum class QueueBehaviorMode(
@@ -226,17 +412,35 @@ enum class QueueBehaviorMode(
     val description: String,
 ) {
     LATEST_FIRST(
-        "Siempre lo más reciente",
-        "Llamadas siempre protegidas arriba; cada nuevo aviso o estado toma el primer plano al instante",
+        "Latest Event First",
+        "Calls stay pinned at the top; every incoming alert or state takes focus right away",
     ),
     PIN_PERSISTENT(
-        "Fijar Música / Navegación",
-        "Mantiene Música o GPS fijados en la isla principal salvo llamadas entrantes o eventos manuales",
+        "Pin Music / Navigation",
+        "Keeps active music or GPS pinned unless an incoming call or manual tool arrives",
     ),
     CUSTOM_FALLBACK(
-        "Orden personalizado",
-        "Usa tu orden estricto de categorías para mostrar y alternar entre eventos",
-    ),
+        "Strict Priority Order",
+        "Uses your custom category hierarchy to rank and switch between events",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            LATEST_FIRST -> "Siempre lo más reciente"
+            PIN_PERSISTENT -> "Fijar Música / Navegación"
+            CUSTOM_FALLBACK -> "Orden personalizado"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            LATEST_FIRST -> "Llamadas siempre protegidas arriba; cada nuevo aviso o estado toma el primer plano al instante"
+            PIN_PERSISTENT -> "Mantiene Música o GPS fijados en la isla principal salvo llamadas entrantes o eventos manuales"
+            CUSTOM_FALLBACK -> "Usa tu orden estricto de categorías para mostrar y alternar entre eventos"
+        }
+    }
 }
 
 enum class EdgeSwipeControlMode(
@@ -244,17 +448,35 @@ enum class EdgeSwipeControlMode(
     val description: String,
 ) {
     OFF(
-        "Desactivado",
-        "Los deslizamientos verticales solo expanden o contraen la isla",
+        "Disabled",
+        "Vertical swipes only expand or collapse the island",
     ),
     VOLUME_ONLY(
-        "Solo Volumen",
-        "Desliza verticalmente en los bordes laterales de la isla para subir o bajar el volumen multimedia",
+        "Volume Only",
+        "Swipe vertically on the side edges of the island to adjust media volume",
     ),
     VOL_LEFT_BRIGHT_RIGHT(
-        "Volumen (Izq) • Brillo (Der)",
-        "Borde izquierdo ajusta volumen multimedia; borde derecho ajusta el brillo de pantalla",
-    ),
+        "Volume (Left) • Brightness (Right)",
+        "Left edge adjusts media volume; right edge adjusts screen brightness",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            OFF -> "Desactivado"
+            VOLUME_ONLY -> "Solo Volumen"
+            VOL_LEFT_BRIGHT_RIGHT -> "Volumen (Izq) • Brillo (Der)"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            OFF -> "Los deslizamientos verticales solo expanden o contraen la isla"
+            VOLUME_ONLY -> "Desliza verticalmente en los bordes laterales de la isla para subir o bajar el volumen multimedia"
+            VOL_LEFT_BRIGHT_RIGHT -> "Borde izquierdo ajusta volumen multimedia; borde derecho ajusta el brillo de pantalla"
+        }
+    }
 }
 
 object StandbyShortcutCatalog {
@@ -272,18 +494,42 @@ object StandbyShortcutCatalog {
     )
 
     val DEFAULT_QUICK_REPLIES: List<String> = listOf(
+        "On my way",
+        "I'll call you later",
+        "Got it",
+    )
+
+    val DEFAULT_QUICK_REPLIES_ES: List<String> = listOf(
         "Voy de camino",
         "Te llamo luego",
         "Ok, recibido",
     )
 
     val KEYWORD_FILTER_PRESETS: List<String> = listOf(
+        "typing",
+        "online",
+        "backing up",
+        "active chat",
+        "live",
+    )
+
+    val KEYWORD_FILTER_PRESETS_ES: List<String> = listOf(
         "escribiendo",
         "en línea",
         "copia de seguridad",
         "chat activo",
         "en directo",
     )
+
+    fun defaultQuickReplies(language: AppLanguage): List<String> = when (language) {
+        AppLanguage.ENGLISH -> DEFAULT_QUICK_REPLIES
+        AppLanguage.SPANISH -> DEFAULT_QUICK_REPLIES_ES
+    }
+
+    fun keywordFilterPresets(language: AppLanguage): List<String> = when (language) {
+        AppLanguage.ENGLISH -> KEYWORD_FILTER_PRESETS
+        AppLanguage.SPANISH -> KEYWORD_FILTER_PRESETS_ES
+    }
 
     val ALL_BUILT_IN_TOOLS: List<String> = listOf(
         TOOL_CAMERA,
@@ -296,12 +542,13 @@ object StandbyShortcutCatalog {
     fun labelFor(
         id: String,
         resolvedAppLabels: Map<String, String> = emptyMap(),
+        language: AppLanguage = AppLanguage.ENGLISH,
     ): String = when {
-        id == TOOL_CAMERA -> "Cámara"
-        id == TOOL_TIMER -> "Timer 5m"
-        id == TOOL_RECORDER -> "Grabar"
-        id == TOOL_FLASHLIGHT -> "Linterna"
-        id == TOOL_SETTINGS -> "Ajustes"
+        id == TOOL_CAMERA -> if (language == AppLanguage.SPANISH) "Cámara" else "Camera"
+        id == TOOL_TIMER -> if (language == AppLanguage.SPANISH) "Timer 5m" else "5m Timer"
+        id == TOOL_RECORDER -> if (language == AppLanguage.SPANISH) "Grabar" else "Record"
+        id == TOOL_FLASHLIGHT -> if (language == AppLanguage.SPANISH) "Linterna" else "Flashlight"
+        id == TOOL_SETTINGS -> if (language == AppLanguage.SPANISH) "Ajustes" else "Settings"
         id.startsWith("app:") -> {
             val pkg = id.removePrefix("app:")
             resolvedAppLabels[pkg]
@@ -312,11 +559,12 @@ object StandbyShortcutCatalog {
 }
 
 data class IslandPreferences(
+    val appLanguage: AppLanguage = AppLanguage.ENGLISH,
     val islandEnabled: Boolean = false,
     val onboardingCompleted: Boolean = false,
     val overlayRenderMode: OverlayRenderMode = OverlayRenderMode.AUTO_HYBRID,
 
-    // Apariencia y Personalización Visual (v0.3)
+    // Appearance & Visual Customization
     val capsuleDensity: CapsuleDensity = CapsuleDensity.STANDARD,
     val compactWidthDp: Float = 136f,
     val compactHeightDp: Float = 36f,
@@ -333,7 +581,7 @@ data class IslandPreferences(
     val enableAlbumArtTinting: Boolean = true,
     val enableMarqueeText: Boolean = true,
 
-    // Animaciones
+    // Animations
     val animationProfile: AnimationProfile = AnimationProfile.ULTRA,
     val animationSpeed: Float = 1.0f,
     val animationIntensity: Float = 1.0f,
@@ -342,7 +590,7 @@ data class IslandPreferences(
     val enableHaptics: Boolean = true,
     val enableBounceFeedback: Boolean = true,
 
-    // Comportamiento, Pantalla Completa y Privacidad (v0.3)
+    // Behavior, Fullscreen & Privacy
     val autoExpandOnEvent: Boolean = true,
     val notificationDurationSec: Int = 5,
     val autoCollapseSec: Int = 6,
@@ -362,7 +610,7 @@ data class IslandPreferences(
     val showSystemModeAlerts: Boolean = true,
     val priorityOrder: List<IslandEventCategory> = IslandEventCategory.DEFAULT_PRIORITY,
 
-    // Funciones inteligentes v0.2 + v0.3
+    // Smart Features
     val enableQuickReplies: Boolean = true,
     val enableVoiceQuickReply: Boolean = true,
     val enableOtpDetector: Boolean = true,
@@ -382,12 +630,12 @@ data class IslandPreferences(
     val enableBurstAntiSpam: Boolean = true,
     val enableLiveActivities: Boolean = true,
     val enableNetworkSpeedMonitor: Boolean = true,
-    val updateRepoSlug: String = "AlejandroArbos/DotIsland",
+    val updateRepoSlug: String = "Dragon56YT/Dot-Island",
     val autoCheckUpdates: Boolean = true,
     val dismissedUpdateVersion: String = "",
     val githubUpdateToken: String = "",
 
-    // Filtro y reglas por aplicación y contenido
+    // Per-app & Content Filters
     val blockedNotificationPackages: Set<String> = emptySet(),
     val appNotificationRules: Map<String, AppNotificationRule> = emptyMap(),
     val notificationKeywordFilters: List<String> = emptyList(),

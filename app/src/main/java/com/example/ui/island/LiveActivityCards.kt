@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandState
 import com.example.domain.model.LiveActivityKind
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NothingBorder
@@ -60,6 +61,7 @@ fun RowScope.LiveActivityAutoExpandedRow(
     state: IslandState,
     accentColor: Color,
 ) {
+    val lang = LocalAppStrings.current.language
     val badgeColor = when (event.kind) {
         LiveActivityKind.SPORTS -> NothingEmerald
         LiveActivityKind.DELIVERY -> accentColor
@@ -74,7 +76,7 @@ fun RowScope.LiveActivityAutoExpandedRow(
     ) {
         Icon(
             imageVector = liveActivityIcon(event.kind),
-            contentDescription = event.kind.label,
+            contentDescription = event.kind.label(lang),
             tint = badgeColor,
             modifier = Modifier.size(21.dp),
         )
@@ -161,6 +163,9 @@ fun LiveActivityInteractiveCard(
     accentColor: Color,
     callbacks: IslandActionCallbacks,
 ) {
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.island
     val badgeColor = when (event.kind) {
         LiveActivityKind.SPORTS -> NothingEmerald
         LiveActivityKind.DELIVERY -> accentColor
@@ -190,7 +195,7 @@ fun LiveActivityInteractiveCard(
                 ) {
                     Icon(
                         imageVector = liveActivityIcon(event.kind),
-                        contentDescription = event.kind.label,
+                        contentDescription = event.kind.label(lang),
                         tint = badgeColor,
                         modifier = Modifier
                             .padding(8.dp)
@@ -203,7 +208,7 @@ fun LiveActivityInteractiveCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = event.appName.ifBlank { event.kind.label }.uppercase(),
+                            text = event.appName.ifBlank { event.kind.label(lang) }.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 color = badgeColor,
@@ -312,7 +317,7 @@ fun LiveActivityInteractiveCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             IslandPillActionButton(
-                label = "Abrir",
+                label = strings.liveOpenBtn,
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 backgroundColor = accentColor,
                 contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
@@ -320,7 +325,7 @@ fun LiveActivityInteractiveCard(
                 onClick = { callbacks.onOpenEventApp(event) },
             )
             IslandPillActionButton(
-                label = "Ocultar",
+                label = strings.liveHideBtn,
                 icon = Icons.Rounded.Close,
                 backgroundColor = NothingCharcoal,
                 contentColor = NothingWhite,

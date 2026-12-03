@@ -76,6 +76,8 @@ import com.example.core.system.GitHubUpdateChecker
 import com.example.core.system.OtaDownloadState
 import com.example.core.system.UpdateCheckResult
 import com.example.data.prefs.AppNotificationRule
+import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.NavStrings
 import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixGridBackdrop
 import com.example.ui.theme.DotIslandTheme
@@ -107,18 +109,18 @@ object NavRoutes {
 
 private data class NavTabItem(
     val route: String,
-    val labelRes: Int,
+    val labelSelector: (NavStrings) -> String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
 )
 
 private val TopTabs = listOf(
-    NavTabItem(NavRoutes.HOME, R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "tab_home"),
-    NavTabItem(NavRoutes.APPEARANCE, R.string.nav_appearance, Icons.Rounded.Palette, Icons.Outlined.Palette, "tab_appearance"),
-    NavTabItem(NavRoutes.BEHAVIOR, R.string.nav_behavior, Icons.Rounded.Tune, Icons.Outlined.Tune, "tab_behavior"),
-    NavTabItem(NavRoutes.LAB, R.string.nav_motion, Icons.Rounded.AutoAwesomeMotion, Icons.Outlined.AutoAwesomeMotion, "tab_animations"),
-    NavTabItem(NavRoutes.PERMISSIONS, R.string.nav_system, Icons.Rounded.Security, Icons.Outlined.Security, "tab_permissions"),
+    NavTabItem(NavRoutes.HOME, { it.home }, Icons.Rounded.Home, Icons.Outlined.Home, "tab_home"),
+    NavTabItem(NavRoutes.APPEARANCE, { it.appearance }, Icons.Rounded.Palette, Icons.Outlined.Palette, "tab_appearance"),
+    NavTabItem(NavRoutes.BEHAVIOR, { it.behavior }, Icons.Rounded.Tune, Icons.Outlined.Tune, "tab_behavior"),
+    NavTabItem(NavRoutes.LAB, { it.motion }, Icons.Rounded.AutoAwesomeMotion, Icons.Outlined.AutoAwesomeMotion, "tab_animations"),
+    NavTabItem(NavRoutes.PERMISSIONS, { it.system }, Icons.Rounded.Security, Icons.Outlined.Security, "tab_permissions"),
 )
 
 @Composable
@@ -153,10 +155,15 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
 
     val accent = IslandAccentPreset.fromId(prefs.accentColorId).color
 
-    DotIslandTheme(accentColor = accent) {
+    DotIslandTheme(
+        accentColor = accent,
+        language = prefs.appLanguage,
+    ) {
         if (!prefs.onboardingCompleted) {
             OnboardingScreen(
                 permissions = permissions,
+                selectedLanguage = prefs.appLanguage,
+                onLanguageChange = viewModel::setAppLanguage,
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onComplete = viewModel::completeOnboarding,
             )
@@ -404,6 +411,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             updateCheckResult = updateCheckResult,
                             otaDownloadState = otaDownloadState,
                             configTransferStatus = configTransferStatus,
+                            onLanguageChange = viewModel::setAppLanguage,
                             onRefreshPermissions = viewModel::refreshPermissions,
                             onActivateIsland = { viewModel.setIslandEnabled(true) },
                             onRestartOverlay = viewModel::restartOverlayService,
@@ -454,6 +462,7 @@ internal fun OtaUpdatePromptDialog(
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
+    val otaStrings = LocalAppStrings.current.ota
 
     AlertDialog(
         onDismissRequest = {
@@ -467,7 +476,7 @@ internal fun OtaUpdatePromptDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "ACTUALIZACIÓN DISPONIBLE",
+                    text = otaStrings.dialogTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = DotoFontFamily,
                         color = NothingWhite,
@@ -492,9 +501,7 @@ internal fun OtaUpdatePromptDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = update.releaseNotes.ifBlank {
-                        "Hay una nueva versión de Dot Island lista para descargar e instalar encima de la actual conservando todos tus ajustes y permisos."
-                    },
+                    text = update.releaseNotes.ifBlank { otaStrings.dialogDefaultNotes },
                     style = MaterialTheme.typography.bodySmall,
                     color = NothingGrayLight,
                 )
@@ -511,7 +518,7 @@ internal fun OtaUpdatePromptDialog(
                             )
                             val mbRead = String.format(Locale.US, "%.1f", otaDownloadState.bytesRead / (1024f * 1024f))
                             Text(
-                                text = "Descargando APK... ${otaDownloadState.progressPercent}% ($mbRead MB)",
+                                text = otaStrings.dialogDownloadingPctMb(otaDownloadState.progressPercent, mbRead),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NothingWhite,
                             )
@@ -521,7 +528,7 @@ internal fun OtaUpdatePromptDialog(
                                 color = NothingEmerald,
                                 trackColor = NothingSurfaceElevated,
                             )
-                            Text("Descargando actualización...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                            Text(otaStrings.dialogDownloadingUnknown, style = MaterialTheme.typography.labelSmall, color = NothingWhite)
                         }
                     }
 
@@ -531,7 +538,7 @@ internal fun OtaUpdatePromptDialog(
                             color = NothingEmerald,
                             trackColor = NothingSurfaceElevated,
                         )
-                        Text("Verificando firma SHA-256...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                        Text(otaStrings.dialogVerifying, style = MaterialTheme.typography.labelSmall, color = NothingWhite)
                     }
 
                     is OtaDownloadState.PermissionRequired -> {
@@ -541,7 +548,7 @@ internal fun OtaUpdatePromptDialog(
                             border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
                         ) {
                             Text(
-                                text = "Activa «Permitir desde esta fuente» para que Dot Island pueda lanzar el instalador directo.",
+                                text = otaStrings.dialogAllowUnknownNote,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingWhite,
                                 modifier = Modifier.padding(10.dp),
@@ -561,7 +568,7 @@ internal fun OtaUpdatePromptDialog(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NothingRed, modifier = Modifier.size(16.dp))
-                                    Text("Firma incompatible", style = MaterialTheme.typography.titleSmall, color = NothingWhite)
+                                    Text(otaStrings.dialogSigMismatchTitle, style = MaterialTheme.typography.titleSmall, color = NothingWhite)
                                 }
                                 Text(
                                     text = otaDownloadState.detailMessage,
@@ -582,7 +589,7 @@ internal fun OtaUpdatePromptDialog(
 
                     is OtaDownloadState.ReadyToInstall -> {
                         Text(
-                            text = "APK verificado (v${otaDownloadState.versionName}). Toca abajo si el instalador no se abrió automáticamente.",
+                            text = otaStrings.dialogReadyHint(otaDownloadState.versionName),
                             style = MaterialTheme.typography.bodySmall,
                             color = NothingEmerald,
                         )
@@ -596,7 +603,7 @@ internal fun OtaUpdatePromptDialog(
             when (otaDownloadState) {
                 is OtaDownloadState.Downloading, OtaDownloadState.Verifying -> {
                     TextButton(onClick = onDismissOnly) {
-                        Text("Ocultar", color = NothingGrayLight)
+                        Text(otaStrings.dialogHideBtn, color = NothingGrayLight)
                     }
                 }
                 is OtaDownloadState.PermissionRequired -> {
@@ -604,7 +611,7 @@ internal fun OtaUpdatePromptDialog(
                         onClick = { GitHubUpdateChecker.openUnknownSourcesSettings(context) },
                         colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                     ) {
-                        Text("Permitir e instalar")
+                        Text(otaStrings.dialogAllowAndInstallBtn)
                     }
                 }
                 is OtaDownloadState.ReadyToInstall -> {
@@ -612,7 +619,7 @@ internal fun OtaUpdatePromptDialog(
                         onClick = { onRetryInstall(otaDownloadState.apkFile) },
                         colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                     ) {
-                        Text("Instalar APK")
+                        Text(otaStrings.dialogInstallApkBtn)
                     }
                 }
                 is OtaDownloadState.SignatureMismatch -> {
@@ -620,7 +627,7 @@ internal fun OtaUpdatePromptDialog(
                         onClick = onOpenBackup,
                         colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite),
                     ) {
-                        Text("Backup JSON")
+                        Text(otaStrings.dialogBackupJsonBtn)
                     }
                 }
                 else -> {
@@ -631,7 +638,7 @@ internal fun OtaUpdatePromptDialog(
                     ) {
                         Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Instalar ahora")
+                        Text(otaStrings.dialogInstallNowBtn)
                     }
                 }
             }
@@ -648,14 +655,14 @@ internal fun OtaUpdatePromptDialog(
                                 )
                             },
                         ) {
-                            Text("Navegador", color = NothingGrayLight)
+                            Text(otaStrings.dialogBrowserBtn, color = NothingGrayLight)
                         }
                     }
                     TextButton(
                         onClick = onLater,
                         modifier = Modifier.testTag("ota_dialog_later"),
                     ) {
-                        Text("Más tarde", color = NothingGrayLight)
+                        Text(otaStrings.dialogLaterBtn, color = NothingGrayLight)
                     }
                 }
             }
@@ -669,6 +676,7 @@ private fun NothingBottomNavigationBar(
     onSelectRoute: (String) -> Unit,
 ) {
     val accent = LocalIslandAccent.current
+    val navStrings = LocalAppStrings.current.nav
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -692,6 +700,7 @@ private fun NothingBottomNavigationBar(
             ) {
                 TopTabs.forEach { tab ->
                     val selected = currentRoute == tab.route
+                    val tabLabel = tab.labelSelector(navStrings)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -705,12 +714,12 @@ private fun NothingBottomNavigationBar(
                     ) {
                         Icon(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = stringResource(tab.labelRes),
+                            contentDescription = tabLabel,
                             tint = if (selected) accent else NothingGrayLight,
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = stringResource(tab.labelRes),
+                            text = tabLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 color = if (selected) NothingWhite else NothingGrayLight,

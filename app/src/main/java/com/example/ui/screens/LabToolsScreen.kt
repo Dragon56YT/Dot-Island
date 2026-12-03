@@ -78,6 +78,7 @@ import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSliderRow
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixCircularRing
 import com.example.ui.island.DotMatrixEqualizer
@@ -99,8 +100,8 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Lab & Tools: consolida Herramientas Nativas (Temporizador y Grabadora),
- * Banco de Pruebas Demo, Física de Animaciones y Guía rápida de gestos.
+ * Lab & Tools: Native tools (Timers, Torch, Clip Vault, Recorder),
+ * Demo sandbox, Spring Physics bench, and Gesture quick guide.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -145,6 +146,11 @@ fun LabToolsScreen(
     contentPadding: PaddingValues,
 ) {
     val accent = LocalIslandAccent.current
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.lab
+    val homeStrings = appStrings.home
+    val serviceStrings = appStrings.service
     val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var demoStage by remember { mutableStateOf(IslandStage.COMPACT) }
     var clipDraft by remember { mutableStateOf("") }
@@ -228,21 +234,21 @@ fun LabToolsScreen(
             item {
                 Column {
                     Text(
-                        text = "LAB & TOOLS",
+                        text = strings.title,
                         style = MaterialTheme.typography.displayMedium.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
                         ),
                     )
                     Text(
-                        text = "Herramientas nativas, banco de eventos DEMO, física spring y guía",
+                        text = strings.subtitle,
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                     )
                 }
             }
 
             // 1. Native Tools: Timer / Stopwatch + Audio Recorder
-            item { NothingSectionHeader(title = "Herramientas nativas") }
+            item { NothingSectionHeader(title = strings.toolsHeader) }
 
             item {
                 NothingCard {
@@ -254,9 +260,13 @@ fun LabToolsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Timer, contentDescription = null, tint = accent)
                             Column {
-                                Text("Múltiples Temporizadores", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                Text(strings.timerTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                 Text(
-                                    text = if (activeTimers.isEmpty()) "Hasta 4 simultáneos (ej. Pomodoro + 5m)" else "${activeTimers.size}/4 activos · Swipe en isla",
+                                    text = if (activeTimers.isEmpty()) {
+                                        strings.timersEmptyHint
+                                    } else {
+                                        strings.timersActiveHint(activeTimers.size, InternalTimerEngine.MAX_CONCURRENT_TIMERS)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -325,21 +335,21 @@ fun LabToolsScreen(
                                                     contentDescription = null,
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text(if (snap.isRunning) "Pausar" else "Reanudar")
+                                                Text(if (snap.isRunning) strings.pauseBtn else strings.resumeBtn)
                                             }
                                             if (isPomodoro) {
                                                 OutlinedButton(
                                                     onClick = { onSkipPomodoroPhase(snap.timerId) },
                                                     shape = RoundedCornerShape(50),
                                                 ) {
-                                                    Text("Saltar", color = NothingWhite)
+                                                    Text(strings.skipPhaseBtn, color = NothingWhite)
                                                 }
                                             } else if (!snap.isStopwatch) {
                                                 OutlinedButton(
                                                     onClick = { onAddTimerMinute(snap.timerId) },
                                                     shape = RoundedCornerShape(50),
                                                 ) {
-                                                    Text("+1m", color = NothingWhite)
+                                                    Text(strings.addOneMinBtn, color = NothingWhite)
                                                 }
                                             }
                                             OutlinedButton(
@@ -349,7 +359,7 @@ fun LabToolsScreen(
                                             ) {
                                                 Icon(Icons.Rounded.Stop, contentDescription = null, tint = NothingWhite)
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Parar", color = NothingWhite, maxLines = 1)
+                                                Text(strings.stopBtn, color = NothingWhite, maxLines = 1)
                                             }
                                         }
                                     }
@@ -364,19 +374,19 @@ fun LabToolsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                LabQuickActionChip("1 min", Modifier.weight(1f)) { onStartTimer(60L, "Timer 1m") }
-                                LabQuickActionChip("5 min", Modifier.weight(1f)) { onStartTimer(300L, "Timer 5m") }
-                                LabQuickActionChip("10 min", Modifier.weight(1f)) { onStartTimer(600L, "Timer 10m") }
+                                LabQuickActionChip(strings.chip1m, Modifier.weight(1f)) { onStartTimer(60L, strings.timerLabel1m) }
+                                LabQuickActionChip(strings.chip5m, Modifier.weight(1f)) { onStartTimer(300L, strings.timerLabel5m) }
+                                LabQuickActionChip(strings.chip10m, Modifier.weight(1f)) { onStartTimer(600L, strings.timerLabel10m) }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                LabQuickActionChip("Pomodoro 25/5", Modifier.weight(1f).testTag("btn_start_pomodoro")) {
+                                LabQuickActionChip(strings.chipPomodoro, Modifier.weight(1f).testTag("btn_start_pomodoro")) {
                                     onStartPomodoro()
                                 }
-                                LabQuickActionChip("15 min", Modifier.weight(1f)) { onStartTimer(900L, "Timer 15m") }
-                                LabQuickActionChip("Crono", Modifier.weight(1f)) { onStartStopwatch() }
+                                LabQuickActionChip(strings.chip15m, Modifier.weight(1f)) { onStartTimer(900L, strings.timerLabel15m) }
+                                LabQuickActionChip(strings.chipChrono, Modifier.weight(1f)) { onStartStopwatch() }
                             }
                         }
                     }
@@ -393,12 +403,12 @@ fun LabToolsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.FlashlightOn, contentDescription = null, tint = accent)
                             Column {
-                                Text("Linterna & Estrobo SOS", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                Text(strings.torchHeader, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                 Text(
                                     text = if (islandState.torchMaxStrengthLevel > 1) {
-                                        "Nivel ${islandState.torchStrengthLevel}/${islandState.torchMaxStrengthLevel} + modo SOS"
+                                        strings.torchSubWithLevel(islandState.torchStrengthLevel, islandState.torchMaxStrengthLevel)
                                     } else {
-                                        "Control directo del flash trasero y señal Morse SOS"
+                                        strings.torchSubDefault
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
@@ -421,7 +431,7 @@ fun LabToolsScreen(
                                 contentColor = if (islandState.isTorchOn && accent == NothingWhite) NothingObsidian else NothingWhite,
                             ),
                         ) {
-                            Text(if (islandState.isTorchOn) "Apagar flash" else "Encender flash")
+                            Text(if (islandState.isTorchOn) strings.torchTurnOff else strings.torchTurnOn)
                         }
                         OutlinedButton(
                             onClick = onToggleTorchSos,
@@ -432,14 +442,14 @@ fun LabToolsScreen(
                             border = BorderStroke(1.dp, if (islandState.isTorchSosActive) NothingRed else NothingBorder),
                         ) {
                             Text(
-                                text = if (islandState.isTorchSosActive) "Detener SOS" else "Modo SOS",
+                                text = if (islandState.isTorchSosActive) strings.torchStopSos else strings.torchSosMode,
                                 color = if (islandState.isTorchSosActive) NothingRed else NothingWhite,
                             )
                         }
                     }
                     if (islandState.torchMaxStrengthLevel > 1) {
                         NothingSliderRow(
-                            label = "Intensidad de flash",
+                            label = strings.torchStrengthLabel,
                             valueText = "${islandState.torchStrengthLevel}/${islandState.torchMaxStrengthLevel}",
                             value = islandState.torchStrengthLevel.toFloat().coerceIn(1f, islandState.torchMaxStrengthLevel.toFloat()),
                             valueRange = 1f..islandState.torchMaxStrengthLevel.toFloat(),
@@ -461,13 +471,13 @@ fun LabToolsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.ContentPaste, contentDescription = null, tint = accent)
                             Column {
-                                Text("Clip Vault (${islandState.clipVault.size}/5)", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                                Text("Notas rápidas y últimos textos copiados", style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                                Text(strings.clipVaultTitle(islandState.clipVault.size), style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                Text(strings.clipVaultSub, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
                             }
                         }
                         if (islandState.clipVault.isNotEmpty()) {
                             OutlinedButton(onClick = onClearClipVault, shape = RoundedCornerShape(50)) {
-                                Text("Vaciar", color = NothingGrayLight)
+                                Text(strings.clipClearBtn, color = NothingGrayLight)
                             }
                         }
                     }
@@ -492,7 +502,7 @@ fun LabToolsScreen(
                                     }
                                 },
                             ),
-                            placeholder = { Text("Nota rápida o recordatorio...", color = NothingGrayLight) },
+                            placeholder = { Text(strings.clipNoteHint, color = NothingGrayLight) },
                             shape = RoundedCornerShape(50),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accent,
@@ -517,7 +527,7 @@ fun LabToolsScreen(
                                 contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
                             ),
                         ) {
-                            Text("Guardar")
+                            Text(strings.clipSaveBtn)
                         }
                     }
                     if (islandState.clipVault.isEmpty()) {
@@ -528,7 +538,7 @@ fun LabToolsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "Sin clips guardados. Copia texto, recibe un OTP o guarda una nota rápida arriba.",
+                                text = strings.clipEmptyHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                                 modifier = Modifier.padding(12.dp),
@@ -556,9 +566,9 @@ fun LabToolsScreen(
                                     )
                                     Text(
                                         text = if (isCopied) {
-                                            "Copiado al portapapeles ✓"
+                                            strings.clipCopiedStatus
                                         } else if (clip.isOtp) {
-                                            "OTP • ${clip.sourceLabel}"
+                                            "${appStrings.island.clipVaultOtpTag} • ${clip.sourceLabel}"
                                         } else {
                                             clip.sourceLabel
                                         },
@@ -575,7 +585,7 @@ fun LabToolsScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (isCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                        contentDescription = "Copiar ${clip.text}",
+                                        contentDescription = strings.clipCopyCd(clip.text),
                                         tint = if (isCopied) NothingEmerald else accent,
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -586,7 +596,7 @@ fun LabToolsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Eliminar ${clip.text}",
+                                        contentDescription = strings.clipDeleteCd(clip.text),
                                         tint = NothingGrayLight,
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -607,9 +617,9 @@ fun LabToolsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Mic, contentDescription = null, tint = NothingRed)
                             Column {
-                                Text("Grabadora de Audio", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                Text(strings.recHeader, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                 Text(
-                                    text = if (recorderSnapshot.isRecording) "Grabando en vivo hacia la isla" else "Activación explícita con micrófono",
+                                    text = if (recorderSnapshot.isRecording) strings.recSubLive else strings.recSubIdle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -644,7 +654,7 @@ fun LabToolsScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(50),
                             ) {
-                                Text(if (recorderSnapshot.isPaused) "Reanudar" else "Pausar", color = NothingWhite)
+                                Text(if (recorderSnapshot.isPaused) strings.resumeRecBtn else strings.pauseRecBtn, color = NothingWhite)
                             }
                             Button(
                                 onClick = onStopRecording,
@@ -652,7 +662,7 @@ fun LabToolsScreen(
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
                             ) {
-                                Text("Detener y guardar", color = NothingWhite)
+                                Text(strings.recStopSaveBtn, color = NothingWhite)
                             }
                         }
                     } else {
@@ -671,7 +681,7 @@ fun LabToolsScreen(
                             Icon(Icons.Rounded.Mic, contentDescription = null, tint = NothingRed)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (permissions.recordAudioGranted) "Iniciar grabación de audio" else "Conceder micrófono y grabar",
+                                text = if (permissions.recordAudioGranted) strings.startRecBtn else strings.recGrantMicAndRecord,
                                 color = NothingWhite,
                             )
                         }
@@ -707,18 +717,18 @@ fun LabToolsScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(rec.displayName, style = MaterialTheme.typography.bodyMedium, color = NothingWhite)
-                                        Text("${rec.sizeKb} KB • M4A", style = MaterialTheme.typography.labelSmall, color = NothingGrayLight)
+                                        Text(strings.recSizeFmt(rec.sizeKb), style = MaterialTheme.typography.labelSmall, color = NothingGrayLight)
                                     }
                                     Row {
                                         IconButton(onClick = { onTogglePlayback(rec.file) }) {
                                             Icon(
                                                 imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                                contentDescription = if (isPlaying) "Detener ${rec.displayName}" else "Reproducir ${rec.displayName}",
+                                                contentDescription = "${if (isPlaying) strings.stopCd else strings.playCd} ${rec.displayName}",
                                                 tint = accent,
                                             )
                                         }
                                         IconButton(onClick = { onDeleteRecording(rec.file) }) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar ${rec.displayName}", tint = NothingGrayLight)
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "${strings.deleteCd} ${rec.displayName}", tint = NothingGrayLight)
                                         }
                                     }
                                 }
@@ -731,15 +741,15 @@ fun LabToolsScreen(
             // 2. Demo Mode Sandbox
             item {
                 NothingSectionHeader(
-                    title = "Banco de Demostración Visual",
-                    trailing = "SIMULACIÓN LOCAL",
+                    title = strings.demoTitle,
+                    trailing = strings.demoTrailing,
                 )
             }
 
             item {
                 NothingCard(borderColor = NothingRed.copy(alpha = 0.45f)) {
                     Text(
-                        text = "Prueba escenarios reales, respuesta rápida en Mensajes, Split Pill con 2+ eventos o el pulso Glyph.",
+                        text = strings.demoDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -765,7 +775,7 @@ fun LabToolsScreen(
                                 ) {
                                     Icon(Icons.Rounded.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
                                     Text(
-                                        text = scenario.label,
+                                        text = serviceStrings.demoScenarioLabel(scenario),
                                         style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite),
                                     )
                                 }
@@ -794,7 +804,7 @@ fun LabToolsScreen(
                                 Icon(Icons.Rounded.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Combo Dual",
+                                    text = strings.comboDualBtn,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         color = NothingWhite,
                                         fontWeight = FontWeight.SemiBold,
@@ -832,7 +842,7 @@ fun LabToolsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (glyphPulseSent) "Pulso enviado ✓" else "Pulso Glyph",
+                                    text = if (glyphPulseSent) strings.glyphPulseSent else strings.glyphPulseBtn,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         color = if (glyphPulseSent) NothingEmerald else NothingWhite,
                                         fontWeight = FontWeight.SemiBold,
@@ -851,14 +861,14 @@ fun LabToolsScreen(
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.5f)),
                         ) {
-                            Text("Limpiar eventos DEMO", color = NothingRed)
+                            Text(strings.clearDemosBtn, color = NothingRed)
                         }
                     }
                 }
             }
 
             // 3. Live Motion Physics Testbed
-            item { NothingSectionHeader(title = "Física y animaciones") }
+            item { NothingSectionHeader(title = strings.physicsHeader) }
 
             item {
                 NothingCard(containerColor = NothingPitchBlack) {
@@ -867,9 +877,9 @@ fun LabToolsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Banco de física en vivo", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                        Text(strings.liveBenchTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                         Text(
-                            text = prefs.animationProfile.label.uppercase(),
+                            text = prefs.animationProfile.label(lang).uppercase(),
                             style = MaterialTheme.typography.labelMedium.copy(color = accent),
                         )
                     }
@@ -920,7 +930,7 @@ fun LabToolsScreen(
                                 )
                                 if (demoStage != IslandStage.COMPACT) {
                                     Text(
-                                        text = "${demoStage.name.replace("_", " ")} • ${prefs.animationProfile.label.uppercase()}",
+                                        text = "${demoStage.name.replace("_", " ")} • ${prefs.animationProfile.label(lang).uppercase()}",
                                         style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -936,6 +946,14 @@ fun LabToolsScreen(
                                 )
                             }
                         }
+                    }
+                    val stageLabels = remember(homeStrings) {
+                        listOf(
+                            homeStrings.stageCompact,
+                            homeStrings.stageAuto,
+                            homeStrings.stageControls,
+                            homeStrings.stagePanel,
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -956,7 +974,7 @@ fun LabToolsScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = listOf("Compacta", "Auto", "Controles", "Panel")[idx],
+                                        text = stageLabels[idx],
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = if (active && accent == NothingWhite) NothingObsidian else NothingWhite,
                                             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
@@ -992,7 +1010,7 @@ fun LabToolsScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(
-                                            text = profile.label.uppercase(),
+                                            text = profile.label(lang).uppercase(),
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontFamily = DotoFontFamily,
                                                 color = if (selected) accent else NothingWhite,
@@ -1000,13 +1018,13 @@ fun LabToolsScreen(
                                         )
                                         if (profile == AnimationProfile.ULTRA) {
                                             Text(
-                                                text = "RECOMENDADO",
+                                                text = strings.recommendedTag,
                                                 style = MaterialTheme.typography.labelSmall.copy(color = accent),
                                             )
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
-                                    Text(profile.subtitle, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                                    Text(profile.subtitle(lang), style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -1023,40 +1041,40 @@ fun LabToolsScreen(
             item {
                 NothingCard {
                     NothingSliderRow(
-                        label = "Velocidad de animación",
+                        label = strings.animSpeedLabel,
                         valueText = String.format(Locale.US, "%.2fx", prefs.animationSpeed),
                         value = prefs.animationSpeed,
                         valueRange = 0.65f..1.55f,
                         onValueChange = onSpeedChange,
                     )
                     NothingSliderRow(
-                        label = "Intensidad elástica",
+                        label = strings.animIntensityLabel,
                         valueText = String.format(Locale.US, "%.2fx", prefs.animationIntensity),
                         value = prefs.animationIntensity,
                         valueRange = 0.50f..1.40f,
                         onValueChange = onIntensityChange,
                     )
                     NothingSwitchRow(
-                        title = "Efectos Dot-Matrix",
-                        subtitle = "Trama geométrica de puntos en el panel completo y gráficos",
+                        title = appStrings.appearance.dotEffectsLabel,
+                        subtitle = appStrings.appearance.dotEffectsDesc,
                         checked = prefs.enableDotMatrixEffects,
                         onCheckedChange = onDotMatrixChange,
                     )
                     NothingSwitchRow(
-                        title = "Microinteracciones vivas",
-                        subtitle = "Ecualizador reactivo, halos LED y pulsos continuos",
+                        title = strings.microInteractionsTitle,
+                        subtitle = strings.microInteractionsDesc,
                         checked = prefs.enableMicroInteractions,
                         onCheckedChange = onMicroInteractionsChange,
                     )
                     NothingSwitchRow(
-                        title = "Rebote / shake de feedback",
-                        subtitle = "Sacudida orgánica horizontal cuando una acción está bloqueada",
+                        title = strings.bounceLabel,
+                        subtitle = strings.bounceDesc,
                         checked = prefs.enableBounceFeedback,
                         onCheckedChange = onBounceFeedbackChange,
                     )
                     NothingSwitchRow(
-                        title = "Respuesta háptica",
-                        subtitle = "Vibración sutil al expandir, deslizar o mantener pulsado",
+                        title = strings.hapticsLabel,
+                        subtitle = strings.hapticsDesc,
                         checked = prefs.enableHaptics,
                         onCheckedChange = onHapticsChange,
                     )
@@ -1066,21 +1084,16 @@ fun LabToolsScreen(
             // 4. Quick Usage & Gestures Guide
             item {
                 NothingSectionHeader(
-                    title = "Guía rápida de uso",
-                    trailing = "GESTOS v1.0",
+                    title = strings.guideTitle,
+                    trailing = strings.guideTrailing,
                 )
             }
 
             item {
                 NothingCard {
-                    LabGuideRow("TOQUE", "Expande controles táctiles del evento activo o abre tus atajos y perfiles de sonido en Standby.")
-                    LabGuideRow("MANTENER", "Abre el Panel Completo con selector múltiple, atajos fijados, red en vivo e historial.")
-                    LabGuideRow("BORDES ↕", "Desliza verticalmente en el borde izquierdo (Volumen) o derecho (Brillo) de la cápsula.")
-                    LabGuideRow("OTP 2FA", "Detecta códigos bancarios/SMS automáticamente para copiarlos en 1 toque.")
-                    LabGuideRow("POMODORO", "Lanza ciclos 25/5 desde Lab y activa No Molestar automático durante el foco.")
-                    LabGuideRow("RESPUESTA", "Usa los chips de 1 toque, voz o teclado inline cuando el móvil está desbloqueado.")
-                    LabGuideRow("HORIZONTAL", "Elige en Reglas si la isla se oculta, se mueve junto a la cámara o permanece arriba.")
-                    LabGuideRow("TILE RÁPIDO", "Añade el mosaico Dot Island en Ajustes Rápidos para activar o pausar en 1 toque.")
+                    strings.guideRows.forEach { (gesture, detail) ->
+                        LabGuideRow(gesture, detail)
+                    }
                 }
             }
         }

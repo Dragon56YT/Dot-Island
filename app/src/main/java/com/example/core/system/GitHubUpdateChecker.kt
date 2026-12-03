@@ -10,6 +10,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -60,9 +62,9 @@ sealed interface OtaDownloadState {
 }
 
 /**
- * Comprueba nuevas versiones en GitHub Releases, descarga el APK dentro de la app,
- * verifica la firma SHA-256 antes de lanzar el instalador (evitando el error críptico
- * "App no instalada") y abre el diálogo nativo de actualización en un toque.
+ * Checks new releases on GitHub Releases, downloads the APK in-app,
+ * verifies the SHA-256 signing certificate before launching the installer,
+ * and opens the native update dialog in one tap.
  */
 object GitHubUpdateChecker {
 
@@ -75,10 +77,12 @@ object GitHubUpdateChecker {
         repoSlug: String,
         currentVersionName: String,
         githubToken: String = "",
+        language: AppLanguage = AppLanguage.ENGLISH,
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val otaStrings = AppStringsCatalog.forLanguage(language).ota
         val cleanSlug = repoSlug.trim().trim('/')
         if (!REPO_SLUG_REGEX.matches(cleanSlug) || cleanSlug.contains("..")) {
-            return@withContext UpdateCheckResult.Error("Repositorio inválido (usa usuario/repo)")
+            return@withContext UpdateCheckResult.Error(otaStrings.repoInvalid)
         }
 
         val token = githubToken.trim()
@@ -89,9 +93,9 @@ object GitHubUpdateChecker {
         if (releaseObj == null) {
             val statusCode = latestAttempt.httpCode
             val msg = when (statusCode) {
-                401, 403 -> "Acceso denegado (si el repo es privado, añade tu token GitHub en Sistema)"
-                404 -> "No se encontraron releases publicados en $cleanSlug (si es privado, añade token)"
-                else -> "No se pudo conectar con GitHub Releases en $cleanSlug"
+                401, 403 -> otaStrings.accessDenied
+                404 -> otaStrings.noReleaseInRepo(cleanSlug)
+                else -> otaStrings.githubConnectFailed(cleanSlug)
             }
             return@withContext UpdateCheckResult.Error(msg)
         }
@@ -144,15 +148,17 @@ object GitHubUpdateChecker {
         context: Context,
         update: UpdateCheckResult.UpdateAvailable,
         githubToken: String = "",
+        language: AppLanguage = AppLanguage.ENGLISH,
         onProgress: (percent: Int, bytesRead: Long, totalBytes: Long) -> Unit = { _, _, _ -> },
     ): OtaDownloadState = withContext(Dispatchers.IO) {
+        val otaStrings = AppStringsCatalog.forLanguage(language).ota
         val cleanToken = githubToken.trim()
         val useApiAsset = cleanToken.isNotBlank() && !update.apiAssetUrl.isNullOrBlank()
         val downloadUrl = when {
             useApiAsset -> update.apiAssetUrl!!
             !update.directApkUrl.isNullOrBlank() -> update.directApkUrl!!
             !update.apiAssetUrl.isNullOrBlank() -> update.apiAssetUrl!!
-            else -> return@withContext OtaDownloadState.Error("El release no incluye ningún archivo .apk adjunto.")
+            else -> return@withContext OtaDownloadState.Error(otaStrings.noApkAttached)
         }
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -173,8 +179,8 @@ object GitHubUpdateChecker {
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     return@runCatching when (code) {
-                        401, 403, 404 -> "Error HTTP $code al descargar APK. Si el repo es privado, revisa tu token GitHub."
-                        else -> "Error HTTP $code al descargar la actualización."
+                        401, 403, 404 -> otaStrings.downloadHttpPrivate(code)
+                        else -> otaStrings.downloadHttpError(code)
                     }
                 }
                 val total = conn.contentLengthLong.takeIf { it > 0L } ?: update.assetSizeBytes
@@ -207,7 +213,7 @@ object GitHubUpdateChecker {
                 conn.disconnect()
             }
         }.getOrElse { err ->
-            "Error de red descargando el APK: ${err.localizedMessage ?: err::class.java.simpleName}"
+            otaStrings.downloadNetworkError(err.localizedMessage ?: err::class.java.simpleName)
         }
 
         if (downloadResult != null) {
@@ -217,9 +223,7 @@ object GitHubUpdateChecker {
 
         if (!partFile.exists() || partFile.length() < 1024L || !isValidZipApkHeader(partFile)) {
             runCatching { partFile.delete() }
-            return@withContext OtaDownloadState.Error(
-                "El archivo descargado no es un APK válido (posible bloqueo de repo privado o enlace HTML).",
-            )
+            return@withContext OtaDownloadState.Error(otaStrings.invalidDownloadedApk)
         }
 
         if (!partFile.renameTo(targetFile)) {
@@ -227,24 +231,26 @@ object GitHubUpdateChecker {
             partFile.delete()
         }
 
-        verifyDownloadedApk(context, targetFile, update.latestVersion)
+        verifyDownloadedApk(context, targetFile, update.latestVersion, language)
     }
 
     fun verifyDownloadedApk(
         context: Context,
         apkFile: File,
         fallbackVersionName: String,
+        language: AppLanguage = AppLanguage.ENGLISH,
     ): OtaDownloadState {
+        val otaStrings = AppStringsCatalog.forLanguage(language).ota
         if (!apkFile.exists() || !isValidZipApkHeader(apkFile)) {
-            return OtaDownloadState.Error("Archivo APK no encontrado o corrupto.")
+            return OtaDownloadState.Error(otaStrings.apkFileMissingOrCorrupt)
         }
 
         val archiveInfo = readApkPackageInfo(context, apkFile.absolutePath)
-            ?: return OtaDownloadState.Error("No se pudo inspeccionar el paquete APK descargado.")
+            ?: return OtaDownloadState.Error(otaStrings.apkInspectFailed)
 
         if (archiveInfo.packageName != context.packageName) {
             return OtaDownloadState.Error(
-                "El APK descargado (${archiveInfo.packageName}) no coincide con esta app (${context.packageName}).",
+                otaStrings.apkPackageMismatch(archiveInfo.packageName ?: "", context.packageName),
             )
         }
 
@@ -252,7 +258,7 @@ object GitHubUpdateChecker {
         val installedVersionCode = BuildConfig.VERSION_CODE.toLong()
         if (apkVersionCode in 1 until installedVersionCode) {
             return OtaDownloadState.Error(
-                "El APK tiene un build inferior ($apkVersionCode < $installedVersionCode). Sube versionCode para actualizar.",
+                otaStrings.apkDowngradeError(apkVersionCode, installedVersionCode),
             )
         }
 
@@ -262,7 +268,7 @@ object GitHubUpdateChecker {
             return OtaDownloadState.SignatureMismatch(
                 apkCertSha256 = apkCert,
                 installedCertSha256 = installedCert,
-                detailMessage = "La firma del APK nuevo (${apkCert.take(12)}…) difiere de la versión instalada (${installedCert.take(12)}…). Android mostraría «App no instalada» al intentar sobrescribir.",
+                detailMessage = otaStrings.apkSignatureMismatchDetail(apkCert.take(12), installedCert.take(12)),
             )
         }
 

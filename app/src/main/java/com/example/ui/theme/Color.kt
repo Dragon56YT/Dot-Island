@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.example.ui.i18n.AppLanguage
 
 // Nothing OS 5.0 Core Palette
 val NothingObsidian = Color(0xFF050505)
@@ -30,10 +31,21 @@ enum class IslandAccentPreset(
     val color: Color,
 ) {
     NOTHING_RED("nothing_red", "Nothing Red", NothingRed),
-    PURE_WHITE("pure_white", "Monocromo", NothingWhite),
-    SIGNAL_AMBER("signal_amber", "Signal Ámbar", NothingSignalAmber),
+    PURE_WHITE("pure_white", "Monochrome", NothingWhite),
+    SIGNAL_AMBER("signal_amber", "Signal Amber", NothingSignalAmber),
     MATRIX_CYAN("matrix_cyan", "Matrix Cyan", NothingMatrixCyan),
-    EMERALD_PULSE("emerald_pulse", "Pulso Verde", NothingEmerald);
+    EMERALD_PULSE("emerald_pulse", "Emerald Pulse", NothingEmerald);
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            NOTHING_RED -> "Nothing Red"
+            PURE_WHITE -> "Monocromo"
+            SIGNAL_AMBER -> "Signal Ámbar"
+            MATRIX_CYAN -> "Matrix Cyan"
+            EMERALD_PULSE -> "Pulso Verde"
+        }
+    }
 
     companion object {
         fun fromId(id: String): IslandAccentPreset =

@@ -9,6 +9,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStringsCatalog
+import com.example.ui.i18n.LocalAppStrings
 
 val LocalIslandAccent = staticCompositionLocalOf { NothingRed }
 
@@ -23,6 +26,7 @@ private val NothingShapes = Shapes(
 @Composable
 fun DotIslandTheme(
     accentColor: Color = NothingRed,
+    language: AppLanguage = AppLanguage.ENGLISH,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = darkColorScheme(
@@ -53,7 +57,10 @@ fun DotIslandTheme(
         onError = NothingWhite,
     )
 
-    CompositionLocalProvider(LocalIslandAccent provides accentColor) {
+    CompositionLocalProvider(
+        LocalIslandAccent provides accentColor,
+        LocalAppStrings provides AppStringsCatalog.forLanguage(language),
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = DotIslandTypography,

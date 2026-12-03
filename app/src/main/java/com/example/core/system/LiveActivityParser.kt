@@ -3,6 +3,8 @@ package com.example.core.system
 import android.app.PendingIntent
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.LiveActivityKind
+import com.example.ui.i18n.AppStringsEn
+import com.example.ui.i18n.ServiceStrings
 import java.util.Locale
 
 /**
@@ -74,6 +76,7 @@ object LiveActivityParser {
         isOngoing: Boolean = false,
         contentIntent: PendingIntent? = null,
         sbnKey: String? = null,
+        strings: ServiceStrings = AppStringsEn.service,
     ): IslandEvent.LiveActivityEvent? {
         val combined = listOf(title, body, subText)
             .filter { it.isNotBlank() }
@@ -89,6 +92,7 @@ object LiveActivityParser {
             isOngoing = isOngoing,
             contentIntent = contentIntent,
             sbnKey = sbnKey,
+            strings = strings,
         )?.let { return it }
 
         parseFlight(
@@ -101,6 +105,7 @@ object LiveActivityParser {
             isOngoing = isOngoing,
             contentIntent = contentIntent,
             sbnKey = sbnKey,
+            strings = strings,
         )?.let { return it }
 
         parseDelivery(
@@ -113,6 +118,7 @@ object LiveActivityParser {
             isOngoing = isOngoing,
             contentIntent = contentIntent,
             sbnKey = sbnKey,
+            strings = strings,
         )?.let { return it }
 
         return null
@@ -127,6 +133,7 @@ object LiveActivityParser {
         isOngoing: Boolean,
         contentIntent: PendingIntent?,
         sbnKey: String?,
+        strings: ServiceStrings,
     ): IslandEvent.LiveActivityEvent? {
         val match = scoreLineRegex.find(combined) ?: return null
         val lower = combined.lowercase(Locale.ROOT)
@@ -145,7 +152,7 @@ object LiveActivityParser {
         val period = minuteOrPeriodRegex.find(combined)?.let { m ->
             m.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
                 ?: m.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
-        }?.trim() ?: if ("descanso" in lower) "HT" else "EN VIVO"
+        }?.trim() ?: if ("descanso" in lower) strings.liveBadgeHt else strings.liveBadgeLive
         val cleanSubtitle = body.ifBlank { title }.take(64)
 
         return IslandEvent.LiveActivityEvent(
@@ -180,6 +187,7 @@ object LiveActivityParser {
         isOngoing: Boolean,
         contentIntent: PendingIntent?,
         sbnKey: String?,
+        strings: ServiceStrings,
     ): IslandEvent.LiveActivityEvent? {
         val lower = combined.lowercase(Locale.ROOT)
         val hasFlightCode = flightNumberRegex.find(combined)?.groupValues?.getOrNull(1)
@@ -199,11 +207,11 @@ object LiveActivityParser {
         val gate = gateRegex.find(combined)?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT)
         val eta = etaTimeRegex.find(combined)?.groupValues?.getOrNull(1)
         val badge = when {
-            "embarcando" in lower || "boarding" in lower -> "EMBARQUE"
-            "retras" in lower || "delay" in lower -> "RETRASO"
-            "aterriz" in lower || "landed" in lower -> "ATERRIZÓ"
-            "en vuelo" in lower || "in flight" in lower -> "EN VUELO"
-            else -> "EN HORA"
+            "embarcando" in lower || "boarding" in lower -> strings.liveBadgeBoarding
+            "retras" in lower || "delay" in lower -> strings.liveBadgeDelayed
+            "aterriz" in lower || "landed" in lower -> strings.liveBadgeLanded
+            "en vuelo" in lower || "in flight" in lower -> strings.liveBadgeInFlight
+            else -> strings.liveBadgeOnTime
         }
 
         return IslandEvent.LiveActivityEvent(
@@ -211,7 +219,7 @@ object LiveActivityParser {
             kind = LiveActivityKind.FLIGHT,
             title = if (routeMatch != null) "$flightLabel • $routeLabel" else routeLabel,
             subtitle = body.ifBlank { title }.take(68),
-            primaryMetric = gate?.let { "P.$it" } ?: (eta ?: flightLabel),
+            primaryMetric = gate?.let { "${strings.liveGatePrefix}$it" } ?: (eta ?: flightLabel),
             secondaryTag = badge,
             progress = progressFraction?.coerceIn(0f, 1f),
             statusBadge = badge,
@@ -234,6 +242,7 @@ object LiveActivityParser {
         isOngoing: Boolean,
         contentIntent: PendingIntent?,
         sbnKey: String?,
+        strings: ServiceStrings,
     ): IslandEvent.LiveActivityEvent? {
         val lower = combined.lowercase(Locale.ROOT)
         val hasDeliveryKeywords = listOf(
@@ -254,10 +263,10 @@ object LiveActivityParser {
         val pct = (stageFraction * 100f).toInt().coerceIn(5, 100)
         val eta = etaTimeRegex.find(combined)?.groupValues?.getOrNull(1)
         val badge = when {
-            stageFraction >= 0.99f -> "ENTREGADO"
-            "cerca" in lower || "paradas" in lower -> "CERCA"
-            "reparto" in lower || "camino" in lower || "delivery" in lower -> "REPARTO"
-            else -> "EN RUTA"
+            stageFraction >= 0.99f -> strings.liveBadgeDelivered
+            "cerca" in lower || "paradas" in lower -> strings.liveBadgeNearby
+            "reparto" in lower || "camino" in lower || "delivery" in lower -> strings.liveBadgeDelivering
+            else -> strings.liveBadgeInTransit
         }
         val discriminant = (sbnKey ?: title.trim().lowercase(Locale.ROOT))
             .hashCode()
@@ -267,7 +276,7 @@ object LiveActivityParser {
         return IslandEvent.LiveActivityEvent(
             id = "live_delivery_${packageName}_$discriminant",
             kind = LiveActivityKind.DELIVERY,
-            title = title.ifBlank { "Pedido $appName" }.take(38),
+            title = title.ifBlank { strings.liveDeliveryOrderTitle(appName) }.take(38),
             subtitle = body.ifBlank { title }.take(68),
             primaryMetric = eta ?: "$pct%",
             secondaryTag = badge,

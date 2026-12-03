@@ -54,6 +54,8 @@ import com.example.core.system.NetworkSpeedMonitor
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.IslandState
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NothingBorder
@@ -82,6 +84,9 @@ fun StandbyTelemetryCard(
     onToggleDnd: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.island
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.isScreenInteractive) {
         if (!state.isScreenInteractive) return@LaunchedEffect
@@ -90,10 +95,13 @@ fun StandbyTelemetryCard(
             delay(15_000L)
         }
     }
-    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val dateFormatter = remember { SimpleDateFormat("EEE, d MMM", Locale.forLanguageTag("es-ES")) }
-    val timeText = remember(nowMillis) { timeFormatter.format(Date(nowMillis)) }
-    val dateText = remember(nowMillis) { dateFormatter.format(Date(nowMillis)).uppercase() }
+    val dateLocale = remember(lang) {
+        if (lang == AppLanguage.SPANISH) Locale.forLanguageTag("es-ES") else Locale.US
+    }
+    val timeFormatter = remember(dateLocale) { SimpleDateFormat("HH:mm", dateLocale) }
+    val dateFormatter = remember(strings.datePattern, dateLocale) { SimpleDateFormat(strings.datePattern, dateLocale) }
+    val timeText = remember(nowMillis, timeFormatter) { timeFormatter.format(Date(nowMillis)) }
+    val dateText = remember(nowMillis, dateFormatter) { dateFormatter.format(Date(nowMillis)).uppercase(dateLocale) }
 
     val shortcuts = remember(prefs.standbyShortcuts) {
         prefs.standbyShortcuts.ifEmpty { StandbyShortcutCatalog.DEFAULT_SHORTCUTS }.take(4)
@@ -157,7 +165,7 @@ fun StandbyTelemetryCard(
                         }
                     } else {
                         Text(
-                            text = if (state.isCharging) "Cargando batería" else "Nothing OS • En espera",
+                            text = if (state.isCharging) strings.standbyChargingSub else strings.standbyWaitingSub,
                             style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -175,7 +183,7 @@ fun StandbyTelemetryCard(
                         if (state.isCharging) {
                             Icon(
                                 imageVector = Icons.Rounded.Bolt,
-                                contentDescription = "Cargando",
+                                contentDescription = strings.batteryCharging,
                                 tint = NothingEmerald,
                                 modifier = Modifier.size(11.dp),
                             )
@@ -218,6 +226,7 @@ internal fun StandbyAudioProfileBar(
     onToggleDnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalAppStrings.current.island
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -225,7 +234,7 @@ internal fun StandbyAudioProfileBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         AudioProfileChip(
-            label = "Sonido",
+            label = strings.standbyAudioSound,
             icon = Icons.AutoMirrored.Rounded.VolumeUp,
             selected = !state.isDndActive && state.audioRingerMode == AudioManager.RINGER_MODE_NORMAL,
             accentColor = accentColor,
@@ -235,7 +244,7 @@ internal fun StandbyAudioProfileBar(
             onClick = { onSelectRingerProfile(AudioManager.RINGER_MODE_NORMAL) },
         )
         AudioProfileChip(
-            label = "Vibr",
+            label = strings.standbyAudioVibrate,
             icon = Icons.Rounded.Vibration,
             selected = !state.isDndActive && state.audioRingerMode == AudioManager.RINGER_MODE_VIBRATE,
             accentColor = accentColor,
@@ -245,7 +254,7 @@ internal fun StandbyAudioProfileBar(
             onClick = { onSelectRingerProfile(AudioManager.RINGER_MODE_VIBRATE) },
         )
         AudioProfileChip(
-            label = "Sil",
+            label = strings.standbyAudioSilent,
             icon = Icons.AutoMirrored.Rounded.VolumeOff,
             selected = !state.isDndActive && state.audioRingerMode == AudioManager.RINGER_MODE_SILENT,
             accentColor = accentColor,
@@ -255,7 +264,7 @@ internal fun StandbyAudioProfileBar(
             onClick = { onSelectRingerProfile(AudioManager.RINGER_MODE_SILENT) },
         )
         AudioProfileChip(
-            label = "DND",
+            label = strings.standbyAudioDnd,
             icon = Icons.Rounded.DoNotDisturbOn,
             selected = state.isDndActive,
             accentColor = accentColor,
@@ -277,6 +286,9 @@ internal fun StandbyPinnedShortcutsRow(
     historyCount: Int? = null,
     onShowHistory: (() -> Unit)? = null,
 ) {
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.island
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -284,7 +296,7 @@ internal fun StandbyPinnedShortcutsRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "ATAJOS FIJADOS",
+                text = strings.standbyPinnedHeader,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 8.sp,
@@ -293,7 +305,7 @@ internal fun StandbyPinnedShortcutsRow(
             )
             if (onShowHistory != null && historyCount != null) {
                 Text(
-                    text = "$historyCount avisos →",
+                    text = strings.standbyAlertsLink(historyCount),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 9.sp,
                         color = accentColor,
@@ -313,7 +325,7 @@ internal fun StandbyPinnedShortcutsRow(
                 val isFlashActive = shortcutId == StandbyShortcutCatalog.TOOL_FLASHLIGHT && state.isTorchOn
                 val bgColor = if (isFlashActive) accentColor else NothingSurfaceElevated
                 val contentColor = if (isFlashActive && accentColor == NothingWhite) NothingObsidian else NothingWhite
-                val label = StandbyShortcutCatalog.labelFor(shortcutId, resolvedLabels)
+                val label = StandbyShortcutCatalog.labelFor(shortcutId, resolvedLabels, lang)
                 Surface(
                     modifier = Modifier
                         .weight(1f)

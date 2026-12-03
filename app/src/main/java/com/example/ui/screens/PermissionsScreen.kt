@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
@@ -76,10 +78,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.OverlayHostStatus
@@ -93,6 +97,9 @@ import com.example.data.prefs.OverlayRenderMode
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.SystemStrings
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIslandAccent
@@ -107,6 +114,7 @@ import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlinx.coroutines.delay
 import java.io.File
+import java.util.Locale
 
 @Composable
 fun PermissionsScreen(
@@ -118,6 +126,7 @@ fun PermissionsScreen(
     updateCheckResult: UpdateCheckResult? = null,
     otaDownloadState: OtaDownloadState = OtaDownloadState.Idle,
     configTransferStatus: String? = null,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onRefreshPermissions: () -> Unit,
     onActivateIsland: () -> Unit = {},
     onRestartOverlay: () -> Unit,
@@ -136,6 +145,8 @@ fun PermissionsScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val accent = LocalIslandAccent.current
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.system
     var restartConfirmed by remember { mutableStateOf(false) }
     var showRestrictedSteps by remember(permissions.corePermissionsReady) {
         mutableStateOf(!permissions.corePermissionsReady)
@@ -159,8 +170,8 @@ fun PermissionsScreen(
             tokenDraft = prefs.githubUpdateToken
         }
     }
-    val installedCertShort = remember {
-        GitHubUpdateChecker.getInstalledSigningCertSha256(context)?.take(12) ?: "N/D"
+    val installedCertShort = remember(strings.notAvailableShort) {
+        GitHubUpdateChecker.getInstalledSigningCertSha256(context)?.take(12) ?: strings.notAvailableShort
     }
 
     LaunchedEffect(restartConfirmed) {
@@ -194,7 +205,7 @@ fun PermissionsScreen(
             } ?: false
         }.getOrDefault(false)
         onSetConfigTransferStatus(
-            if (ok) "Copia JSON exportada correctamente" else "No se pudo guardar la copia JSON",
+            if (ok) strings.jsonExportOk else strings.jsonExportFail,
         )
     }
 
@@ -206,7 +217,7 @@ fun PermissionsScreen(
             context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
         }.getOrNull()
         if (raw.isNullOrBlank()) {
-            onSetConfigTransferStatus("No se pudo leer el archivo JSON")
+            onSetConfigTransferStatus(strings.jsonReadFail)
         } else {
             onImportConfigJson(raw)
         }
@@ -231,15 +242,87 @@ fun PermissionsScreen(
             item {
                 Column {
                     Text(
-                        text = "PERMISOS Y SISTEMA",
+                        text = strings.title,
                         style = MaterialTheme.typography.displayMedium.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
                         ),
                     )
                     Text(
-                        text = "Verificación real, copias de seguridad JSON y actualizaciones directas",
+                        text = strings.subtitle,
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                    )
+                }
+            }
+
+            // App Language Switcher Card
+            item {
+                NothingCard(
+                    containerColor = NothingSurfaceElevated,
+                    borderColor = accent.copy(alpha = 0.5f),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Language, contentDescription = null, tint = accent)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.languageTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = NothingWhite,
+                            )
+                            Text(
+                                text = strings.languageSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingGrayLight,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        listOf(
+                            Triple(AppLanguage.ENGLISH, strings.englishOption, "system_lang_en"),
+                            Triple(AppLanguage.SPANISH, strings.spanishOption, "system_lang_es"),
+                        ).forEach { (lang, label, tag) ->
+                            val isSelected = prefs.appLanguage == lang
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onLanguageChange(lang) }
+                                    .testTag(tag),
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isSelected) accent else NothingCharcoal,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) accent else NothingBorder,
+                                ),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            color = if (isSelected && accent == NothingWhite) NothingObsidian else NothingWhite,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = strings.languageCurrentNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NothingGrayLight,
                     )
                 }
             }
@@ -279,17 +362,17 @@ fun PermissionsScreen(
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = if (permissions.corePermissionsReady) "Sistema listo para operar" else "Configuración incompleta",
+                                text = if (permissions.corePermissionsReady) strings.statusReady else strings.statusPending,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (permissions.corePermissionsReady) NothingEmerald else NothingWhite,
                             )
                             Text(
                                 text = if (permissions.accessibilityGranted) {
-                                    "Capa superior (Accesibilidad) activa sobre barra de estado"
+                                    strings.statusDescA11y
                                 } else if (permissions.overlayGranted) {
-                                    "Superposición estándar lista (activa Accesibilidad para tocar sobre la cámara)"
+                                    strings.statusDescOverlay
                                 } else {
-                                    "Activa Accesibilidad y acceso a notificaciones para usar la isla"
+                                    strings.statusDescPending
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
@@ -309,13 +392,13 @@ fun PermissionsScreen(
                                 contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
                             ),
                         ) {
-                            Text("Activar Dot Island ahora")
+                            Text(strings.activateNowBtn)
                         }
                     }
                 }
             }
 
-            item { NothingSectionHeader(title = "Permisos esenciales") }
+            item { NothingSectionHeader(title = strings.corePermsTitle) }
 
             item {
                 NothingCard(
@@ -342,15 +425,15 @@ fun PermissionsScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Permisos restringidos (Android 13–17)",
+                                text = strings.restrictedTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = NothingWhite,
                             )
                             Text(
                                 text = if (permissions.corePermissionsReady) {
-                                    "Permisos esenciales activos • Toca para ver guía APK"
+                                    strings.restrictedSubReady
                                 } else {
-                                    "Necesario tras instalar mediante APK"
+                                    strings.restrictedSubNeeded
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent,
@@ -358,22 +441,21 @@ fun PermissionsScreen(
                         }
                         Icon(
                             imageVector = if (showRestrictedSteps) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (showRestrictedSteps) "Contraer guía" else "Expandir guía",
+                            contentDescription = if (showRestrictedSteps) strings.restrictedCollapseCd else strings.restrictedExpandCd,
                             tint = NothingGrayLight,
                         )
                     }
                     AnimatedVisibility(visible = showRestrictedSteps) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Si Android muestra «Ajuste restringido» al activar Accesibilidad o Notificaciones, sigue estos pasos:",
+                                text = strings.restrictedIntro,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("1. Ve al menú de aplicaciones y mantén pulsado el icono de Dot Island.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
-                                Text("2. Pulsa el botón de información (ⓘ Info de la app) o usa el botón inferior.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
-                                Text("3. Toca los tres puntos (⋮) en la esquina superior derecha.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
-                                Text("4. Elige «Permitir ajustes restringidos» y vuelve aquí para activar los permisos.", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
+                                strings.restrictedSteps.forEach { stepLine ->
+                                    Text(stepLine, style = MaterialTheme.typography.bodySmall, color = NothingWhite)
+                                }
                             }
                             OutlinedButton(
                                 onClick = { context.startActivity(PermissionsChecker.appDetailsSettingsIntent(context)) },
@@ -381,7 +463,7 @@ fun PermissionsScreen(
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
                             ) {
-                                Text("Abrir Info de la app (ⓘ)", color = NothingWhite)
+                                Text(strings.openAppInfoBtn, color = NothingWhite)
                             }
                         }
                     }
@@ -390,46 +472,50 @@ fun PermissionsScreen(
 
             item {
                 PermissionAuditCard(
-                    title = "Sobre barra de estado (Accesibilidad)",
-                    description = "Recomendado para Nothing Phone (3a) y Android 14–17: dibuja encima de los iconos del sistema y recibe toques directamente sobre la cámara.",
+                    title = strings.permA11yTitle,
+                    description = strings.permA11yDesc,
                     granted = permissions.accessibilityGranted,
                     icon = Icons.Rounded.AccessibilityNew,
-                    actionLabel = "Abrir Accesibilidad",
+                    actionLabel = strings.permA11yBtn,
+                    strings = strings,
                     onAction = { context.startActivity(PermissionsChecker.accessibilitySettingsIntent()) },
                 )
             }
 
             item {
                 PermissionAuditCard(
-                    title = "Superposición estándar (respaldo)",
-                    description = "Alternativa clásica mediante WindowManager para colocar la cápsula debajo de la barra de estado.",
+                    title = strings.permOverlayTitle,
+                    description = strings.permOverlayDesc,
                     granted = permissions.overlayGranted,
                     icon = Icons.Rounded.Layers,
-                    actionLabel = "Abrir ajustes de superposición",
+                    actionLabel = strings.permOverlayBtn,
+                    strings = strings,
                     onAction = { context.startActivity(PermissionsChecker.overlaySettingsIntent(context)) },
                 )
             }
 
             item {
                 PermissionAuditCard(
-                    title = "Acceso a notificaciones",
-                    description = "Conecta NotificationListenerService y MediaSessionManager para mostrar avisos, llamadas, navegación y música.",
+                    title = strings.permNotifTitle,
+                    description = strings.permNotifDesc,
                     granted = permissions.notificationListenerGranted,
                     icon = Icons.Rounded.NotificationsActive,
-                    actionLabel = "Abrir acceso a notificaciones",
+                    actionLabel = strings.permNotifBtn,
+                    strings = strings,
                     onAction = { context.startActivity(PermissionsChecker.notificationListenerSettingsIntent()) },
                 )
             }
 
-            item { NothingSectionHeader(title = "Permisos opcionales y hardware") }
+            item { NothingSectionHeader(title = strings.optionalPermsTitle) }
 
             item {
                 PermissionAuditCard(
-                    title = "Control de No Molestar (DND)",
-                    description = "Necesario para alternar Silencio / DND desde Standby y activar No Molestar automático en Pomodoro.",
+                    title = strings.permDndTitle,
+                    description = strings.permDndDesc,
                     granted = permissions.dndPolicyGranted,
                     icon = Icons.Rounded.DoNotDisturbOn,
-                    actionLabel = "Conceder acceso DND",
+                    actionLabel = strings.permDndBtn,
+                    strings = strings,
                     onAction = { context.startActivity(PermissionsChecker.dndPolicySettingsIntent()) },
                 )
             }
@@ -437,11 +523,12 @@ fun PermissionsScreen(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 item {
                     PermissionAuditCard(
-                        title = "Notificación del servicio",
-                        description = "Permite mostrar la notificación discreta de servicio en primer plano en Android 13+.",
+                        title = strings.permPostNotifTitle,
+                        description = strings.permPostNotifDesc,
                         granted = permissions.postNotificationsGranted,
                         icon = Icons.Rounded.Notifications,
-                        actionLabel = "Solicitar permiso",
+                        actionLabel = strings.permPostNotifBtn,
+                        strings = strings,
                         onAction = { postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                     )
                 }
@@ -450,11 +537,12 @@ fun PermissionsScreen(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 item {
                     PermissionAuditCard(
-                        title = "Dispositivos Bluetooth",
-                        description = "Lee el nombre, tipo y batería de auriculares/relojes al conectarse (ej. Nothing Ear).",
+                        title = strings.permBtTitle,
+                        description = strings.permBtDesc,
                         granted = permissions.bluetoothConnectGranted,
                         icon = Icons.Rounded.Bluetooth,
-                        actionLabel = "Solicitar acceso Bluetooth",
+                        actionLabel = strings.permBtBtn,
+                        strings = strings,
                         onAction = { btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                     )
                 }
@@ -462,27 +550,29 @@ fun PermissionsScreen(
 
             item {
                 PermissionAuditCard(
-                    title = "Brillo del sistema (WRITE_SETTINGS)",
-                    description = "Permite ajustar el brillo de pantalla deslizando verticalmente sobre el borde derecho de la isla.",
+                    title = strings.permWriteTitle,
+                    description = strings.permWriteDesc,
                     granted = permissions.writeSettingsGranted,
                     icon = Icons.Rounded.Brightness6,
-                    actionLabel = "Conceder permiso",
+                    actionLabel = strings.permWriteBtn,
+                    strings = strings,
                     onAction = { context.startActivity(PermissionsChecker.writeSettingsIntent(context)) },
                 )
             }
 
             item {
                 PermissionAuditCard(
-                    title = "Micrófono (Grabadora propia)",
-                    description = "Solo se utiliza cuando tú inicias manualmente la grabadora de audio de Dot Island.",
+                    title = strings.permAudioTitle,
+                    description = strings.permAudioDesc,
                     granted = permissions.recordAudioGranted,
                     icon = Icons.Rounded.Mic,
-                    actionLabel = "Solicitar micrófono",
+                    actionLabel = strings.permAudioBtn,
+                    strings = strings,
                     onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                 )
             }
 
-            item { NothingSectionHeader(title = "Actualización OTA y Copia JSON", trailing = "v${BuildConfig.VERSION_NAME}") }
+            item { NothingSectionHeader(title = strings.backupSectionTitle, trailing = "v${BuildConfig.VERSION_NAME}") }
 
             item {
                 NothingCard(borderColor = accent.copy(alpha = 0.4f)) {
@@ -492,9 +582,9 @@ fun PermissionsScreen(
                     ) {
                         Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = accent)
                         Column {
-                            Text("Actualizador directo OTA + Backup JSON", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.backupTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             Text(
-                                text = "Descarga e instala nuevas versiones desde la app conservando todos tus ajustes y permisos. Firma actual: $installedCertShort…",
+                                text = strings.otaBackupDesc(installedCertShort),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
@@ -502,8 +592,8 @@ fun PermissionsScreen(
                     }
 
                     NothingSwitchRow(
-                        title = "Aviso automático al abrir",
-                        subtitle = "Comprueba GitHub Releases al iniciar y te avisa si hay una nueva versión lista para instalar",
+                        title = strings.autoCheckTitle,
+                        subtitle = strings.autoCheckSub,
                         checked = prefs.autoCheckUpdates,
                         onCheckedChange = onAutoCheckUpdatesChange,
                         testTag = "switch_auto_check_updates",
@@ -520,7 +610,7 @@ fun PermissionsScreen(
                         ) {
                             Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Exportar JSON", color = NothingWhite, maxLines = 1)
+                            Text(strings.exportBtn, color = NothingWhite, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -532,7 +622,7 @@ fun PermissionsScreen(
                         ) {
                             Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = NothingWhite, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Importar JSON", color = NothingWhite, maxLines = 1)
+                            Text(strings.importBtn, color = NothingWhite, maxLines = 1)
                         }
                     }
 
@@ -576,7 +666,7 @@ fun PermissionsScreen(
                                 focusManager.clearFocus()
                             },
                         ),
-                        label = { Text("Repositorio GitHub (usuario/repo)", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(strings.repoSlugLabel, style = MaterialTheme.typography.labelSmall) },
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = accent,
@@ -605,14 +695,14 @@ fun PermissionsScreen(
                         ) {
                             Icon(Icons.Rounded.Key, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
                             Text(
-                                text = if (prefs.githubUpdateToken.isNotBlank()) "Token GitHub configurado (repo privado)" else "Configurar token GitHub (solo repos privados)",
+                                text = if (prefs.githubUpdateToken.isNotBlank()) strings.tokenConfigured else strings.tokenNotConfigured,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = NothingGrayLight,
                             )
                         }
                         Icon(
                             imageVector = if (showPrivateTokenField) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = "Mostrar token GitHub",
+                            contentDescription = strings.tokenShowCd,
                             tint = NothingGrayLight,
                             modifier = Modifier.size(18.dp),
                         )
@@ -644,12 +734,12 @@ fun PermissionsScreen(
                                     },
                                 ),
                                 visualTransformation = if (tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                label = { Text("Personal Access Token (nunca se exporta en JSON)", style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(strings.tokenLabel, style = MaterialTheme.typography.labelSmall) },
                                 trailingIcon = {
                                     IconButton(onClick = { tokenVisible = !tokenVisible }) {
                                         Icon(
                                             imageVector = if (tokenVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = if (tokenVisible) "Ocultar token" else "Mostrar token",
+                                            contentDescription = if (tokenVisible) strings.tokenHideCd else strings.tokenShowCd,
                                             tint = NothingGrayLight,
                                         )
                                     }
@@ -693,16 +783,16 @@ fun PermissionsScreen(
                                 strokeWidth = 2.dp,
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Buscando en GitHub...")
+                            Text(strings.checkingLabel)
                         } else {
-                            Text("Buscar actualización ahora")
+                            Text(strings.checkUpdatesBtn)
                         }
                     }
 
                     when (updateCheckResult) {
                         is UpdateCheckResult.UpToDate -> {
                             Text(
-                                text = "✓ Estás en la última versión (v${updateCheckResult.currentVersion})",
+                                text = strings.otaUpToDate(updateCheckResult.currentVersion),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingEmerald,
                             )
@@ -720,7 +810,7 @@ fun PermissionsScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Text(
-                                        text = "Nueva versión disponible: v${updateCheckResult.latestVersion}",
+                                        text = strings.otaAvailable(updateCheckResult.latestVersion),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = NothingEmerald,
                                     )
@@ -743,10 +833,10 @@ fun PermissionsScreen(
                                                         color = NothingEmerald,
                                                         trackColor = NothingSurfaceElevated,
                                                     )
-                                                    val mbRead = String.format(java.util.Locale.US, "%.1f", dl.bytesRead / (1024f * 1024f))
-                                                    val mbTotal = if (dl.totalBytes > 0) String.format(java.util.Locale.US, " / %.1f MB", dl.totalBytes / (1024f * 1024f)) else ""
+                                                    val mbRead = String.format(Locale.US, "%.1f", dl.bytesRead / (1024f * 1024f))
+                                                    val mbTotal = if (dl.totalBytes > 0) String.format(Locale.US, " / %.1f MB", dl.totalBytes / (1024f * 1024f)) else ""
                                                     Text(
-                                                        text = "Descargando APK: ${dl.progressPercent}% ($mbRead$mbTotal)",
+                                                        text = strings.otaDownloadingFull(dl.progressPercent, mbRead, mbTotal),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = NothingWhite,
                                                     )
@@ -756,7 +846,7 @@ fun PermissionsScreen(
                                                         color = NothingEmerald,
                                                         trackColor = NothingSurfaceElevated,
                                                     )
-                                                    Text("Descargando paquete APK...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                                                    Text(strings.otaDownloadingUnknown, style = MaterialTheme.typography.labelSmall, color = NothingWhite)
                                                 }
                                             }
                                         }
@@ -767,12 +857,12 @@ fun PermissionsScreen(
                                                 color = NothingEmerald,
                                                 trackColor = NothingSurfaceElevated,
                                             )
-                                            Text("Verificando integridad y firma SHA-256...", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+                                            Text(strings.otaVerifying, style = MaterialTheme.typography.labelSmall, color = NothingWhite)
                                         }
 
                                         is OtaDownloadState.PermissionRequired -> {
                                             Text(
-                                                text = "Concede permiso para instalar paquetes desde Dot Island; al volver se abrirá el instalador automáticamente.",
+                                                text = strings.otaUnknownSourcesNote,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = NothingWhite,
                                             )
@@ -782,7 +872,7 @@ fun PermissionsScreen(
                                                 shape = RoundedCornerShape(50),
                                                 colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                             ) {
-                                                Text("Permitir orígenes desconocidos")
+                                                Text(strings.otaAllowUnknownBtn)
                                             }
                                         }
 
@@ -795,7 +885,7 @@ fun PermissionsScreen(
                                             ) {
                                                 Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Instalar APK ahora (v${dl.versionName})")
+                                                Text(strings.otaInstallNowVerBtn(dl.versionName))
                                             }
                                         }
 
@@ -814,10 +904,10 @@ fun PermissionsScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
                                                         Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NothingRed, modifier = Modifier.size(18.dp))
-                                                        Text("Firma incompatible detectada", style = MaterialTheme.typography.titleSmall, color = NothingWhite)
+                                                        Text(strings.otaSigMismatchTitle, style = MaterialTheme.typography.titleSmall, color = NothingWhite)
                                                     }
                                                     Text(
-                                                        text = dl.detailMessage + " Exporta tu copia JSON arriba antes de reinstalar.",
+                                                        text = dl.detailMessage + strings.otaSigMismatchSuffix,
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = NothingGrayLight,
                                                     )
@@ -827,7 +917,7 @@ fun PermissionsScreen(
                                                         shape = RoundedCornerShape(50),
                                                         border = BorderStroke(1.dp, NothingWhite.copy(alpha = 0.5f)),
                                                     ) {
-                                                        Text("Exportar copia JSON de seguridad", color = NothingWhite)
+                                                        Text(strings.otaExportBackupBtn, color = NothingWhite)
                                                     }
                                                 }
                                             }
@@ -847,7 +937,7 @@ fun PermissionsScreen(
                                             ) {
                                                 Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Reintentar descarga e instalación")
+                                                Text(strings.otaRetryFullBtn)
                                             }
                                         }
 
@@ -860,7 +950,7 @@ fun PermissionsScreen(
                                             ) {
                                                 Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Descargar e instalar ahora (v${updateCheckResult.latestVersion})")
+                                                Text(strings.otaDownloadAndInstallVerBtn(updateCheckResult.latestVersion))
                                             }
                                         }
                                     }
@@ -874,14 +964,14 @@ fun PermissionsScreen(
                                         shape = RoundedCornerShape(50),
                                         border = BorderStroke(1.dp, NothingBorder),
                                     ) {
-                                        Text("Abrir Release en navegador", color = NothingGrayLight)
+                                        Text(strings.otaOpenGitHubBtn, color = NothingGrayLight)
                                     }
                                 }
                             }
                         }
                         is UpdateCheckResult.Error -> {
                             Text(
-                                text = "Nota: ${updateCheckResult.message}",
+                                text = strings.otaErrorNotePrefix(updateCheckResult.message),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
@@ -891,7 +981,7 @@ fun PermissionsScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Estado del servicio y privacidad") }
+            item { NothingSectionHeader(title = strings.diagnosticsTitle) }
 
             item {
                 NothingCard {
@@ -900,32 +990,32 @@ fun PermissionsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(Icons.Rounded.Shield, contentDescription = null, tint = accent)
-                        Text("Arquitectura local y transparencia", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                        Text(strings.diagnosticsSubtitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                     }
                     val activeEngineStatus = when {
-                        !prefs.islandEnabled || !permissions.anyOverlayReady -> "DETENIDO"
+                        !prefs.islandEnabled || !permissions.anyOverlayReady -> strings.diagStatusStopped
                         overlayHostStatus == OverlayHostStatus.ATTACH_ERROR ->
-                            "ERROR DE VENTANA (${overlayHostError ?: "sin detalle"})"
+                            strings.diagStatusAttachError(overlayHostError ?: strings.unknownError)
                         overlayHostStatus == OverlayHostStatus.WAITING_ACCESSIBILITY_BIND ->
-                            "ESPERANDO ENLACE DE ACCESIBILIDAD ANDROID (desactiva y reactiva en Ajustes si no aparece)"
+                            strings.diagStatusWaitingA11y
                         overlayHostStatus == OverlayHostStatus.IDLE_HIDDEN ->
-                            "ACTIVO (Reposo oculto hasta próximo evento)"
+                            strings.diagStatusIdleHidden
                         overlayHostStatus == OverlayHostStatus.ACTIVE_ACCESSIBILITY ||
                             (permissions.accessibilityGranted &&
                                 (prefs.overlayRenderMode != OverlayRenderMode.BELOW_STATUS_BAR || !permissions.overlayGranted)) ->
-                            "ACTIVO (Accesibilidad • Sobre barra de estado)"
+                            strings.diagStatusA11y
                         prefs.overlayRenderMode == OverlayRenderMode.BELOW_STATUS_BAR ->
-                            "ACTIVO (Foreground SpecialUse • Bajo barra de estado)"
-                        else -> "ACTIVO (Foreground SpecialUse • Estándar)"
+                            strings.diagStatusBelowBar
+                        else -> strings.diagStatusStandard
                     }
-                    Text("• Estado del motor flotante: $activeEngineStatus", style = MaterialTheme.typography.bodySmall, color = NothingWhite)
+                    Text(strings.diagEnginePrefix(activeEngineStatus), style = MaterialTheme.typography.bodySmall, color = NothingWhite)
                     Text(
-                        text = "• Procesamiento 100% local: sin servidores, sin telemetría y con canRetrieveWindowContent=false.",
+                        text = strings.diagLocalNote,
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
                     Text(
-                        text = "• Hardware Phone (3a): SDK Ketchum 24111 integrado de forma nativa con liberación segura en reposo.",
+                        text = strings.diagHardwareNote,
                         style = MaterialTheme.typography.bodySmall,
                         color = NothingGrayLight,
                     )
@@ -945,7 +1035,7 @@ fun PermissionsScreen(
                                 contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
                             ),
                         ) {
-                            Text(if (restartConfirmed) "Reiniciado ✓" else "Reiniciar servicio")
+                            Text(if (restartConfirmed) strings.diagRestartedBtn else strings.diagRestartBtn)
                         }
                         OutlinedButton(
                             onClick = { context.startActivity(PermissionsChecker.appDetailsSettingsIntent(context)) },
@@ -953,13 +1043,13 @@ fun PermissionsScreen(
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, NothingBorder),
                         ) {
-                            Text("Info de la app", color = NothingWhite)
+                            Text(strings.diagAppInfoBtn, color = NothingWhite)
                         }
                     }
                 }
             }
 
-            item { NothingSectionHeader(title = "Créditos y versión", trailing = "v${BuildConfig.VERSION_NAME}") }
+            item { NothingSectionHeader(title = strings.creditsHeader, trailing = "v${BuildConfig.VERSION_NAME}") }
 
             item {
                 NothingCard(borderColor = accent.copy(alpha = 0.45f)) {
@@ -977,7 +1067,7 @@ fun PermissionsScreen(
                                 ),
                             )
                             Text(
-                                text = "Versión v${BuildConfig.VERSION_NAME} • Nothing Phone (3a) & Nothing OS 5.0",
+                                text = strings.creditSubtitleLine(BuildConfig.VERSION_NAME),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     color = accent,
@@ -985,11 +1075,12 @@ fun PermissionsScreen(
                             )
                         }
                     }
-                    CreditRow(label = "Creador / Autor", value = "Alejandro Arbós Gómez")
-                    CreditRow(label = "Versión", value = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
-                    CreditRow(label = "Firma APK", value = "$installedCertShort…")
-                    CreditRow(label = "Arquitectura", value = "Kotlin • Jetpack Compose • Local DataStore")
-                    CreditRow(label = "Diseño", value = "Nothing OS 5.0 Dot-Matrix & Glyph 24111")
+                    CreditRow(label = strings.creditAuthorLabel, value = strings.creditAuthorValue)
+                    CreditRow(label = strings.creditRepoLabel, value = prefs.updateRepoSlug.ifBlank { strings.repoSlugHint })
+                    CreditRow(label = strings.creditVersionLabel, value = strings.creditBuildFmt(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+                    CreditRow(label = strings.creditCertLabel, value = "$installedCertShort…")
+                    CreditRow(label = strings.creditArchLabel, value = strings.creditArchValue)
+                    CreditRow(label = strings.creditDesignLabel, value = strings.creditDesignValue)
                 }
             }
         }
@@ -1028,6 +1119,7 @@ private fun PermissionAuditCard(
     granted: Boolean,
     icon: ImageVector,
     actionLabel: String,
+    strings: SystemStrings,
     onAction: () -> Unit,
 ) {
     NothingCard(
@@ -1057,7 +1149,7 @@ private fun PermissionAuditCard(
             }
             Icon(
                 imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = if (granted) "Concedido" else "Pendiente",
+                contentDescription = if (granted) strings.grantedTag else strings.pendingTag,
                 tint = if (granted) NothingEmerald else NothingGray,
             )
         }
@@ -1067,7 +1159,7 @@ private fun PermissionAuditCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (granted) "ESTADO: CONCEDIDO" else "ESTADO: PENDIENTE",
+                text = if (granted) strings.permStatusGranted else strings.permStatusPending,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (granted) NothingEmerald else NothingRed,
             )

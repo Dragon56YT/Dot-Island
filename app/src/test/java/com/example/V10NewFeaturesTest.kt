@@ -205,8 +205,8 @@ class V10NewFeaturesTest {
         )
         assertNotNull(flight)
         assertEquals(LiveActivityKind.FLIGHT, flight!!.kind)
-        assertEquals("P.B14", flight.primaryMetric)
-        assertEquals("EMBARQUE", flight.secondaryTag)
+        assertEquals("G.B14", flight.primaryMetric)
+        assertEquals("BOARDING", flight.secondaryTag)
 
         val delivery = LiveActivityParser.parse(
             packageName = "com.amazon.mShop.android.shopping",

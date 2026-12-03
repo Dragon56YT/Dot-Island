@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.prefs.CapsuleDensity
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.NothingThemePreset
@@ -58,6 +59,7 @@ import com.example.ui.components.NothingOptionChips
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSliderRow
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.island.IslandActionCallbacks
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.IslandAccentPreset
@@ -99,6 +101,9 @@ fun AppearanceScreen(
     previewStage: IslandStage = islandState.stage,
 ) {
     val accent = LocalIslandAccent.current
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.appearance
     var previewExpanded by remember { mutableStateOf(true) }
 
     Box(
@@ -125,14 +130,14 @@ fun AppearanceScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "APARIENCIA",
+                            text = strings.screenTitle,
                             style = MaterialTheme.typography.displayMedium.copy(
                                 fontFamily = DotoFontFamily,
                                 color = NothingWhite,
                             ),
                         )
                         Text(
-                            text = "Temas, densidad, física líquida y despeje frontal",
+                            text = strings.screenSubtitle,
                             style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                         )
                     }
@@ -152,12 +157,12 @@ fun AppearanceScreen(
                         ) {
                             Icon(
                                 imageVector = if (previewExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (previewExpanded) "Ocultar vista previa" else "Mostrar vista previa",
+                                contentDescription = if (previewExpanded) strings.hidePreviewCd else strings.showPreviewCd,
                                 tint = accent,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = if (previewExpanded) "Ocultar" else "Mostrar",
+                                text = if (previewExpanded) strings.hidePreviewBtn else strings.showPreviewBtn,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NothingWhite,
                             )
@@ -209,9 +214,9 @@ fun AppearanceScreen(
                             Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = accent)
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Abrir Calibrador Visual guiado", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.calibratorCardTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             Text(
-                                text = "Arrastra la cápsula sobre la retícula de la cámara del Phone (3a)",
+                                text = strings.calibratorCardSub,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
@@ -221,7 +226,7 @@ fun AppearanceScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Temas y preajustes visuales", trailing = "5 TEMAS") }
+            item { NothingSectionHeader(title = strings.presetsTitle, trailing = strings.presetsBadge(NothingThemePreset.entries.size)) }
 
             item {
                 Row(
@@ -247,64 +252,64 @@ fun AppearanceScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Densidad y geometría") }
+            item { NothingSectionHeader(title = strings.geometryTitle) }
 
             item {
                 NothingCard {
                     Text(
-                        text = "Densidad de cápsula",
+                        text = strings.densityTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = NothingWhite,
                     )
                     NothingOptionChips(
                         options = CapsuleDensity.entries,
                         selected = prefs.capsuleDensity,
-                        labelOf = { it.label },
+                        labelOf = { it.label(lang) },
                         onSelect = onCapsuleDensityChange,
                     )
                     NothingSwitchRow(
-                        title = "Desplegar bajo la cámara",
-                        subtitle = "Al expandir la isla, desliza el panel debajo del recorte frontal para que la cámara nunca tape el texto",
+                        title = strings.belowCamLabel,
+                        subtitle = strings.belowCamDesc,
                         checked = prefs.expandBelowCamera,
                         onCheckedChange = onExpandBelowCameraChange,
                     )
                     NothingSwitchRow(
-                        title = "Integrar recorte de cámara",
-                        subtitle = "Reserva un hueco central en estado compacto alrededor del lente frontal",
+                        title = strings.cutoutLabel,
+                        subtitle = strings.cutoutDesc,
                         checked = prefs.showCameraCutoutHole,
                         onCheckedChange = onShowCameraCutoutChange,
                     )
                     NothingSliderRow(
-                        label = "Anchura compacta",
-                        valueText = "${prefs.compactWidthDp.roundToInt()} dp",
+                        label = strings.widthSlider,
+                        valueText = "${prefs.compactWidthDp.roundToInt()} ${strings.unitDp}",
                         value = prefs.compactWidthDp,
                         valueRange = 104f..200f,
                         onValueChange = onWidthChange,
                     )
                     NothingSliderRow(
-                        label = "Altura compacta",
-                        valueText = "${prefs.compactHeightDp.roundToInt()} dp",
+                        label = strings.heightSlider,
+                        valueText = "${prefs.compactHeightDp.roundToInt()} ${strings.unitDp}",
                         value = prefs.compactHeightDp,
                         valueRange = 28f..48f,
                         onValueChange = onHeightChange,
                     )
                     NothingSliderRow(
-                        label = "Ajuste vertical (cámara)",
-                        valueText = "${if (prefs.verticalOffsetDp >= 0) "+" else ""}${prefs.verticalOffsetDp.roundToInt()} dp",
+                        label = strings.verticalOffsetSlider,
+                        valueText = "${if (prefs.verticalOffsetDp >= 0) "+" else ""}${prefs.verticalOffsetDp.roundToInt()} ${strings.unitDp}",
                         value = prefs.verticalOffsetDp,
                         valueRange = -12f..32f,
                         onValueChange = onVerticalOffsetChange,
                     )
                     NothingSliderRow(
-                        label = "Desplazamiento horizontal",
-                        valueText = "${if (prefs.horizontalOffsetDp >= 0) "+" else ""}${prefs.horizontalOffsetDp.roundToInt()} dp",
+                        label = strings.horizontalOffsetSlider,
+                        valueText = "${if (prefs.horizontalOffsetDp >= 0) "+" else ""}${prefs.horizontalOffsetDp.roundToInt()} ${strings.unitDp}",
                         value = prefs.horizontalOffsetDp,
                         valueRange = -24f..24f,
                         onValueChange = onHorizontalOffsetChange,
                     )
                     NothingSliderRow(
-                        label = "Redondeo de bordes",
-                        valueText = "${prefs.cornerRadiusDp.roundToInt()} dp",
+                        label = strings.radiusSlider,
+                        valueText = "${prefs.cornerRadiusDp.roundToInt()} ${strings.unitDp}",
                         value = prefs.cornerRadiusDp,
                         valueRange = 12f..36f,
                         onValueChange = onCornerRadiusChange,
@@ -312,20 +317,20 @@ fun AppearanceScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Cristal y color de acento") }
+            item { NothingSectionHeader(title = strings.glassSectionTitle) }
 
             item {
                 NothingCard {
                     NothingSliderRow(
-                        label = "Opacidad / cristal esmerilado",
-                        valueText = "${(prefs.transparencyAlpha * 100).roundToInt()}%",
+                        label = strings.alphaSlider,
+                        valueText = "${(prefs.transparencyAlpha * 100).roundToInt()}${strings.unitPct}",
                         value = prefs.transparencyAlpha,
                         valueRange = 0.65f..1.0f,
                         onValueChange = onTransparencyChange,
                     )
 
                     Text(
-                        text = "Color de acento",
+                        text = strings.accentTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = NothingWhite,
                     )
@@ -379,45 +384,45 @@ fun AppearanceScreen(
                 }
             }
 
-            item { NothingSectionHeader(title = "Pulido visual y metaball", trailing = "v1.0") }
+            item { NothingSectionHeader(title = strings.visualPolishTitle, trailing = "v${BuildConfig.VERSION_NAME}") }
 
             item {
                 NothingCard {
                     NothingSwitchRow(
-                        title = "Gota líquida dividida (Split Pill)",
-                        subtitle = "Con 2+ eventos activos, divide la cápsula compacta mostrando el principal a la izquierda y el secundario a la derecha",
+                        title = strings.splitPillLabel,
+                        subtitle = strings.splitPillDesc,
                         checked = prefs.enableSplitPill,
                         onCheckedChange = onEnableSplitPillChange,
                     )
                     NothingSwitchRow(
-                        title = "Puente líquido orgánico (Metaball)",
-                        subtitle = "Actívalo junto a Split Pill para unir ambos nodos con una estela fluida alrededor de la cámara",
+                        title = strings.metaballLabel,
+                        subtitle = strings.metaballDesc,
                         checked = prefs.enableLiquidMetaball,
                         onCheckedChange = onEnableLiquidMetaballChange,
                         testTag = "switch_liquid_metaball",
                     )
                     NothingSwitchRow(
-                        title = "Espectro FFT de audio real",
-                        subtitle = "Las 6 columnas del ecualizador dot-matrix bailan al ritmo del audio en tiempo real",
+                        title = strings.visualizerLabel,
+                        subtitle = strings.visualizerDesc,
                         checked = prefs.enableRealAudioVisualizer,
                         onCheckedChange = onEnableRealAudioVisualizerChange,
                         testTag = "switch_real_visualizer",
                     )
                     NothingSwitchRow(
-                        title = "Color adaptativo por carátula",
-                        subtitle = "Tiñe sutilmente el brillo y el borde de la cápsula con el color dominante del álbum",
+                        title = strings.albumTintLabel,
+                        subtitle = strings.albumTintDesc,
                         checked = prefs.enableAlbumArtTinting,
                         onCheckedChange = onEnableAlbumArtTintingChange,
                     )
                     NothingSwitchRow(
-                        title = "Texto deslizante (Marquee)",
-                        subtitle = "Desplaza suavemente títulos largos de canciones o artistas sin cortarlos",
+                        title = strings.marqueeLabel,
+                        subtitle = strings.marqueeDesc,
                         checked = prefs.enableMarqueeText,
                         onCheckedChange = onEnableMarqueeTextChange,
                     )
                     NothingSwitchRow(
-                        title = "Rebote / shake de feedback",
-                        subtitle = "Efecto elástico de aviso cuando una acción está bloqueada en pantalla de bloqueo",
+                        title = appStrings.lab.bounceLabel,
+                        subtitle = appStrings.lab.bounceDesc,
                         checked = prefs.enableBounceFeedback,
                         onCheckedChange = onEnableBounceFeedbackChange,
                     )
@@ -433,7 +438,7 @@ fun AppearanceScreen(
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Restablecer valores de Nothing Phone (3a)", color = NothingWhite)
+                    Text(strings.resetDefaultsBtn, color = NothingWhite)
                 }
             }
         }

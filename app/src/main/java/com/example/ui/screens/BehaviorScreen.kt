@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.core.system.InstalledAppInfo
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
@@ -95,6 +97,9 @@ import com.example.ui.components.NothingOptionChips
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSliderRow
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.BehaviorStrings
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
@@ -107,13 +112,6 @@ import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
-
-private val BEHAVIOR_TABS = listOf(
-    "Cola y Avisos",
-    "Gestos y Respuestas",
-    "Hardware & Focus",
-    "Pantalla y Privacidad",
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -170,11 +168,23 @@ fun BehaviorScreen(
 ) {
     val accent = LocalIslandAccent.current
     val context = LocalContext.current
+    val appStrings = LocalAppStrings.current
+    val lang = appStrings.language
+    val strings = appStrings.behavior
     var showPresetsEditor by remember { mutableStateOf(false) }
     var editingShortcutSlot by remember { mutableStateOf<Int?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var essentialSenderDraft by remember { mutableStateOf("") }
     var glyphPulseSent by remember { mutableStateOf(false) }
+
+    val behaviorTabs = remember(strings) {
+        listOf(
+            strings.tabQueueAlerts,
+            strings.tabGesturesReplies,
+            strings.tabHardwareFocus,
+            strings.tabDisplayPrivacy,
+        )
+    }
 
     LaunchedEffect(glyphPulseSent) {
         if (glyphPulseSent) {
@@ -193,6 +203,8 @@ fun BehaviorScreen(
     if (showPresetsEditor) {
         QuickReplyPresetsEditorDialog(
             initialPresets = prefs.quickReplyPresets,
+            language = lang,
+            strings = strings,
             onDismiss = { showPresetsEditor = false },
             onSave = { updated ->
                 onUpdateQuickReplyPresets(updated)
@@ -207,6 +219,8 @@ fun BehaviorScreen(
             currentShortcutId = prefs.standbyShortcuts.getOrNull(slotIdx),
             installedApps = installedApps,
             appLabelMap = appLabelMap,
+            language = lang,
+            strings = strings,
             onDismiss = { editingShortcutSlot = null },
             onSelectShortcut = { chosenId ->
                 onSetStandbyShortcutAtSlot(slotIdx, chosenId)
@@ -235,20 +249,20 @@ fun BehaviorScreen(
             item {
                 Column {
                     Text(
-                        text = "COMPORTAMIENTO",
+                        text = strings.title,
                         style = MaterialTheme.typography.displayMedium.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
                         ),
                     )
                     Text(
-                        text = "Reglas organizadas por categorías para una configuración rápida y limpia",
+                        text = strings.subtitle,
                         style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
                     )
                 }
             }
 
-            // 4-tab clean category bar ([S1])
+            // 4-tab clean category bar
             item {
                 Row(
                     modifier = Modifier
@@ -256,7 +270,7 @@ fun BehaviorScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    BEHAVIOR_TABS.forEachIndexed { idx, label ->
+                    behaviorTabs.forEachIndexed { idx, label ->
                         val active = selectedTab == idx
                         Surface(
                             modifier = Modifier
@@ -286,7 +300,7 @@ fun BehaviorScreen(
             }
 
             when (selectedTab) {
-                // TAB 0: Cola y Avisos
+                // TAB 0: Queue & Alerts
                 0 -> {
                     item {
                         Surface(
@@ -314,11 +328,14 @@ fun BehaviorScreen(
                                     Icon(Icons.Rounded.Apps, contentDescription = null, tint = accent)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Reglas por aplicación y palabras", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    Text(strings.appsCardTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                     val filterSummary = buildString {
-                                        append(if (customRulesCount == 0) "Modo global" else "$customRulesCount apps")
+                                        append(
+                                            if (customRulesCount == 0) strings.appsCardGlobalMode
+                                            else strings.appsCardCount(customRulesCount),
+                                        )
                                         if (prefs.notificationKeywordFilters.isNotEmpty()) {
-                                            append(" • ${prefs.notificationKeywordFilters.size} palabras")
+                                            append(strings.appsCardWords(prefs.notificationKeywordFilters.size))
                                         }
                                     }
                                     Text(
@@ -332,54 +349,54 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Notificaciones inteligentes", trailing = "v1.0") }
+                    item { NothingSectionHeader(title = strings.intelligenceTitle, trailing = "v${BuildConfig.VERSION_NAME}") }
 
                     item {
                         NothingCard {
                             NothingSwitchRow(
-                                title = "Detector inteligente de códigos OTP (2FA)",
-                                subtitle = "Detecta códigos de verificación (bancos, apps) y añade un botón rápido «Copiar»",
+                                title = strings.otpLabel,
+                                subtitle = strings.otpDesc,
                                 checked = prefs.enableOtpDetector,
                                 onCheckedChange = onEnableOtpDetectorChange,
                                 testTag = "switch_otp_detector",
                             )
                             NothingSwitchRow(
-                                title = "Agrupar avisos por chat (+N)",
-                                subtitle = "Consolida mensajes consecutivos del mismo remitente para evitar saturación",
+                                title = strings.groupingLabel,
+                                subtitle = strings.groupingDesc,
                                 checked = prefs.enableSmartNotifGrouping,
                                 onCheckedChange = onEnableSmartNotifGroupingChange,
                                 testTag = "switch_smart_grouping",
                             )
                             NothingSwitchRow(
-                                title = "Resumen anti-ráfagas (30s)",
-                                subtitle = "Si un chat envía 4+ avisos en 30s, silencia vibraciones repetidas manteniendo un contador vivo",
+                                title = strings.burstAntiSpamLabel,
+                                subtitle = strings.burstAntiSpamDesc,
                                 checked = prefs.enableBurstAntiSpam,
                                 onCheckedChange = onEnableBurstAntiSpamChange,
                                 testTag = "switch_burst_anti_spam",
                             )
                             NothingSwitchRow(
-                                title = "Live Activities (Deportes, Paquetes, Vuelos)",
-                                subtitle = "Tarjetas dedicadas para marcadores en curso, seguimiento de envíos y estado de vuelos",
+                                title = strings.liveActivitiesLabel,
+                                subtitle = strings.liveActivitiesDesc,
                                 checked = prefs.enableLiveActivities,
                                 onCheckedChange = onEnableLiveActivitiesChange,
                                 testTag = "switch_live_activities",
                             )
                             NothingSwitchRow(
-                                title = "Clip Vault (últimos 5 clips y OTP)",
-                                subtitle = "Guarda los últimos 5 textos copiados o códigos OTP en el Panel completo (oculto en bloqueo)",
+                                title = strings.clipVaultLabel,
+                                subtitle = strings.clipVaultDesc,
                                 checked = prefs.enableClipVault,
                                 onCheckedChange = onEnableClipVaultChange,
                                 testTag = "switch_clip_vault",
                             )
                             NothingSwitchRow(
-                                title = "Expansión automática",
-                                subtitle = "Muestra una vista rápida cuando entra un evento relevante",
+                                title = strings.autoExpandLabel,
+                                subtitle = strings.autoExpandDesc,
                                 checked = prefs.autoExpandOnEvent,
                                 onCheckedChange = onAutoExpandChange,
                             )
                             NothingSliderRow(
-                                label = "Duración de notificaciones",
-                                valueText = "${prefs.notificationDurationSec} s",
+                                label = strings.durationLabel,
+                                valueText = strings.secondsFmt(prefs.notificationDurationSec),
                                 value = prefs.notificationDurationSec.toFloat(),
                                 valueRange = 3f..15f,
                                 steps = 11,
@@ -388,7 +405,7 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Essential Notifications (VIP)", trailing = "${prefs.essentialPackages.size} APPS") }
+                    item { NothingSectionHeader(title = strings.vipSectionTitle, trailing = strings.vipSectionTrailing(prefs.essentialPackages.size)) }
 
                     item {
                         NothingCard(borderColor = accent.copy(alpha = 0.35f)) {
@@ -399,9 +416,9 @@ fun BehaviorScreen(
                             ) {
                                 Icon(Icons.Rounded.Star, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Apps y contactos prioritarios", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    Text(strings.vipCardTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                     Text(
-                                        text = "Mantienen pulso discreto en la cápsula y el Glyph trasero hasta que leas el aviso.",
+                                        text = strings.vipCardSub,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = NothingGrayLight,
                                     )
@@ -428,7 +445,7 @@ fun BehaviorScreen(
                                             }
                                         },
                                     ),
-                                    placeholder = { Text("Contacto VIP (ej: Mamá, Trabajo)", color = NothingGrayLight) },
+                                    placeholder = { Text(strings.vipSenderPlaceholder, color = NothingGrayLight) },
                                     shape = RoundedCornerShape(50),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = accent,
@@ -457,7 +474,7 @@ fun BehaviorScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Add,
-                                            contentDescription = "Añadir contacto VIP",
+                                            contentDescription = strings.vipAddCd,
                                             tint = if (!canAddVip) NothingGrayLight else if (accent == NothingWhite) NothingObsidian else NothingWhite,
                                         )
                                     }
@@ -465,7 +482,7 @@ fun BehaviorScreen(
                             }
                             if (prefs.essentialSenders.size >= 8) {
                                 Text(
-                                    text = "Límite máximo alcanzado (8/8 contactos VIP)",
+                                    text = strings.vipMaxLimitReached,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = NothingGrayLight,
                                 )
@@ -491,7 +508,7 @@ fun BehaviorScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
                                                 Text("★ $sender", style = MaterialTheme.typography.labelSmall, color = NothingWhite)
-                                                Icon(Icons.Rounded.Close, contentDescription = "Quitar VIP $sender", tint = accent, modifier = Modifier.size(12.dp))
+                                                Icon(Icons.Rounded.Close, contentDescription = strings.vipRemoveCd(sender), tint = accent, modifier = Modifier.size(12.dp))
                                             }
                                         }
                                     }
@@ -506,14 +523,14 @@ fun BehaviorScreen(
                                 border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
                             ) {
                                 Text(
-                                    text = if (prefs.essentialPackages.isEmpty()) "Elegir apps VIP en Reglas por app" else "${prefs.essentialPackages.size} apps VIP • Editar lista",
+                                    text = if (prefs.essentialPackages.isEmpty()) strings.vipAppsBtnEmpty else strings.vipAppsBtnCount(prefs.essentialPackages.size),
                                     color = NothingWhite,
                                 )
                             }
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Cola y prioridades", trailing = "LLAMADAS PROTEGIDAS") }
+                    item { NothingSectionHeader(title = strings.queueSectionTitle, trailing = strings.queueSectionTrailing) }
 
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -539,12 +556,12 @@ fun BehaviorScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Text(mode.label, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                                Text(mode.label(lang), style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                                 if (mode == QueueBehaviorMode.LATEST_FIRST) {
-                                                    RecommendedBadge(accent)
+                                                    RecommendedBadge(accent, strings.recommendedBadge)
                                                 }
                                             }
-                                            Text(mode.description, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                                            Text(mode.description(lang), style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
                                         }
                                         SelectionDot(selected, accent)
                                     }
@@ -558,9 +575,9 @@ fun BehaviorScreen(
                                 }
                                 Text(
                                     text = if (prefs.queueBehaviorMode == QueueBehaviorMode.CUSTOM_FALLBACK) {
-                                        "Orden estricto activo: las llamadas permanecen ancladas arriba y el resto sigue este orden."
+                                        strings.queueStrictOrderNote
                                     } else {
-                                        "Las llamadas siempre quedan protegidas arriba. Al finalizar un evento temporal se sigue este respaldo."
+                                        strings.queueDefaultNote
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
@@ -568,6 +585,7 @@ fun BehaviorScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     displayOrder.forEachIndexed { index, category ->
                                         val isCall = category == IslandEventCategory.CALL
+                                        val categoryLabel = category.displayName(lang)
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -590,7 +608,7 @@ fun BehaviorScreen(
                                                     ),
                                                 )
                                                 Text(
-                                                    text = category.displayName,
+                                                    text = categoryLabel,
                                                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingWhite),
                                                 )
                                                 if (isCall) {
@@ -605,7 +623,7 @@ fun BehaviorScreen(
                                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                         ) {
                                                             Icon(Icons.Rounded.Lock, contentDescription = null, tint = NothingEmerald, modifier = Modifier.size(11.dp))
-                                                            Text("PROTEGIDA", style = MaterialTheme.typography.labelSmall.copy(color = NothingEmerald))
+                                                            Text(strings.protectedCallBadge, style = MaterialTheme.typography.labelSmall.copy(color = NothingEmerald))
                                                         }
                                                     }
                                                 }
@@ -614,14 +632,14 @@ fun BehaviorScreen(
                                                 IconButton(onClick = { onMovePriorityUp(category) }, enabled = !isCall && index > 1) {
                                                     Icon(
                                                         Icons.Rounded.ArrowUpward,
-                                                        contentDescription = "Subir prioridad de ${category.displayName}",
+                                                        contentDescription = "${strings.moveUpCd}: $categoryLabel",
                                                         tint = if (!isCall && index > 1) NothingWhite else NothingGray.copy(alpha = 0.28f),
                                                     )
                                                 }
                                                 IconButton(onClick = { onMovePriorityDown(category) }, enabled = !isCall && index < displayOrder.lastIndex) {
                                                     Icon(
                                                         Icons.Rounded.ArrowDownward,
-                                                        contentDescription = "Bajar prioridad de ${category.displayName}",
+                                                        contentDescription = "${strings.moveDownCd}: $categoryLabel",
                                                         tint = if (!isCall && index < displayOrder.lastIndex) NothingWhite else NothingGray.copy(alpha = 0.28f),
                                                     )
                                                 }
@@ -633,7 +651,7 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Notificaciones: Solo Isla", trailing = "SIN DOBLE BANNER") }
+                    item { NothingSectionHeader(title = strings.suppressionTitle, trailing = strings.suppressionTrailing) }
 
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -659,12 +677,12 @@ fun BehaviorScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Text(mode.label, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                                Text(mode.label(lang), style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                                 if (mode == NotificationSuppressionMode.HEADS_UP_ONLY) {
-                                                    RecommendedBadge(accent)
+                                                    RecommendedBadge(accent, strings.recommendedBadge)
                                                 }
                                             }
-                                            Text(mode.description, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                                            Text(mode.description(lang), style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
                                         }
                                         SelectionDot(selected, accent)
                                     }
@@ -674,70 +692,70 @@ fun BehaviorScreen(
                     }
                 }
 
-                // TAB 1: Gestos y Respuestas
+                // TAB 1: Gestures & Replies
                 1 -> {
-                    item { NothingSectionHeader(title = "Gestos e interacciones") }
+                    item { NothingSectionHeader(title = strings.gesturesSectionTitle) }
 
                     item {
                         NothingCard {
-                            Text("Al tocar la isla compacta", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.tapActionTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             NothingOptionChips(
                                 options = IslandTapAction.entries,
                                 selected = prefs.tapAction,
-                                labelOf = { it.label },
+                                labelOf = { it.label(lang) },
                                 onSelect = onTapActionChange,
                             )
 
-                            Text("Al mantener pulsado", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.longPressTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             NothingOptionChips(
                                 options = IslandLongPressAction.entries,
                                 selected = prefs.longPressAction,
-                                labelOf = { it.label },
+                                labelOf = { it.label(lang) },
                                 onSelect = onLongPressActionChange,
                             )
 
-                            Text("Al descartar o posponer avisos", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.dismissSwipeTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             NothingOptionChips(
                                 options = DismissSwipeBehavior.entries,
                                 selected = prefs.dismissSwipeBehavior,
-                                labelOf = { it.label },
+                                labelOf = { it.label(lang) },
                                 onSelect = onDismissSwipeBehaviorChange,
                             )
                             Text(
-                                text = prefs.dismissSwipeBehavior.description,
+                                text = prefs.dismissSwipeBehavior.description(lang),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
 
-                            Text("Eventos simultáneos", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.multiEventTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             NothingOptionChips(
                                 options = MultiEventMode.entries,
                                 selected = prefs.multiEventMode,
-                                labelOf = { it.label },
+                                labelOf = { it.label(lang) },
                                 onSelect = onMultiEventModeChange,
                             )
                             Text(
-                                text = prefs.multiEventMode.description,
+                                text = prefs.multiEventMode.description(lang),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Respuestas rápidas", trailing = "VOZ + 1 TOQUE") }
+                    item { NothingSectionHeader(title = strings.presetsSectionTitle, trailing = strings.presetsSectionTrailing) }
 
                     item {
                         NothingCard {
                             NothingSwitchRow(
-                                title = "Respuestas rápidas en mensajes",
-                                subtitle = "Muestra chips de 1 toque y campo de texto inline en mensajería cuando está desbloqueado",
+                                title = strings.quickRepliesEnableLabel,
+                                subtitle = strings.quickRepliesEnableDesc,
                                 checked = prefs.enableQuickReplies,
                                 onCheckedChange = onEnableQuickRepliesChange,
                                 testTag = "switch_quick_replies",
                             )
                             NothingSwitchRow(
-                                title = "Respuesta rápida por voz",
-                                subtitle = "Añade un botón de dictado por voz junto a Responder en avisos compatibles",
+                                title = strings.voiceReplyLabel,
+                                subtitle = strings.voiceReplyDesc,
                                 checked = prefs.enableVoiceQuickReply,
                                 onCheckedChange = onEnableVoiceQuickReplyChange,
                                 testTag = "switch_voice_quick_reply",
@@ -770,28 +788,28 @@ fun BehaviorScreen(
                             ) {
                                 Icon(Icons.Rounded.Edit, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Personalizar chips de respuesta", color = NothingWhite)
+                                Text(strings.editPresetsBtn, color = NothingWhite)
                             }
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Bordes: Volumen y Brillo", trailing = "GESTO LATERAL") }
+                    item { NothingSectionHeader(title = strings.edgeSectionTitle, trailing = strings.edgeSectionTrailing) }
 
                     item {
                         NothingCard {
-                            Text("Deslizar en bordes exteriores de la cápsula", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.edgeSwipeTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             NothingOptionChips(
                                 options = EdgeSwipeControlMode.entries,
                                 selected = prefs.edgeSwipeControl,
-                                labelOf = { it.label },
+                                labelOf = { it.label(lang) },
                                 onSelect = onEdgeSwipeControlChange,
                             )
-                            Text(prefs.edgeSwipeControl.description, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                            Text(prefs.edgeSwipeControl.description(lang), style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
                             if (prefs.edgeSwipeControl == EdgeSwipeControlMode.VOL_LEFT_BRIGHT_RIGHT && !permissions.writeSettingsGranted) {
                                 PermissionHintBox(
                                     icon = Icons.Rounded.Brightness6,
-                                    message = "Falta permiso de brillo del sistema (WRITE_SETTINGS)",
-                                    actionLabel = "Conceder permiso de brillo",
+                                    message = strings.missingWriteSettingsMsg,
+                                    actionLabel = strings.grantBrightnessBtn,
                                     accent = accent,
                                 ) {
                                     context.startActivity(PermissionsChecker.writeSettingsIntent(context))
@@ -803,13 +821,13 @@ fun BehaviorScreen(
 
                 // TAB 2: Hardware & Focus
                 2 -> {
-                    item { NothingSectionHeader(title = "Pomodoro & Audio", trailing = "v1.0") }
+                    item { NothingSectionHeader(title = strings.pomodoroAudioHeader, trailing = "v${BuildConfig.VERSION_NAME}") }
 
                     item {
                         NothingCard {
                             NothingSwitchRow(
-                                title = "No Molestar automático en Pomodoro",
-                                subtitle = "Activa DND al iniciar fase Focus y restaura tu perfil de sonido en descansos o al parar",
+                                title = strings.autoDndLabel,
+                                subtitle = strings.autoDndDesc,
                                 checked = prefs.autoDndOnPomodoro,
                                 onCheckedChange = onAutoDndOnPomodoroChange,
                                 testTag = "switch_auto_dnd_pomodoro",
@@ -817,16 +835,16 @@ fun BehaviorScreen(
                             if (prefs.autoDndOnPomodoro && !permissions.dndPolicyGranted) {
                                 PermissionHintBox(
                                     icon = Icons.Rounded.DoNotDisturbOn,
-                                    message = "Falta permiso de Acceso a No Molestar para alternar DND",
-                                    actionLabel = "Conceder acceso DND",
+                                    message = strings.missingDndMsg,
+                                    actionLabel = strings.grantDndBtn,
                                     accent = accent,
                                 ) {
                                     context.startActivity(PermissionsChecker.dndPolicySettingsIntent())
                                 }
                             }
                             NothingSwitchRow(
-                                title = "Salida Bluetooth y batería en Media",
-                                subtitle = "Muestra auriculares conectados y porcentaje en el reproductor con acceso rápido al selector",
+                                title = strings.btBatteryLabel,
+                                subtitle = strings.btBatteryDesc,
                                 checked = prefs.showBluetoothAudioBattery,
                                 onCheckedChange = onShowBluetoothAudioBatteryChange,
                                 testTag = "switch_bt_audio_battery",
@@ -836,7 +854,7 @@ fun BehaviorScreen(
 
                     item {
                         val slotCount = prefs.standbyShortcuts.ifEmpty { StandbyShortcutCatalog.DEFAULT_SHORTCUTS }.take(4).size
-                        NothingSectionHeader(title = "Atajos fijados en Standby", trailing = "$slotCount/4 RANURAS")
+                        NothingSectionHeader(title = strings.standbySlotsHeader, trailing = strings.standbySlotsTrailing(slotCount))
                     }
 
                     item {
@@ -851,7 +869,7 @@ fun BehaviorScreen(
                         }
                         NothingCard(modifier = Modifier.testTag("standby_shortcuts_card")) {
                             Text(
-                                text = "Toca cualquier ranura (01–04) para asignar una herramienta del sistema o cualquier app instalada. Usa las flechas para ordenar.",
+                                text = strings.standbySubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
@@ -860,7 +878,7 @@ fun BehaviorScreen(
                                 activeSlots.forEachIndexed { idx, shortcutId ->
                                     val isAppShortcut = shortcutId.startsWith("app:")
                                     val appInfo = if (isAppShortcut) appInfoMap[shortcutId.removePrefix("app:")] else null
-                                    val label = StandbyShortcutCatalog.labelFor(shortcutId, appLabelMap)
+                                    val label = StandbyShortcutCatalog.labelFor(shortcutId, appLabelMap, lang)
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -919,7 +937,7 @@ fun BehaviorScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
-                                                    text = if (isAppShortcut) "App instalada • Toca para cambiar" else "Herramienta • Toca para cambiar",
+                                                    text = if (isAppShortcut) strings.standbySlotAppDesc else strings.standbySlotToolDesc,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = NothingGrayLight,
                                                     maxLines = 1,
@@ -934,7 +952,7 @@ fun BehaviorScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                                        contentDescription = "Mover $label a la izquierda",
+                                                        contentDescription = "${strings.moveLeftCd}: $label",
                                                         tint = if (idx > 0) NothingWhite else NothingGray.copy(alpha = 0.3f),
                                                     )
                                                 }
@@ -945,7 +963,7 @@ fun BehaviorScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                                        contentDescription = "Mover $label a la derecha",
+                                                        contentDescription = "${strings.moveRightCd}: $label",
                                                         tint = if (idx < activeSlots.lastIndex) NothingWhite else NothingGray.copy(alpha = 0.3f),
                                                     )
                                                 }
@@ -965,29 +983,29 @@ fun BehaviorScreen(
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Restablecer 4 atajos por defecto", color = NothingWhite)
+                                Text(strings.resetShortcutsBtn, color = NothingWhite)
                             }
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Glyph Interface & Red en vivo", trailing = "NOTHING (3a)") }
+                    item { NothingSectionHeader(title = strings.glyphSectionHeader, trailing = "NOTHING (3a)") }
 
                     item {
                         NothingCard {
                             NothingSwitchRow(
-                                title = "Sincronización con Glyph Interface",
+                                title = strings.glyphEnableLabel,
                                 subtitle = if (isGlyphHardwareAvailable) {
-                                    "Ketchum SDK 24111 detectado: sincroniza LEDs traseros en tiempo real y barras de progreso"
+                                    strings.glyphSdkDetectedSub
                                 } else {
-                                    "Sincroniza patrón háptico y halo luminoso en cápsula (listo para Ketchum SDK 24111 en Phone 3a)"
+                                    strings.glyphSdkMissingSub
                                 },
                                 checked = prefs.enableGlyphSync,
                                 onCheckedChange = onEnableGlyphSyncChange,
                                 testTag = "switch_glyph_sync",
                             )
                             NothingSwitchRow(
-                                title = "Progreso en tiempo real en LEDs Glyph",
-                                subtitle = "Refleja avance de temporizadores, Pomodoro, descargas y envíos en la tira trasera",
+                                title = strings.glyphProgressLabel,
+                                subtitle = strings.glyphProgressDesc,
                                 checked = prefs.enableGlyphProgressBar,
                                 onCheckedChange = onEnableGlyphProgressBarChange,
                                 testTag = "switch_glyph_progress_bar",
@@ -1014,13 +1032,13 @@ fun BehaviorScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (glyphPulseSent) "Pulso enviado ✓" else "Probar pulso Glyph",
+                                    text = if (glyphPulseSent) strings.glyphSentText else strings.glyphTestBtn,
                                     color = if (glyphPulseSent) NothingEmerald else NothingWhite,
                                 )
                             }
                             NothingSwitchRow(
-                                title = "Monitor de descarga y red en vivo",
-                                subtitle = "Muestra velocidad en Standby y activa cápsula automática ante descargas sostenidas (>= 350 KB/s)",
+                                title = strings.networkSpeedLabel,
+                                subtitle = strings.networkSpeedDesc,
                                 checked = prefs.enableNetworkSpeedMonitor,
                                 onCheckedChange = onEnableNetworkSpeedMonitorChange,
                                 testTag = "switch_network_monitor",
@@ -1028,7 +1046,7 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Batería & Carga óptima", trailing = "${prefs.optimalChargeTargetPercent}%") }
+                    item { NothingSectionHeader(title = strings.chargeAlarmHeader, trailing = "${prefs.optimalChargeTargetPercent}%") }
 
                     item {
                         NothingCard {
@@ -1037,18 +1055,18 @@ fun BehaviorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = NothingEmerald, modifier = Modifier.size(18.dp))
-                                Text("Salud de batería en Phone (3a)", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                Text(strings.chargeCardHeader, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             }
                             NothingSwitchRow(
-                                title = "Alarma de carga óptima",
-                                subtitle = "Aviso suave en la isla y pulso Glyph una vez por sesión al alcanzar tu límite",
+                                title = strings.chargeAlarmLabel,
+                                subtitle = strings.chargeAlarmDesc,
                                 checked = prefs.enableOptimalChargeAlarm,
                                 onCheckedChange = onEnableOptimalChargeAlarmChange,
                                 testTag = "switch_optimal_charge_alarm",
                             )
                             if (prefs.enableOptimalChargeAlarm) {
                                 NothingSliderRow(
-                                    label = "Límite objetivo de carga",
+                                    label = strings.chargeTargetLabel,
                                     valueText = "${prefs.optimalChargeTargetPercent}%",
                                     value = prefs.optimalChargeTargetPercent.toFloat(),
                                     valueRange = 70f..100f,
@@ -1061,27 +1079,27 @@ fun BehaviorScreen(
                     }
                 }
 
-                // TAB 3: Pantalla y Privacidad
+                // TAB 3: Display & Privacy
                 else -> {
-                    item { NothingSectionHeader(title = "Horizontal e inmersivo", trailing = "PANTALLA") }
+                    item { NothingSectionHeader(title = strings.landscapeSectionTitle, trailing = strings.landscapeSectionTrailing) }
 
                     item {
                         NothingCard {
-                            Text("Comportamiento en modo horizontal", style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                            Text(strings.landscapeTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             NothingOptionChips(
                                 options = LandscapeBehavior.entries,
                                 selected = prefs.effectiveLandscapeBehavior(),
-                                labelOf = { it.label },
+                                labelOf = { it.label(lang) },
                                 onSelect = onLandscapeBehaviorChange,
                             )
                             Text(
-                                text = prefs.effectiveLandscapeBehavior().description,
+                                text = prefs.effectiveLandscapeBehavior().description(lang),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
                             NothingSwitchRow(
-                                title = "Ocultar si se esconde la barra superior",
-                                subtitle = "Oculta automáticamente la isla al ver vídeos o juegos en pantalla completa sin barra de estado",
+                                title = strings.hideStatusBarLabel,
+                                subtitle = strings.hideStatusBarDesc,
                                 checked = prefs.hideWhenStatusBarHidden,
                                 onCheckedChange = onHideWhenStatusBarHiddenChange,
                                 testTag = "switch_hide_status_bar_hidden",
@@ -1089,47 +1107,47 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Privacidad, bloqueo y reposo") }
+                    item { NothingSectionHeader(title = strings.privacyTitle) }
 
                     item {
                         NothingCard {
                             NothingSwitchRow(
-                                title = "Modo privacidad en avisos",
-                                subtitle = "Oculta el cuerpo de los mensajes y muestra solo aplicación y remitente",
+                                title = strings.maskNotifsLabel,
+                                subtitle = strings.maskNotifsDesc,
                                 checked = prefs.privacyMaskNotifications,
                                 onCheckedChange = onPrivacyMaskChange,
                             )
                             NothingSwitchRow(
-                                title = "Privacidad estricta en pantalla de bloqueo",
-                                subtitle = "Bloquea expansión, remitente, OTP, respuestas e historial AVISOS mientras el móvil está bloqueado",
+                                title = strings.maskLockscreenLabel,
+                                subtitle = strings.maskLockscreenDesc,
                                 checked = prefs.privacyMaskOnLockscreen,
                                 onCheckedChange = onPrivacyMaskLockscreenChange,
                                 testTag = "switch_privacy_lockscreen",
                             )
                             NothingSwitchRow(
-                                title = "Ocultar isla en pantalla de bloqueo",
-                                subtitle = "Retira por completo la cápsula flotante hasta que desbloquees el teléfono",
+                                title = strings.hideLockscreenLabel,
+                                subtitle = strings.hideLockscreenDesc,
                                 checked = prefs.hideOnLockscreen,
                                 onCheckedChange = onHideOnLockscreenChange,
                                 testTag = "switch_hide_lockscreen",
                             )
                             NothingSwitchRow(
-                                title = "Alertas de timbre y No Molestar",
-                                subtitle = "Muestra cambios entre Silencio, Vibración, Timbre y DND en la isla",
+                                title = strings.systemAlertsLabel,
+                                subtitle = strings.systemAlertsDesc,
                                 checked = prefs.showSystemModeAlerts,
                                 onCheckedChange = onSystemModeAlertsChange,
                             )
                             NothingSliderRow(
-                                label = "Tiempo de contracción",
-                                valueText = "${prefs.autoCollapseSec} s",
+                                label = strings.autoCollapseLabel,
+                                valueText = strings.secondsFmt(prefs.autoCollapseSec),
                                 value = prefs.autoCollapseSec.toFloat(),
                                 valueRange = 3f..20f,
                                 steps = 16,
                                 onValueChange = { onAutoCollapseChange(it.roundToInt()) },
                             )
                             NothingSwitchRow(
-                                title = "Dormir en reposo total",
-                                subtitle = "Libera la ventana superpuesta cuando no hay eventos y despierta al instante ante nueva actividad",
+                                title = strings.hideIdleLabel,
+                                subtitle = strings.hideIdleDesc,
                                 checked = prefs.hideWhenIdle,
                                 onCheckedChange = onHideWhenIdleChange,
                                 testTag = "switch_hide_when_idle",
@@ -1137,7 +1155,7 @@ fun BehaviorScreen(
                         }
                     }
 
-                    item { NothingSectionHeader(title = "Capa sobre barra de estado", trailing = "ANDROID 14–17") }
+                    item { NothingSectionHeader(title = strings.overlayLayerHeader, trailing = "ANDROID 14–17") }
 
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1162,12 +1180,12 @@ fun BehaviorScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Text(mode.label, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                                Text(mode.label(lang), style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                                                 if (mode == OverlayRenderMode.AUTO_HYBRID) {
-                                                    RecommendedBadge(accent)
+                                                    RecommendedBadge(accent, strings.recommendedBadge)
                                                 }
                                             }
-                                            Text(mode.description, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                                            Text(mode.description(lang), style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
                                         }
                                         SelectionDot(selected, accent)
                                     }
@@ -1182,14 +1200,14 @@ fun BehaviorScreen(
 }
 
 @Composable
-private fun RecommendedBadge(accent: androidx.compose.ui.graphics.Color) {
+private fun RecommendedBadge(accent: Color, label: String) {
     Surface(
         shape = RoundedCornerShape(50),
         color = accent.copy(alpha = 0.16f),
         border = BorderStroke(0.8.dp, accent.copy(alpha = 0.6f)),
     ) {
         Text(
-            text = "RECOMENDADO",
+            text = label,
             style = MaterialTheme.typography.labelSmall.copy(color = accent),
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
         )
@@ -1197,7 +1215,7 @@ private fun RecommendedBadge(accent: androidx.compose.ui.graphics.Color) {
 }
 
 @Composable
-private fun SelectionDot(selected: Boolean, accent: androidx.compose.ui.graphics.Color) {
+private fun SelectionDot(selected: Boolean, accent: Color) {
     Box(
         modifier = Modifier
             .size(14.dp)
@@ -1211,7 +1229,7 @@ private fun PermissionHintBox(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     message: String,
     actionLabel: String,
-    accent: androidx.compose.ui.graphics.Color,
+    accent: Color,
     onAction: () -> Unit,
 ) {
     Surface(
@@ -1247,13 +1265,16 @@ private fun PermissionHintBox(
 @Composable
 private fun QuickReplyPresetsEditorDialog(
     initialPresets: List<String>,
+    language: AppLanguage,
+    strings: BehaviorStrings,
     onDismiss: () -> Unit,
     onSave: (List<String>) -> Unit,
 ) {
     val accent = LocalIslandAccent.current
-    var chip1 by remember { mutableStateOf(initialPresets.getOrElse(0) { StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES[0] }) }
-    var chip2 by remember { mutableStateOf(initialPresets.getOrElse(1) { StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES[1] }) }
-    var chip3 by remember { mutableStateOf(initialPresets.getOrElse(2) { StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES[2] }) }
+    val defaults = remember(language) { StandbyShortcutCatalog.defaultQuickReplies(language) }
+    var chip1 by remember { mutableStateOf(initialPresets.getOrElse(0) { defaults[0] }) }
+    var chip2 by remember { mutableStateOf(initialPresets.getOrElse(1) { defaults[1] }) }
+    var chip3 by remember { mutableStateOf(initialPresets.getOrElse(2) { defaults[2] }) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1262,7 +1283,7 @@ private fun QuickReplyPresetsEditorDialog(
         textContentColor = NothingGrayLight,
         title = {
             Text(
-                text = "RESPUESTAS RÁPIDAS",
+                text = strings.editorDialogTitle,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontFamily = DotoFontFamily,
                     color = NothingWhite,
@@ -1272,14 +1293,14 @@ private fun QuickReplyPresetsEditorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Edita hasta 3 respuestas instantáneas de un toque:",
+                    text = strings.editorDialogSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = NothingGrayLight,
                 )
                 listOf(
-                    "Chip 1" to Pair(chip1, { v: String -> chip1 = v }),
-                    "Chip 2" to Pair(chip2, { v: String -> chip2 = v }),
-                    "Chip 3" to Pair(chip3, { v: String -> chip3 = v }),
+                    strings.editorChipLabel(1) to Pair(chip1, { v: String -> chip1 = v }),
+                    strings.editorChipLabel(2) to Pair(chip2, { v: String -> chip2 = v }),
+                    strings.editorChipLabel(3) to Pair(chip3, { v: String -> chip3 = v }),
                 ).forEach { (label, pair) ->
                     OutlinedTextField(
                         value = pair.first,
@@ -1306,12 +1327,12 @@ private fun QuickReplyPresetsEditorDialog(
                     contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
                 ),
             ) {
-                Text("Guardar")
+                Text(strings.saveBtn)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = NothingGrayLight)
+                Text(strings.cancelBtn, color = NothingGrayLight)
             }
         },
     )
@@ -1323,6 +1344,8 @@ private fun StandbyShortcutPickerDialog(
     currentShortcutId: String?,
     installedApps: List<InstalledAppInfo>,
     appLabelMap: Map<String, String>,
+    language: AppLanguage,
+    strings: BehaviorStrings,
     onDismiss: () -> Unit,
     onSelectShortcut: (String) -> Unit,
 ) {
@@ -1344,7 +1367,7 @@ private fun StandbyShortcutPickerDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "RANURA 0${slotIndex + 1} • ATAJO STANDBY",
+                    text = strings.pickerSlotTitle(slotIndex),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = DotoFontFamily,
                         color = NothingWhite,
@@ -1352,7 +1375,9 @@ private fun StandbyShortcutPickerDialog(
                 )
                 if (!currentShortcutId.isNullOrBlank()) {
                     Text(
-                        text = "Actual: ${StandbyShortcutCatalog.labelFor(currentShortcutId, appLabelMap)}",
+                        text = strings.pickerCurrentPrefix(
+                            StandbyShortcutCatalog.labelFor(currentShortcutId, appLabelMap, language),
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = accent,
                     )
@@ -1369,7 +1394,7 @@ private fun StandbyShortcutPickerDialog(
                         .testTag("shortcut_picker_search"),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    placeholder = { Text("Buscar app o herramienta...", style = MaterialTheme.typography.bodySmall, color = NothingGrayLight) },
+                    placeholder = { Text(strings.pickerSearchPlaceholder, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1390,12 +1415,12 @@ private fun StandbyShortcutPickerDialog(
                 ) {
                     val tools = StandbyShortcutCatalog.ALL_BUILT_IN_TOOLS.filter { toolId ->
                         val q = query.trim().lowercase()
-                        q.isBlank() || StandbyShortcutCatalog.labelFor(toolId).lowercase().contains(q)
+                        q.isBlank() || StandbyShortcutCatalog.labelFor(toolId, emptyMap(), language).lowercase().contains(q)
                     }
                     if (tools.isNotEmpty()) {
                         item {
                             Text(
-                                text = "HERRAMIENTAS INTEGRADAS",
+                                text = strings.pickerToolsHeader,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = NothingGrayLight,
                                     fontSize = 10.sp,
@@ -1405,7 +1430,7 @@ private fun StandbyShortcutPickerDialog(
                         }
                         items(tools, key = { it }) { toolId ->
                             val selected = toolId == currentShortcutId
-                            val label = StandbyShortcutCatalog.labelFor(toolId)
+                            val label = StandbyShortcutCatalog.labelFor(toolId, emptyMap(), language)
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1434,7 +1459,7 @@ private fun StandbyShortcutPickerDialog(
                                         modifier = Modifier.weight(1f),
                                     )
                                     if (selected) {
-                                        Icon(Icons.Rounded.Check, contentDescription = "Seleccionado", tint = accent, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Check, contentDescription = strings.pickerSelectedCd, tint = accent, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -1443,7 +1468,7 @@ private fun StandbyShortcutPickerDialog(
 
                     item {
                         Text(
-                            text = "APLICACIONES INSTALADAS",
+                            text = strings.pickerAppsHeader,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = NothingGrayLight,
                                 fontSize = 10.sp,
@@ -1455,7 +1480,7 @@ private fun StandbyShortcutPickerDialog(
                     if (filteredApps.isEmpty()) {
                         item {
                             Text(
-                                text = if (installedApps.isEmpty()) "Cargando apps del dispositivo..." else "Sin coincidencias para \"$query\".",
+                                text = if (installedApps.isEmpty()) strings.pickerLoadingApps else strings.pickerNoMatches(query),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                                 modifier = Modifier.padding(vertical = 8.dp),
@@ -1509,7 +1534,7 @@ private fun StandbyShortcutPickerDialog(
                                         )
                                     }
                                     if (selected) {
-                                        Icon(Icons.Rounded.Check, contentDescription = "Seleccionado", tint = accent, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Check, contentDescription = strings.pickerSelectedCd, tint = accent, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -1520,7 +1545,7 @@ private fun StandbyShortcutPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cerrar", color = NothingWhite)
+                Text(strings.closeBtn, color = NothingWhite)
             }
         },
     )

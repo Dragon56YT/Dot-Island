@@ -35,6 +35,8 @@ import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import com.example.overlay.IslandActionDispatcher
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -217,6 +219,19 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // --- Language Selection ---
+    fun setAppLanguage(language: AppLanguage) = updatePrefs { prefs ->
+        val swappedQuickReplies = when (prefs.quickReplyPresets) {
+            StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES,
+            StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES_ES -> StandbyShortcutCatalog.defaultQuickReplies(language)
+            else -> prefs.quickReplyPresets
+        }
+        prefs.copy(
+            appLanguage = language,
+            quickReplyPresets = swappedQuickReplies,
+        )
+    }
+
     // --- Appearance & Visual Personalization ---
     fun updateCapsuleDensity(density: CapsuleDensity) = updatePrefs { it.copy(capsuleDensity = density) }
     fun updateCompactWidth(dp: Float) = updateSliderPref { it.copy(compactWidthDp = dp) }
@@ -324,7 +339,13 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateQuickReplyPresets(presets: List<String>) = updatePrefs {
         val cleaned = presets.map { s -> s.trim() }.filter { s -> s.isNotBlank() }.distinct().take(3)
-        it.copy(quickReplyPresets = if (cleaned.isEmpty()) StandbyShortcutCatalog.DEFAULT_QUICK_REPLIES else cleaned)
+        it.copy(
+            quickReplyPresets = if (cleaned.isEmpty()) {
+                StandbyShortcutCatalog.defaultQuickReplies(it.appLanguage)
+            } else {
+                cleaned
+            },
+        )
     }
     fun setEdgeSwipeControl(mode: EdgeSwipeControlMode) = updatePrefs { it.copy(edgeSwipeControl = mode) }
 
@@ -424,7 +445,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setEnableNetworkSpeedMonitor(enabled: Boolean) = updatePrefs { it.copy(enableNetworkSpeedMonitor = enabled) }
 
     // --- OTA Update Controls ---
-    fun updateRepoSlug(slug: String) = updatePrefs { it.copy(updateRepoSlug = slug.trim().ifBlank { "AlejandroArbos/DotIsland" }) }
+    fun updateRepoSlug(slug: String) = updatePrefs { it.copy(updateRepoSlug = slug.trim().ifBlank { "Dragon56YT/Dot-Island" }) }
     fun setAutoCheckUpdates(enabled: Boolean) = updatePrefs { it.copy(autoCheckUpdates = enabled) }
     fun updateGithubToken(token: String) = updatePrefs { it.copy(githubUpdateToken = token.trim()) }
 
@@ -536,10 +557,12 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
             }
-            _configTransferStatus.value = "Configuración importada correctamente"
+            val strings = AppStringsCatalog.forLanguage(target.appLanguage)
+            _configTransferStatus.value = strings.system.statusImportSuccess
             true
         } else {
-            _configTransferStatus.value = "Archivo JSON no válido o incompatible"
+            val strings = AppStringsCatalog.forLanguage(current.appLanguage)
+            _configTransferStatus.value = strings.system.statusImportInvalid
             false
         }
     }
@@ -557,6 +580,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                 repoSlug = currentPrefs.updateRepoSlug,
                 currentVersionName = BuildConfig.VERSION_NAME,
                 githubToken = currentPrefs.githubUpdateToken,
+                language = currentPrefs.appLanguage,
             )
             _updateCheckResult.value = result
             _updateCheckLoading.value = false
@@ -573,11 +597,13 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun startOtaInstall(update: UpdateCheckResult.UpdateAvailable) {
         otaDownloadJob?.cancel()
         otaDownloadJob = viewModelScope.launch {
+            val currentLanguage = preferences.value.appLanguage
             _otaDownloadState.value = OtaDownloadState.Downloading(0, 0L, update.assetSizeBytes)
             val resultState = GitHubUpdateChecker.downloadAndVerifyApk(
                 context = app,
                 update = update,
                 githubToken = preferences.value.githubUpdateToken,
+                language = currentLanguage,
                 onProgress = { pct, bytesRead, total ->
                     _otaDownloadState.value = if (pct >= 100) {
                         OtaDownloadState.Verifying
@@ -598,6 +624,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
             context = app,
             apkFile = apkFile,
             fallbackVersionName = BuildConfig.VERSION_NAME,
+            language = preferences.value.appLanguage,
         )
         _otaDownloadState.value = verified
         if (verified is OtaDownloadState.ReadyToInstall) {

@@ -247,7 +247,7 @@ class V10PolishAndOtaTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Music", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Ajustes", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Settings", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

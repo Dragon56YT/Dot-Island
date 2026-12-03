@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -56,16 +59,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.R
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
 import com.example.ui.components.NothingCard
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixGridBackdrop
 import com.example.ui.theme.DotoFontFamily
@@ -83,11 +88,14 @@ import com.example.ui.theme.NothingWhite
 @Composable
 fun OnboardingScreen(
     permissions: PermissionStatusSnapshot,
+    selectedLanguage: AppLanguage = AppLanguage.ENGLISH,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onRefreshPermissions: () -> Unit,
     onComplete: (enableImmediately: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
+    val strings = LocalAppStrings.current.onboarding
     val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var step by remember { mutableIntStateOf(0) }
 
@@ -124,11 +132,11 @@ fun OnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "DOT ISLAND // OS 5.0",
+                        text = strings.headerTag,
                         style = MaterialTheme.typography.labelLarge.copy(color = accent),
                     )
                     Text(
-                        text = "0${step + 1}/02",
+                        text = strings.stepCounter(step + 1, 2),
                         style = MaterialTheme.typography.labelLarge.copy(color = NothingGrayLight),
                     )
                 }
@@ -153,7 +161,7 @@ fun OnboardingScreen(
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.img_onboarding_hero),
-                                    contentDescription = stringResource(R.string.cd_onboarding_hero),
+                                    contentDescription = strings.heroContentDesc,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(210.dp),
@@ -162,7 +170,7 @@ fun OnboardingScreen(
                             }
 
                             Text(
-                                text = "DOT ISLAND",
+                                text = strings.heroHeadline,
                                 style = MaterialTheme.typography.displayLarge.copy(
                                     fontFamily = DotoFontFamily,
                                     color = NothingWhite,
@@ -170,27 +178,92 @@ fun OnboardingScreen(
                                 ),
                             )
                             Text(
-                                text = "Una cápsula dinámica diseñada para integrarse con la cámara frontal de Nothing Phone (3a) y sincronizarse con los LEDs Glyph. Música, llamadas, Live Activities, temporizadores y avisos con precisión dot-matrix.",
+                                text = strings.heroSubtitle,
                                 style = MaterialTheme.typography.bodyLarge.copy(color = NothingGrayLight),
                             )
 
+                            NothingCard(
+                                containerColor = NothingSurfaceElevated,
+                                borderColor = accent.copy(alpha = 0.55f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Language, contentDescription = null, tint = accent)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = strings.languageCardTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = NothingWhite,
+                                        )
+                                        Text(
+                                            text = strings.languageCardSubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = NothingGrayLight,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    listOf(
+                                        AppLanguage.ENGLISH to strings.englishOption to "onboarding_lang_en",
+                                        AppLanguage.SPANISH to strings.spanishOption to "onboarding_lang_es",
+                                    ).forEach { (pair, tag) ->
+                                        val (lang, label) = pair
+                                        val isSelected = selectedLanguage == lang
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable { onLanguageChange(lang) }
+                                                .testTag(tag),
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = if (isSelected) accent else NothingCharcoal,
+                                            border = BorderStroke(
+                                                width = if (isSelected) 1.5.dp else 1.dp,
+                                                color = if (isSelected) accent else NothingBorder,
+                                            ),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        color = if (isSelected && accent == NothingWhite) NothingObsidian else NothingWhite,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             NothingCard {
-                                FeatureBullet("01", "Integración nativa", "Lee sesiones multimedia, notificaciones, batería y Bluetooth en tiempo real y 100% local.")
-                                FeatureBullet("02", "4 estados continuos", "Compacta, expansión automática, controles táctiles y panel completo mediante física spring.")
-                                FeatureBullet("03", "Sin servidores ni cuentas", "Toda la telemetría se procesa en tu teléfono con almacenamiento local DataStore.")
+                                FeatureBullet("01", strings.card1Title, strings.card1Body)
+                                FeatureBullet("02", strings.card2Title, strings.card2Body)
+                                FeatureBullet("03", strings.card3Title, strings.card3Body)
                             }
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Text(
-                                text = "PERMISOS DEL SISTEMA",
+                                text = strings.step2Title,
                                 style = MaterialTheme.typography.displayMedium.copy(
                                     fontFamily = DotoFontFamily,
                                     color = NothingWhite,
                                 ),
                             )
                             Text(
-                                text = "Para flotar sobre tus aplicaciones y detectar música o avisos automáticamente, concede estos accesos en Android.",
+                                text = strings.step2Subtitle,
                                 style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
                             )
 
@@ -204,13 +277,13 @@ fun OnboardingScreen(
                                 ) {
                                     Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = accent)
                                     Text(
-                                        text = "¿Bloqueo de permisos restringidos?",
+                                        text = strings.restrictedCardTitle,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = NothingWhite,
                                     )
                                 }
                                 Text(
-                                    text = "Si instalas por APK y Android bloquea Accesibilidad o Notificaciones:\n1. En el cajón de apps, mantén pulsado Dot Island.\n2. Pulsa Info (ⓘ) → tres puntos (⋮) arriba a la derecha.\n3. Selecciona «Permitir ajustes restringidos».",
+                                    text = strings.restrictedCardBody,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
@@ -220,39 +293,51 @@ fun OnboardingScreen(
                                     shape = RoundedCornerShape(50),
                                     border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
                                 ) {
-                                    Text("Abrir Info de la app (ⓘ)", color = NothingWhite)
+                                    Text(strings.openAppInfoBtn, color = NothingWhite)
                                 }
                             }
 
                             OnboardingPermissionTile(
-                                title = "Sobre barra de estado (Recomendado)",
-                                description = "Permite tocar la cápsula sobre la cámara frontal sin que la barra de estado intercepte los gestos. No lee la pantalla.",
+                                title = strings.permA11yTitle,
+                                description = strings.permA11ySub,
                                 granted = permissions.accessibilityGranted,
+                                grantedCd = strings.grantedStatusCd,
+                                pendingCd = strings.pendingStatusCd,
+                                grantLabel = strings.grantAccessBtn,
                                 icon = Icons.Rounded.AccessibilityNew,
                                 onClick = { context.startActivity(PermissionsChecker.accessibilitySettingsIntent()) },
                             )
 
                             OnboardingPermissionTile(
-                                title = "Superposición estándar (alternativa)",
-                                description = "Alternativa clásica si prefieres situar la isla debajo de la barra de estado.",
+                                title = strings.permOverlayTitle,
+                                description = strings.permOverlaySub,
                                 granted = permissions.overlayGranted,
+                                grantedCd = strings.grantedStatusCd,
+                                pendingCd = strings.pendingStatusCd,
+                                grantLabel = strings.grantAccessBtn,
                                 icon = Icons.Rounded.Layers,
                                 onClick = { context.startActivity(PermissionsChecker.overlaySettingsIntent(context)) },
                             )
 
                             OnboardingPermissionTile(
-                                title = "Acceso a notificaciones",
-                                description = "Permite leer avisos, llamadas, navegación y sesiones multimedia.",
+                                title = strings.permNotifTitle,
+                                description = strings.permNotifSub,
                                 granted = permissions.notificationListenerGranted,
+                                grantedCd = strings.grantedStatusCd,
+                                pendingCd = strings.pendingStatusCd,
+                                grantLabel = strings.grantAccessBtn,
                                 icon = Icons.Rounded.NotificationsActive,
                                 onClick = { context.startActivity(PermissionsChecker.notificationListenerSettingsIntent()) },
                             )
 
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 OnboardingPermissionTile(
-                                    title = "Notificación del servicio",
-                                    description = "Mantiene el servicio de Dot Island estable en segundo plano.",
+                                    title = strings.permPostNotifTitle,
+                                    description = strings.permPostNotifSub,
                                     granted = permissions.postNotificationsGranted,
+                                    grantedCd = strings.grantedStatusCd,
+                                    pendingCd = strings.pendingStatusCd,
+                                    grantLabel = strings.grantAccessBtn,
                                     icon = Icons.Rounded.NotificationsActive,
                                     onClick = { postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                                 )
@@ -279,7 +364,7 @@ fun OnboardingScreen(
                             contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
                         ),
                     ) {
-                        Text("Configurar Dot Island", fontWeight = FontWeight.SemiBold)
+                        Text(strings.nextSetupButton, fontWeight = FontWeight.SemiBold)
                         Spacer(modifier = Modifier.size(8.dp))
                         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
                     }
@@ -297,7 +382,7 @@ fun OnboardingScreen(
                         ),
                     ) {
                         Text(
-                            text = if (permissions.anyOverlayReady) "Activar e iniciar" else "Continuar al panel",
+                            text = if (permissions.anyOverlayReady) strings.step3FinishReady else strings.step3FinishPartial,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -305,7 +390,7 @@ fun OnboardingScreen(
                         onClick = { onComplete(false) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Configurar permisos más tarde", color = NothingGrayLight)
+                        Text(strings.skipPermissionsLater, color = NothingGrayLight)
                     }
                 }
             }
@@ -335,6 +420,9 @@ private fun OnboardingPermissionTile(
     title: String,
     description: String,
     granted: Boolean,
+    grantedCd: String,
+    pendingCd: String,
+    grantLabel: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
 ) {
@@ -365,7 +453,7 @@ private fun OnboardingPermissionTile(
             }
             Icon(
                 imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = if (granted) "Concedido" else "Pendiente",
+                contentDescription = if (granted) grantedCd else pendingCd,
                 tint = if (granted) NothingEmerald else NothingGray,
             )
         }
@@ -376,7 +464,7 @@ private fun OnboardingPermissionTile(
                 shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, NothingWhite.copy(alpha = 0.35f)),
             ) {
-                Text("Conceder acceso", color = NothingWhite)
+                Text(grantLabel, color = NothingWhite)
             }
         }
     }

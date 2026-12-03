@@ -18,6 +18,7 @@ import com.example.core.engine.IslandEventManager
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.SystemExtraKind
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -259,18 +260,21 @@ class SystemHardwareController(
         }.getOrDefault(false)
     }
 
+    private fun svc() = AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service
+
     private fun updateFlashlightIslandEvent(active: Boolean, sos: Boolean = false) {
         if (active) {
+            val strings = svc()
             val subtitle = when {
-                sos -> "Baliza SOS Morse activa • Pulsa para detener"
-                torchMaxStrengthLevel > 1 -> "Intensidad $torchStrengthLevel/$torchMaxStrengthLevel • Desliza o ajusta"
-                else -> "Toca para ajustar o apagar desde la isla"
+                sos -> strings.torchSosSub
+                torchMaxStrengthLevel > 1 -> strings.torchStrengthSub(torchStrengthLevel, torchMaxStrengthLevel)
+                else -> strings.torchDefaultSub
             }
             eventManager.upsertEvent(
                 IslandEvent.SystemExtraEvent(
                     id = "sys_flashlight",
                     kind = SystemExtraKind.FLASHLIGHT,
-                    title = if (sos) "Linterna SOS activa" else "Linterna Glyph activa",
+                    title = if (sos) strings.torchSosTitle else strings.torchTitle,
                     subtitle = subtitle,
                     progress = if (torchMaxStrengthLevel > 1) {
                         torchStrengthLevel.toFloat() / torchMaxStrengthLevel.toFloat()
@@ -296,7 +300,7 @@ class SystemHardwareController(
         }.getOrNull().orEmpty()
         if (text.isBlank() || text == lastCapturedClipText) return
         lastCapturedClipText = text
-        val label = clip.description?.label?.toString()?.takeIf { it.isNotBlank() } ?: "Portapapeles"
+        val label = clip.description?.label?.toString()?.takeIf { it.isNotBlank() } ?: svc().clipboardLabel
         val looksOtp = Regex("""^\d{4,8}$""").matches(text)
         eventManager.recordClipVaultItem(
             text = text,
@@ -458,12 +462,13 @@ class SystemHardwareController(
                 d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
         }
         if (preferred != null) {
+            val strings = svc()
             val rawLabel = preferred.productName?.toString()?.trim().orEmpty()
             val label = when {
                 rawLabel.isNotBlank() -> rawLabel
-                preferred.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Audio Bluetooth"
+                preferred.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> strings.btAudioLabel
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && preferred.type == AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio"
-                else -> "Auriculares"
+                else -> strings.headphonesLabel
             }
             val battery = btBatteryByDeviceName[label]
                 ?: btBatteryByDeviceName.entries.firstOrNull { (k, _) ->
@@ -471,7 +476,7 @@ class SystemHardwareController(
                 }?.value
             return label to battery
         }
-        return "Altavoz" to null
+        return svc().speakerLabel to null
     }
 
     fun openMediaOutputSwitcher(): Boolean {

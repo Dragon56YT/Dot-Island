@@ -47,6 +47,7 @@ import com.example.data.prefs.IslandPreferences
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import androidx.compose.animation.core.snap
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.island.DotIslandCapsule
 import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixGridBackdrop
@@ -342,6 +343,7 @@ fun LiveIslandPhoneBezelPreview(
     previewStage: IslandStage = state.stage,
 ) {
     val accent = LocalIslandAccent.current
+    val homeStrings = LocalAppStrings.current.home
     val reducedMotion = DotIslandMotion.rememberReducedMotion()
     val previewState = androidx.compose.runtime.remember(state, previewStage) {
         if (state.stage == previewStage) state else state.copy(stage = previewStage)
@@ -393,7 +395,7 @@ fun LiveIslandPhoneBezelPreview(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (isExpandedBelowCamera) "BAJO CÁMARA • ACTIVO" else "VISTA PREVIA EN VIVO",
+                            text = if (isExpandedBelowCamera) homeStrings.previewBelowCameraActive else homeStrings.previewLiveBadge,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 color = if (isExpandedBelowCamera) NothingEmerald else NothingGrayLight,
@@ -502,10 +504,10 @@ fun LiveIslandPhoneBezelPreview(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val stages = listOf(
-                    IslandStage.COMPACT to "Compacta",
-                    IslandStage.AUTO_EXPANDED to "Auto",
-                    IslandStage.INTERACTIVE_EXPANDED to "Controles",
-                    IslandStage.FULL_PANEL to "Panel",
+                    IslandStage.COMPACT to homeStrings.stageCompact,
+                    IslandStage.AUTO_EXPANDED to homeStrings.stageAuto,
+                    IslandStage.INTERACTIVE_EXPANDED to homeStrings.stageControls,
+                    IslandStage.FULL_PANEL to homeStrings.stagePanel,
                 )
                 stages.forEach { (stage, label) ->
                     val selected = previewStage == stage

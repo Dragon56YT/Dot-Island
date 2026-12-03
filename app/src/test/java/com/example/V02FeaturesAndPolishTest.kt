@@ -268,7 +268,7 @@ class V02FeaturesAndPolishTest {
         val updated = manager.state.value.activeEvents
             .filterIsInstance<IslandEvent.NotificationEvent>()
             .firstOrNull { it.id == msg.id }
-        assertEquals("Tú: Voy de camino", updated?.replySentPreview)
+        assertEquals("You: Voy de camino", updated?.replySentPreview)
         manager.removeEvent(msg.id)
     }
 
@@ -389,7 +389,7 @@ class V02FeaturesAndPolishTest {
             }
         }
         composeRule.onNodeWithTag("compact_split_pill", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("MENSA", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("MESSA", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("♫", useUnmergedTree = true).assertIsDisplayed()
         manager.clearDemoEvents()
     }
@@ -431,7 +431,7 @@ class V02FeaturesAndPolishTest {
         val updated = manager.state.value.activeEvents
             .filterIsInstance<IslandEvent.NotificationEvent>()
             .firstOrNull { it.id == notif.id }
-        assertEquals("Tú: En 5 min", updated?.replySentPreview)
+        assertEquals("You: En 5 min", updated?.replySentPreview)
         manager.removeEvent(notif.id)
     }
 

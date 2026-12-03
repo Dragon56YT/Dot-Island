@@ -56,6 +56,8 @@ import com.example.domain.model.CallState
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandState
 import com.example.domain.model.SystemExtraKind
+import com.example.ui.i18n.IslandStrings
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGrayLight
@@ -80,6 +82,7 @@ fun CompactSplitCapsuleContent(
 ) {
     val animateMicro = prefs.enableMicroInteractions && state.isScreenInteractive
     val showUltraHalo = prefs.animationProfile == AnimationProfile.ULTRA && animateMicro
+    val islandStrings = LocalAppStrings.current.island
 
     Box(
         modifier = Modifier
@@ -166,7 +169,7 @@ fun CompactSplitCapsuleContent(
                     showUltraHalo = showUltraHalo,
                 )
                 Text(
-                    text = compactSplitPrimaryMetric(primary),
+                    text = compactSplitPrimaryMetric(primary, islandStrings),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFontFamily,
                         color = NothingWhite,
@@ -211,7 +214,7 @@ fun CompactSplitCapsuleContent(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = compactSplitSecondaryMetric(secondary),
+                        text = compactSplitSecondaryMetric(secondary, islandStrings),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             color = NothingGrayLight,
@@ -344,9 +347,10 @@ private fun SplitEventGlyph(
             )
         }
         is IslandEvent.LiveActivityEvent -> {
+            val lang = LocalAppStrings.current.language
             Icon(
                 imageVector = liveActivityIcon(event.kind),
-                contentDescription = event.kind.label,
+                contentDescription = event.kind.label(lang),
                 tint = NothingEmerald,
                 modifier = Modifier.size(14.dp),
             )
@@ -362,9 +366,9 @@ private fun SplitEventGlyph(
     }
 }
 
-private fun compactSplitPrimaryMetric(event: IslandEvent): String = when (event) {
-    is IslandEvent.CallEvent -> if (event.callState == CallState.RINGING) "LLAM" else "VOZ"
-    is IslandEvent.MediaEvent -> if (event.isPlaying) "PLAY" else "PAUSA"
+private fun compactSplitPrimaryMetric(event: IslandEvent, strings: IslandStrings): String = when (event) {
+    is IslandEvent.CallEvent -> if (event.callState == CallState.RINGING) strings.compactMetricCall else strings.compactMetricVoice
+    is IslandEvent.MediaEvent -> if (event.isPlaying) "PLAY" else strings.compactMetricPause
     is IslandEvent.NavigationEvent -> event.distanceText.take(6)
     is IslandEvent.TimerEvent -> if (!event.isExternal) InternalTimerEngine.formatDuration(event.currentMs) else "TIME"
     is IslandEvent.RecordingEvent -> InternalTimerEngine.formatDuration(event.elapsedMs)
@@ -375,8 +379,8 @@ private fun compactSplitPrimaryMetric(event: IslandEvent): String = when (event)
     is IslandEvent.SystemExtraEvent -> if (event.kind == SystemExtraKind.NETWORK_SPEED) "NET" else "SYS"
 }
 
-private fun compactSplitSecondaryMetric(event: IslandEvent): String = when (event) {
-    is IslandEvent.CallEvent -> "CALL"
+private fun compactSplitSecondaryMetric(event: IslandEvent, strings: IslandStrings): String = when (event) {
+    is IslandEvent.CallEvent -> strings.compactMetricCall
     is IslandEvent.MediaEvent -> if (event.isPlaying) "♫" else "❚❚"
     is IslandEvent.NavigationEvent -> event.distanceText.take(5)
     is IslandEvent.TimerEvent -> if (!event.isExternal) InternalTimerEngine.formatDuration(event.currentMs) else "TM"

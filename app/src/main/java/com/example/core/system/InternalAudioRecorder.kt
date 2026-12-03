@@ -6,6 +6,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,9 +54,11 @@ class InternalAudioRecorder(
     private val _snapshot = MutableStateFlow(RecorderSnapshot(savedFiles = loadSavedRecordings()))
     val snapshot: StateFlow<RecorderSnapshot> = _snapshot.asStateFlow()
 
+    private fun svc() = AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service
+
     fun startRecording(): Boolean {
         if (!PermissionsChecker.snapshot(context).recordAudioGranted) {
-            _snapshot.value = _snapshot.value.copy(errorMessage = "Permiso de micrófono requerido")
+            _snapshot.value = _snapshot.value.copy(errorMessage = svc().recMicRequired)
             return false
         }
         stopPlayback()
@@ -96,7 +99,7 @@ class InternalAudioRecorder(
             runCatching { recorder?.release() }
             recorder = null
             outFile.delete()
-            _snapshot.value = _snapshot.value.copy(errorMessage = err.localizedMessage ?: "Error al iniciar grabación")
+            _snapshot.value = _snapshot.value.copy(errorMessage = err.localizedMessage ?: svc().recStartError)
             false
         }
     }
@@ -207,10 +210,11 @@ class InternalAudioRecorder(
     private fun publishRecordingEvent(autoExpand: Boolean) {
         val cur = _snapshot.value
         if (!cur.isRecording) return
+        val strings = svc()
         eventManager.upsertEvent(
             IslandEvent.RecordingEvent(
                 id = INTERNAL_RECORDER_EVENT_ID,
-                label = if (cur.isPaused) "Grabación en pausa" else "Grabando audio",
+                label = if (cur.isPaused) strings.recPausedLabel else strings.recActiveLabel,
                 elapsedMs = cur.elapsedMs,
                 isRecording = cur.isRecording,
                 isPaused = cur.isPaused,

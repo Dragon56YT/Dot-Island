@@ -3,6 +3,8 @@ package com.example.core.system
 import android.os.SystemClock
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,7 +26,7 @@ enum class PomodoroPhase {
 data class InternalTimerSnapshot(
     val timerId: String = InternalTimerEngine.INTERNAL_TIMER_EVENT_ID,
     val active: Boolean = false,
-    val label: String = "Temporizador",
+    val label: String = "Timer",
     val isStopwatch: Boolean = false,
     val totalMs: Long = 0L,
     val currentMs: Long = 0L,
@@ -55,7 +57,10 @@ class InternalTimerEngine(
     private val _snapshots = MutableStateFlow<List<InternalTimerSnapshot>>(emptyList())
     val snapshots: StateFlow<List<InternalTimerSnapshot>> = _snapshots.asStateFlow()
 
-    fun startCountdown(durationSeconds: Long, label: String = "Temporizador") {
+    private fun svc() = AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service
+
+    fun startCountdown(durationSeconds: Long, label: String = "") {
+        val resolvedLabel = label.ifBlank { svc().timerDefaultLabel }
         val totalMs = (durationSeconds * 1000L).coerceAtLeast(1000L)
         val slotId: String
         val next: InternalTimerSnapshot
@@ -71,7 +76,7 @@ class InternalTimerEngine(
             next = InternalTimerSnapshot(
                 timerId = slotId,
                 active = true,
-                label = label,
+                label = resolvedLabel,
                 isStopwatch = false,
                 totalMs = totalMs,
                 currentMs = totalMs,
@@ -91,14 +96,15 @@ class InternalTimerEngine(
         launchTickerLocked(gen)
     }
 
-    fun startStopwatch(label: String = "Cronómetro") {
+    fun startStopwatch(label: String = "") {
+        val resolvedLabel = label.ifBlank { svc().stopwatchDefaultLabel }
         val next: InternalTimerSnapshot
         val gen: Long
         synchronized(stateLock) {
             next = InternalTimerSnapshot(
                 timerId = INTERNAL_STOPWATCH_EVENT_ID,
                 active = true,
-                label = label,
+                label = resolvedLabel,
                 isStopwatch = true,
                 totalMs = 0L,
                 currentMs = 0L,
@@ -132,7 +138,12 @@ class InternalTimerEngine(
             next = InternalTimerSnapshot(
                 timerId = INTERNAL_POMODORO_EVENT_ID,
                 active = true,
-                label = formatPomodoroLabel(PomodoroPhase.FOCUS, 1, safeCycles),
+                label = formatPomodoroLabel(
+                    phase = PomodoroPhase.FOCUS,
+                    cycle = 1,
+                    totalCycles = safeCycles,
+                    language = eventManager.preferences.value.appLanguage,
+                ),
                 isStopwatch = false,
                 totalMs = totalMs,
                 currentMs = totalMs,
@@ -311,7 +322,12 @@ class InternalTimerEngine(
                 if (cur.autoDndEnabled) dndChange = false
                 val breakMs = cur.pomodoroBreakMinutes * 60_000L
                 val nextSnap = cur.copy(
-                    label = formatPomodoroLabel(PomodoroPhase.BREAK, cur.pomodoroCycle, cur.pomodoroTotalCycles),
+                    label = formatPomodoroLabel(
+                        phase = PomodoroPhase.BREAK,
+                        cycle = cur.pomodoroCycle,
+                        totalCycles = cur.pomodoroTotalCycles,
+                        language = eventManager.preferences.value.appLanguage,
+                    ),
                     totalMs = breakMs,
                     currentMs = breakMs,
                     isRunning = true,
@@ -327,7 +343,12 @@ class InternalTimerEngine(
                 val nextCycle = cur.pomodoroCycle + 1
                 val focusMs = cur.pomodoroFocusMinutes * 60_000L
                 val nextSnap = cur.copy(
-                    label = formatPomodoroLabel(PomodoroPhase.FOCUS, nextCycle, cur.pomodoroTotalCycles),
+                    label = formatPomodoroLabel(
+                        phase = PomodoroPhase.FOCUS,
+                        cycle = nextCycle,
+                        totalCycles = cur.pomodoroTotalCycles,
+                        language = eventManager.preferences.value.appLanguage,
+                    ),
                     totalMs = focusMs,
                     currentMs = focusMs,
                     isRunning = true,
@@ -392,10 +413,11 @@ class InternalTimerEngine(
     }
 
     private fun publishFinishedEvent(cur: InternalTimerSnapshot) {
+        val strings = svc()
         val finishedLabel = if (cur.pomodoroTotalCycles > 0) {
-            "Pomodoro completado (${cur.pomodoroTotalCycles}/${cur.pomodoroTotalCycles})"
+            strings.pomodoroCompletedLabel(cur.pomodoroTotalCycles)
         } else {
-            "${cur.label} • Finalizado"
+            strings.timerFinishedLabel(cur.label)
         }
         eventManager.upsertEvent(
             IslandEvent.TimerEvent(
@@ -528,10 +550,18 @@ class InternalTimerEngine(
 
         fun isInternalTimerEventId(id: String): Boolean = id.startsWith("internal_timer_")
 
-        fun formatPomodoroLabel(phase: PomodoroPhase, cycle: Int, totalCycles: Int): String = when (phase) {
-            PomodoroPhase.FOCUS -> "Focus $cycle/$totalCycles"
-            PomodoroPhase.BREAK -> "Descanso $cycle/$totalCycles"
-            PomodoroPhase.NONE -> "Pomodoro"
+        fun formatPomodoroLabel(
+            phase: PomodoroPhase,
+            cycle: Int,
+            totalCycles: Int,
+            language: AppLanguage = AppLanguage.ENGLISH,
+        ): String {
+            val strings = AppStringsCatalog.forLanguage(language).service
+            return when (phase) {
+                PomodoroPhase.FOCUS -> strings.pomodoroFocusLabel(cycle, totalCycles)
+                PomodoroPhase.BREAK -> strings.pomodoroBreakLabel(cycle, totalCycles)
+                PomodoroPhase.NONE -> "Pomodoro"
+            }
         }
 
         fun formatDuration(ms: Long): String {
