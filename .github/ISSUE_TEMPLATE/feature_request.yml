@@ -1,0 +1,31 @@
+name: Feature Request / Device Preset / Translation
+description: Suggest a new capability, Nothing/Android device cutout preset, or translation
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - New Island Feature / Tool
+        - UI / UX Polish
+        - Device Cutout Calibration Preset
+        - New Community Language / Translation Fix
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Describe your proposal
+      description: Explain how the feature should work and why it improves daily usage.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Device / App Context (optional)
+      placeholder: "If requesting a device preset, include DisplayCutout telemetry from System → Diagnostics."

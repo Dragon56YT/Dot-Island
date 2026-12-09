@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Dot Island</string>
+    <string name="service_notification_channel_name">Dot Island Core</string>
+    <string name="service_notification_channel_desc">Keeps the floating capsule active over other apps</string>
+    <string name="service_notification_title">Dot Island active</string>
+    <string name="service_notification_text">Monitoring system events in real time</string>
+    <string name="notification_listener_label">Dot Island</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_appearance">Style</string>
+    <string name="nav_behavior">Rules</string>
+    <string name="nav_motion">Lab</string>
+    <string name="nav_system">System</string>
+    <string name="cd_island_pill">Interactive Dot Island capsule</string>
+    <string name="cd_onboarding_hero">Nothing Phone hardware illustration with Dot Island</string>
+    <string name="accessibility_service_label">Dot Island (Over status bar)</string>
+    <string name="accessibility_service_summary">Displays and lets you tap Dot Island above the status bar and front camera.</string>
+    <string name="accessibility_service_description">Dot Island uses this service solely to draw the floating capsule above the status bar (TYPE_ACCESSIBILITY_OVERLAY) and receive taps over the front camera. It does not read your screen contents, passwords, or taps outside the island.</string>
+</resources>

@@ -1,0 +1,215 @@
+name: Build Dot Island APK (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "App versionName (e.g. 1.2, 1.2.1)"
+        required: true
+        default: "1.2"
+        type: string
+      version_code:
+        description: "Optional integer versionCode override (leave blank for build.gradle.kts default)"
+        required: false
+        default: ""
+        type: string
+      build_mode:
+        description: "Signing & build variant"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - debug
+          - release
+      run_tests:
+        description: "Run unit and Robolectric tests before packaging"
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: "Publish APK + SHA-256 checksum to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+      release_notes:
+        description: "Optional custom changelog summary for the release"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Manual Signed APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Apply manual version parameters
+        run: |
+          INPUT_VER="${{ inputs.version_name }}"
+          CLEAN_VER=$(echo "$INPUT_VER" | sed -E 's/^[vV]//' | tr -cd 'A-Za-z0-9._-')
+          if [ -z "$CLEAN_VER" ]; then
+            CLEAN_VER=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          fi
+          if [ -z "$CLEAN_VER" ]; then
+            CLEAN_VER="1.2"
+          fi
+          sed -i -E "s|(versionName\s*=\s*\")[^\"]+(\")|\1${CLEAN_VER}\2|" app/build.gradle.kts
+
+          INPUT_CODE="${{ inputs.version_code }}"
+          CLEAN_CODE=$(echo "$INPUT_CODE" | tr -cd '0-9')
+          if [ -n "$CLEAN_CODE" ]; then
+            sed -i -E "s|(versionCode\s*=\s*)[0-9]+|\1${CLEAN_CODE}|" app/build.gradle.kts
+          else
+            CLEAN_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | tr -cd '0-9')
+          fi
+
+          echo "VERSION_NAME=${CLEAN_VER}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${CLEAN_CODE}" >> "$GITHUB_ENV"
+          echo "Building Dot Island v${CLEAN_VER} (versionCode=${CLEAN_CODE})"
+
+      - name: Prepare consistent repository debug keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+          CERT_SHA256=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:\s*//' | tr -d ':' || true)
+          echo "DEBUG_CERT_SHA256=${CERT_SHA256}" >> "$GITHUB_ENV"
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          mkdir -p "$SDK_DIR/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Run Unit & Robolectric Tests (optional)
+        if: ${{ inputs.run_tests == true }}
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build Signed APK & SHA-256 Checksum
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          BUILD_MODE: ${{ inputs.build_mode }}
+        run: |
+          mkdir -p dist
+          APK_OUT="dist/DotIsland-v${VERSION_NAME}.apk"
+          SHA_OUT="${APK_OUT}.sha256"
+          echo "APK_OUT=${APK_OUT}" >> "$GITHUB_ENV"
+          echo "SHA_OUT=${SHA_OUT}" >> "$GITHUB_ENV"
+
+          USE_RELEASE=false
+          if [ "$BUILD_MODE" = "release" ]; then
+            if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "::error::build_mode=release requires KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets."
+              exit 1
+            fi
+            USE_RELEASE=true
+          elif [ "$BUILD_MODE" = "auto" ] && [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            USE_RELEASE=true
+          fi
+
+          if [ "$USE_RELEASE" = true ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            export KEYSTORE_PATH="$PWD/my-upload-key.jks"
+            gradle :app:assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+            SIGNING_CERT=$(keytool -list -v -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:\s*//' | tr -d ':' || true)
+            rm -f my-upload-key.jks
+            echo "SIGNING_MODE=Release upload keystore" >> "$GITHUB_ENV"
+            echo "SIGNING_CERT_SHA256=${SIGNING_CERT}" >> "$GITHUB_ENV"
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
+            echo "SIGNING_MODE=Consistent repository debug.keystore.base64" >> "$GITHUB_ENV"
+            echo "SIGNING_CERT_SHA256=${DEBUG_CERT_SHA256}" >> "$GITHUB_ENV"
+          fi
+
+          sha256sum "$APK_OUT" > "$SHA_OUT"
+          APK_SHA256=$(cut -d' ' -f1 "$SHA_OUT")
+          echo "APK_SHA256=${APK_SHA256}" >> "$GITHUB_ENV"
+          echo "Generated ${APK_OUT} (SHA-256: ${APK_SHA256})"
+
+      - name: Upload APK & Checksum Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DotIsland-v${{ env.VERSION_NAME }}-APK
+          path: |
+            ${{ env.APK_OUT }}
+            ${{ env.SHA_OUT }}
+          retention-days: 30
+
+      - name: Prepare Release Notes
+        if: ${{ inputs.publish_release == true }}
+        run: |
+          CUSTOM_NOTES="${{ inputs.release_notes }}"
+          cat > dist/release-notes.md <<EOF
+          ## Dot Island v${VERSION_NAME} (Build ${VERSION_CODE})
+
+          ${CUSTOM_NOTES:-Seamless dynamic capsule, Nothing Glyph Interface sync, AOD minimal mode, Per-App Auto-Layout, and OTA updates for Nothing OS & Android.}
+
+          ### Checksums & Verification
+          - **APK File:** \`DotIsland-v${VERSION_NAME}.apk\`
+          - **APK SHA-256:** \`${APK_SHA256}\`
+          - **Signing Mode:** ${SIGNING_MODE}
+          - **Signing Cert SHA-256:** \`${SIGNING_CERT_SHA256:-Embedded in APK}\`
+
+          ### Android 14–16 Installation & "Restricted Settings" Guide
+          When installing an APK outside Google Play, Android blocks **Accessibility** and **Notification Access** until unlocked:
+          1. Install \`DotIsland-v${VERSION_NAME}.apk\`.
+          2. Long-press the **Dot Island** icon → **App Info (ⓘ)**.
+          3. Tap **⋮** (top-right) → **Allow restricted settings**.
+          4. Open **Dot Island → System** to grant **Above Status Bar (Accessibility)** and **Notification Access**.
+
+          > **Note on OTA Signature Changes:** If you previously installed a local or AI Studio build signed with a different key, export a **JSON Backup** in **Dot Island → System** first, then install this release cleanly.
+          EOF
+
+      - name: Publish APK & Checksum to GitHub Releases
+        if: ${{ inputs.publish_release == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG_NAME="v${VERSION_NAME}"
+          RELEASE_TITLE="Dot Island ${TAG_NAME}"
+          if gh release view "$TAG_NAME" > /dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "${APK_OUT}" "${SHA_OUT}" --clobber
+            gh release edit "$TAG_NAME" --title "$RELEASE_TITLE" --notes-file dist/release-notes.md
+          else
+            gh release create "$TAG_NAME" "${APK_OUT}" "${SHA_OUT}" \
+              --title "$RELEASE_TITLE" \
+              --notes-file dist/release-notes.md
+          fi

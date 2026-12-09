@@ -1,0 +1,51 @@
+name: Bug Report
+description: Report a crash, overlay alignment glitch, OTA error, or unexpected behavior
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make **Dot Island** better! Tip: Open **Dot Island → System → Export Diagnostics → Copy** to grab your device, cutout, permission, and version info in one tap.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Enable...
+        2. Open app...
+        3. Tap capsule...
+    validations:
+      required: true
+
+  - type: input
+    id: device_info
+    attributes:
+      label: Device Model & Android / Nothing OS Version
+      placeholder: "e.g. Nothing Phone (3a) · Nothing OS 3.1 / Android 15"
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Dot Island Version
+      placeholder: "e.g. v1.2 (Build 6)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics Markdown (System → Copy Diagnostics)
+      description: Paste the diagnostics report here if available (contains no personal notifications or tokens).
+      render: markdown
