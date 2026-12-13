@@ -1,0 +1,6 @@
+{
+  "name": "Dot Island",
+  "description": "Premium Dynamic Island experience inspired by Nothing OS 5.0 with real-time system integrations, physics-driven animations, and modular dot-matrix aesthetics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

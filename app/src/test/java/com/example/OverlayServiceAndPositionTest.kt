@@ -319,48 +319,67 @@ class OverlayServiceAndPositionTest {
     }
 
     @Test
-    fun `overlay host stays visible when overlay WindowInsets always report statusBars hidden, and hides only after observing visible transition`() {
+    fun `accessibility overlay ignores unreliable statusBars WindowInsets bounces while standard overlay debounces real fullscreen transitions`() {
         ShadowChoreographer.setPostFrameCallbackDelay(16)
         app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
         val service = Robolectric.buildService(DotIslandOverlayService::class.java).get()
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val host = OverlayWindowHost(
+        val a11yHost = OverlayWindowHost(
             serviceContext = service,
             app = app,
             windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         )
+        val statusBarHidden = WindowInsets.Builder()
+            .setVisible(WindowInsets.Type.statusBars(), false)
+            .build()
+        val statusBarVisible = WindowInsets.Builder()
+            .setVisible(WindowInsets.Type.statusBars(), true)
+            .build()
         try {
-            host.attach()
+            a11yHost.attach()
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(View.VISIBLE, host.currentViewVisibility)
+            assertEquals(View.VISIBLE, a11yHost.currentViewVisibility)
 
-            val attachedView = getFirstAttachedView(wm)!!
-
-            // Typical Android 11-16 InsetsPolicy on overlay/accessibility windows: statusBars is reported false immediately
-            val hiddenWithoutPriorVisible = WindowInsets.Builder()
-                .setVisible(WindowInsets.Type.statusBars(), false)
-                .build()
-            attachedView.dispatchApplyWindowInsets(hiddenWithoutPriorVisible)
+            val attachedA11yView = getFirstAttachedView(wm)!!
+            // Even if statusBarVisible transiently bounces true -> false on TYPE_ACCESSIBILITY_OVERLAY, capsule must remain visible
+            attachedA11yView.dispatchApplyWindowInsets(statusBarVisible)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(View.VISIBLE, host.currentViewVisibility)
-
-            // Once status bar visibility HAS been observed as true, transitioning to false hides cleanly and back to true restores
-            val statusBarVisible = WindowInsets.Builder()
-                .setVisible(WindowInsets.Type.statusBars(), true)
-                .build()
-            attachedView.dispatchApplyWindowInsets(statusBarVisible)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(View.VISIBLE, host.currentViewVisibility)
-
-            attachedView.dispatchApplyWindowInsets(hiddenWithoutPriorVisible)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(View.INVISIBLE, host.currentViewVisibility)
-
-            attachedView.dispatchApplyWindowInsets(statusBarVisible)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(View.VISIBLE, host.currentViewVisibility)
+            attachedA11yView.dispatchApplyWindowInsets(statusBarHidden)
+            shadowOf(Looper.getMainLooper()).idleFor(400, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals(View.VISIBLE, a11yHost.currentViewVisibility)
         } finally {
-            host.destroy()
+            a11yHost.destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        val stdHost = OverlayWindowHost(
+            serviceContext = service,
+            app = app,
+            windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        )
+        try {
+            stdHost.attach()
+            shadowOf(Looper.getMainLooper()).idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val attachedStdView = getFirstAttachedView(wm)!!
+
+            attachedStdView.dispatchApplyWindowInsets(statusBarVisible)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, stdHost.currentViewVisibility)
+
+            // Transient brief statusBars=false pulse (<320ms) must NOT flicker capsule invisible
+            attachedStdView.dispatchApplyWindowInsets(statusBarHidden)
+            shadowOf(Looper.getMainLooper()).idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals(View.VISIBLE, stdHost.currentViewVisibility)
+
+            // Sustained statusBars=false (>320ms) hides capsule cleanly; returning true restores immediately
+            shadowOf(Looper.getMainLooper()).idleFor(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+            assertEquals(View.INVISIBLE, stdHost.currentViewVisibility)
+
+            attachedStdView.dispatchApplyWindowInsets(statusBarVisible)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, stdHost.currentViewVisibility)
+        } finally {
+            stdHost.destroy()
             shadowOf(Looper.getMainLooper()).idle()
         }
     }

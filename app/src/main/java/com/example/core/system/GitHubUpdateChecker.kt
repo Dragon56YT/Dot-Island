@@ -1,5 +1,6 @@
 package com.example.core.system
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -7,6 +8,8 @@ import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
@@ -380,6 +383,52 @@ object GitHubUpdateChecker {
         }.getOrDefault(false)
     }
 
+    fun saveApkToDownloads(context: Context, apkFile: File, versionName: String = ""): String? {
+        if (!apkFile.exists()) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val safeVer = versionName.trim().replace(Regex("""[^A-Za-z0-9._-]"""), "")
+        val fileName = if (safeVer.isNotBlank()) "DotIsland-v$safeVer.apk" else "DotIsland-update.apk"
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = runCatching {
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return null
+
+        val copied = runCatching {
+            resolver.openOutputStream(uri)?.use { output ->
+                apkFile.inputStream().use { input -> input.copyTo(output) }
+                output.flush()
+            } ?: error("Null output stream")
+            true
+        }.getOrDefault(false)
+
+        if (!copied) {
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
+
+        val finalizeValues = ContentValues().apply {
+            put(MediaStore.Downloads.IS_PENDING, 0)
+        }
+        runCatching { resolver.update(uri, finalizeValues, null, null) }
+        return fileName
+    }
+
+    fun launchAppUninstall(context: Context): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun shareApkFile(context: Context, apkFile: File, versionName: String = ""): Boolean {
         if (!apkFile.exists()) return false
         return runCatching {
@@ -456,8 +505,9 @@ object GitHubUpdateChecker {
 
     private fun readApkPackageInfo(context: Context, apkPath: String): PackageInfo? {
         val pm = context.packageManager
+        var modernInfo: PackageInfo? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val modernInfo = runCatching {
+            modernInfo = runCatching {
                 val flags = PackageManager.GET_SIGNING_CERTIFICATES
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(flags.toLong()))
@@ -470,7 +520,7 @@ object GitHubUpdateChecker {
                 return modernInfo
             }
         }
-        return runCatching {
+        val legacyInfo = runCatching {
             @Suppress("DEPRECATION")
             val legacyFlags = PackageManager.GET_SIGNATURES
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -480,6 +530,7 @@ object GitHubUpdateChecker {
                 pm.getPackageArchiveInfo(apkPath, legacyFlags)
             }
         }.getOrNull()
+        return legacyInfo ?: modernInfo
     }
 
     internal fun getPackageSigningCertSha256(pkgInfo: PackageInfo): String? =

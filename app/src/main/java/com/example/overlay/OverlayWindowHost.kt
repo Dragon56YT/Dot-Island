@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.Surface
@@ -108,8 +109,17 @@ class OverlayWindowHost(
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
 
     private val windowManager = serviceContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var observerJob: Job? = null
     private var sleepHideJob: Job? = null
+    private var statusBarHidePending: Boolean = false
+    private val statusBarHideRunnable = Runnable {
+        statusBarHidePending = false
+        if (!isDestroyed && !statusBarHiddenByInsets) {
+            statusBarHiddenByInsets = true
+            syncCurrentLayout()
+        }
+    }
     private var overlayView: View? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isLandscape: Boolean =
@@ -265,20 +275,24 @@ class OverlayWindowHost(
             setViewTreeViewModelStoreOwner(this@OverlayWindowHost)
             setViewTreeSavedStateRegistryOwner(this@OverlayWindowHost)
             setOnApplyWindowInsetsListener { v, insets ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    windowType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                ) {
                     val statusBarVisible = insets.isVisible(WindowInsets.Type.statusBars())
                     if (statusBarVisible) {
+                        mainHandler.removeCallbacks(statusBarHideRunnable)
+                        statusBarHidePending = false
                         hasObservedVisibleStatusBar = true
-                    }
-                    // Overlay / Accessibility windows sit above the status bar in WindowManager Z-order,
-                    // so Android's InsetsPolicy reports statusBars as not visible (false) even on normal screens.
-                    // Only treat statusBars=false as immersive fullscreen if this window actually receives
-                    // status bar visibility transitions (i.e. has observed statusBarVisible == true).
-                    val hidden = if (hasObservedVisibleStatusBar) !statusBarVisible else false
-                    if (hidden != statusBarHiddenByInsets) {
-                        statusBarHiddenByInsets = hidden
-                        hostScope.launch(Dispatchers.Main) {
-                            if (!isDestroyed) syncCurrentLayout()
+                        if (statusBarHiddenByInsets) {
+                            statusBarHiddenByInsets = false
+                            mainHandler.post {
+                                if (!isDestroyed) syncCurrentLayout()
+                            }
+                        }
+                    } else if (hasObservedVisibleStatusBar && !statusBarHiddenByInsets) {
+                        if (!statusBarHidePending) {
+                            statusBarHidePending = true
+                            mainHandler.postDelayed(statusBarHideRunnable, 320L)
                         }
                     }
                 }
@@ -333,6 +347,8 @@ class OverlayWindowHost(
     private fun detachWindowOnly() {
         sleepHideJob?.cancel()
         sleepHideJob = null
+        mainHandler.removeCallbacks(statusBarHideRunnable)
+        statusBarHidePending = false
         yAnimator?.cancel()
         yAnimator = null
         targetAnimatedY = null
@@ -375,6 +391,8 @@ class OverlayWindowHost(
         isDestroyed = true
         sleepHideJob?.cancel()
         sleepHideJob = null
+        mainHandler.removeCallbacksAndMessages(null)
+        statusBarHidePending = false
         observerJob?.cancel()
         observerJob = null
         hostScope.cancel()

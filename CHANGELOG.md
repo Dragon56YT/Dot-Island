@@ -4,6 +4,19 @@ All notable changes to **Dot Island** are documented in this file.
 
 ---
 
+## [1.3.1] (Build 8) — 2026-12-13
+
+### Fixed (Overlay Flicker & Spontaneous Disappearance Hotfix)
+- **Eliminated App-Launch Flicker (`DotIslandAccessibilityService`):** Removed the false-positive `AccessibilityEvent.isFullScreen` trigger (Android sets `isFullScreen = true` on most standard `MATCH_PARENT` Activities while transient dialogs/popups set `false`), preventing the capsule from toggling hidden/visible on every app open or switch.
+- **Transient Window Filtering & Narrowed Matchers:** Added `classifyWindowEvent()` + `isTransientNonAppWindow()` to ignore `AlertDialog`/`Dialog`, `PopupWindow`, `Toast`, `SplashScreen`/`StartingWindow`, IME windows, and system `ResolverActivity`/`ChooserActivity`. Tightened PiP detection to explicit tokens (`pictureinpicture`, `pipmenu`, `pipactivity`, `pipwindow`) and real game engines (`UnityPlayerActivity`, `GameActivity`, Unreal, SDL2) so normal apps (e.g., `PipelineActivity`) never trigger fullscreen suppression.
+- **Fixed Random Disappearance (`OverlayWindowHost`):** Stopped latching `WindowInsets.Type.statusBars()` visibility on `TYPE_ACCESSIBILITY_OVERLAY` (where Android's Z-order reports `statusBars = false` by default and any transient `true` bounce permanently locked the capsule invisible). Added a `320ms` `Handler` debounce on `TYPE_APPLICATION_OVERLAY` status-bar hiding so brief transition flashes do not blink the capsule.
+
+### Improved (OTA Signature Migration UX)
+- **Guided APK Key Migration Flow (`GitHubUpdateChecker`, `DotIslandApp`, `PermissionsScreen`):** Added **Save to Downloads** (`MediaStore.Downloads` API 29+ / Share fallback below API 29) so a downloaded OTA APK survives uninstalling the previous app, plus a 1-tap **Uninstall App** (`ACTION_DELETE`) button, **Share APK**, **Try Installer** (renamed from *Force Install APK*), and **Backup JSON**.
+- **Clearer Signature Mismatch Diagnostics & Scrollable OTA Dialog:** Updated `SignatureMismatch` copy across all 6 languages (`EN`, `ES`, `PT-BR`, `FR`, `DE`, `IT`) to explain AI Studio vs. GitHub Actions signing certificate differences and made `OtaUpdatePromptDialog` vertically scrollable on compact displays.
+
+---
+
 ## [1.3] (Build 7) — 2026-12-13
 
 ### Added

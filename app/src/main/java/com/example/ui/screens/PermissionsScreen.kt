@@ -184,7 +184,9 @@ fun PermissionsScreen(
     onSetConfigTransferStatus: (String?) -> Unit = {},
     contentPadding: PaddingValues,
     onForceInstallApk: (File) -> Unit = {},
+    onSaveApkToDownloads: (File, String) -> Unit = { _, _ -> },
     onShareDownloadedApk: (File, String) -> Unit = { _, _ -> },
+    onUninstallCurrentApp: () -> Unit = {},
     onNotifyExportSaved: () -> Unit = {},
     onExportConfigCopied: () -> Unit = {},
     onBuildDiagnosticsReport: () -> String = { "" },
@@ -522,7 +524,9 @@ fun PermissionsScreen(
                                 onStartOtaInstall = onStartOtaInstall,
                                 onRetryInstallApk = onRetryInstallApk,
                                 onForceInstallApk = onForceInstallApk,
+                                onSaveApkToDownloads = onSaveApkToDownloads,
                                 onShareDownloadedApk = onShareDownloadedApk,
+                                onUninstallCurrentApp = onUninstallCurrentApp,
                                 onRestartOverlay = {
                                     onRestartOverlay()
                                     restartConfirmed = true
@@ -640,7 +644,9 @@ fun PermissionsScreen(
                         onStartOtaInstall = onStartOtaInstall,
                         onRetryInstallApk = onRetryInstallApk,
                         onForceInstallApk = onForceInstallApk,
+                        onSaveApkToDownloads = onSaveApkToDownloads,
                         onShareDownloadedApk = onShareDownloadedApk,
+                        onUninstallCurrentApp = onUninstallCurrentApp,
                         onRestartOverlay = {
                             onRestartOverlay()
                             restartConfirmed = true
@@ -1063,7 +1069,9 @@ private fun LazyListScope.rightPaneSystemItems(
     onStartOtaInstall: (UpdateCheckResult.UpdateAvailable) -> Unit,
     onRetryInstallApk: (File) -> Unit,
     onForceInstallApk: (File) -> Unit,
+    onSaveApkToDownloads: (File, String) -> Unit,
     onShareDownloadedApk: (File, String) -> Unit,
+    onUninstallCurrentApp: () -> Unit,
     onRestartOverlay: () -> Unit,
     onLaunchExportJson: () -> Unit,
     onLaunchImportJson: () -> Unit,
@@ -1505,6 +1513,11 @@ private fun LazyListScope.rightPaneSystemItems(
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = NothingGrayLight,
                                                 )
+                                                Text(
+                                                    text = appStrings.ota.sigMismatchMigrationHint,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = NothingWhite,
+                                                )
                                                 if (dl.apkFileSha256.isNotBlank()) {
                                                     Text(
                                                         text = appStrings.ota.otaShaLabel(dl.apkFileSha256.take(16)),
@@ -1518,15 +1531,15 @@ private fun LazyListScope.rightPaneSystemItems(
                                                 if (apkFile != null && apkFile.exists()) {
                                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                         OutlinedButton(
-                                                            onClick = { onForceInstallApk(apkFile) },
+                                                            onClick = { onSaveApkToDownloads(apkFile, dl.versionName) },
                                                             modifier = Modifier
                                                                 .weight(1f)
                                                                 .heightIn(min = 48.dp)
-                                                                .testTag("btn_force_install_apk"),
+                                                                .testTag("btn_save_downloaded_apk"),
                                                             shape = RoundedCornerShape(50),
                                                             border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.7f)),
                                                         ) {
-                                                            Text(appStrings.ota.dialogForceInstallBtn, color = NothingEmerald, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            Text(appStrings.ota.dialogSaveApkBtn, color = NothingEmerald, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         }
                                                         OutlinedButton(
                                                             onClick = { onShareDownloadedApk(apkFile, dl.versionName) },
@@ -1538,6 +1551,30 @@ private fun LazyListScope.rightPaneSystemItems(
                                                             border = BorderStroke(1.dp, NothingBorder),
                                                         ) {
                                                             Text(appStrings.ota.dialogShareApkBtn, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        }
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        OutlinedButton(
+                                                            onClick = onUninstallCurrentApp,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .heightIn(min = 48.dp)
+                                                                .testTag("btn_uninstall_current_app"),
+                                                            shape = RoundedCornerShape(50),
+                                                            border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.75f)),
+                                                        ) {
+                                                            Text(appStrings.ota.dialogUninstallAppBtn, color = NothingRed, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        }
+                                                        OutlinedButton(
+                                                            onClick = { onForceInstallApk(apkFile) },
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .heightIn(min = 48.dp)
+                                                                .testTag("btn_force_install_apk"),
+                                                            shape = RoundedCornerShape(50),
+                                                            border = BorderStroke(1.dp, NothingBorder),
+                                                        ) {
+                                                            Text(appStrings.ota.dialogForceInstallBtn, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         }
                                                     }
                                                 }

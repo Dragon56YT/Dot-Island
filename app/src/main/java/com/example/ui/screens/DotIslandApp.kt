@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesomeMotion
 import androidx.compose.material.icons.outlined.Home
@@ -536,7 +538,9 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onSetConfigTransferStatus = viewModel::setConfigTransferStatus,
                             contentPadding = innerPadding,
                             onForceInstallApk = { apk -> viewModel.forceInstallDownloadedApk(apk) },
+                            onSaveApkToDownloads = { apk, ver -> viewModel.saveDownloadedApkToDownloads(apk, ver) },
                             onShareDownloadedApk = { apk, ver -> viewModel.shareDownloadedApk(apk, ver) },
+                            onUninstallCurrentApp = { viewModel.uninstallCurrentApp() },
                             onNotifyExportSaved = { viewModel.notifyConfigExported(copiedToClipboard = false) },
                             onExportConfigCopied = { viewModel.notifyConfigExported(copiedToClipboard = true) },
                             onBuildDiagnosticsReport = viewModel::buildDiagnosticsReport,
@@ -563,7 +567,9 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                         navigateTopTab(NavRoutes.PERMISSIONS)
                     },
                     onForceInstallApk = { apk -> viewModel.forceInstallDownloadedApk(apk) },
+                    onSaveApkToDownloads = { apk, ver -> viewModel.saveDownloadedApkToDownloads(apk, ver) },
                     onShareApk = { apk, ver -> viewModel.shareDownloadedApk(apk, ver) },
+                    onUninstallCurrentApp = { viewModel.uninstallCurrentApp() },
                 )
             } else if (showPostUpdateFeedbackDialog) {
                 PostUpdateCreatorFeedbackDialog(
@@ -664,7 +670,9 @@ internal fun OtaUpdatePromptDialog(
     onDismissOnly: () -> Unit,
     onOpenBackup: () -> Unit = {},
     onForceInstallApk: (File) -> Unit = {},
+    onSaveApkToDownloads: (File, String) -> Unit = { _, _ -> },
     onShareApk: (File, String) -> Unit = { _, _ -> },
+    onUninstallCurrentApp: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
@@ -705,7 +713,10 @@ internal fun OtaUpdatePromptDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = update.releaseNotes.ifBlank { otaStrings.dialogDefaultNotes },
                     style = MaterialTheme.typography.bodySmall,
@@ -781,6 +792,11 @@ internal fun OtaUpdatePromptDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NothingGrayLight,
                                 )
+                                Text(
+                                    text = otaStrings.sigMismatchMigrationHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingWhite,
+                                )
                                 if (otaDownloadState.apkFileSha256.isNotBlank()) {
                                     Text(
                                         text = otaStrings.otaShaLabel(otaDownloadState.apkFileSha256.take(16)),
@@ -794,14 +810,14 @@ internal fun OtaUpdatePromptDialog(
                                 if (apkFile != null && apkFile.exists()) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OutlinedButton(
-                                            onClick = { onForceInstallApk(apkFile) },
+                                            onClick = { onSaveApkToDownloads(apkFile, otaDownloadState.versionName) },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .testTag("ota_dialog_force_install"),
+                                                .testTag("ota_dialog_save_apk"),
                                             shape = RoundedCornerShape(50),
                                             border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.7f)),
                                         ) {
-                                            Text(otaStrings.dialogForceInstallBtn, color = NothingEmerald, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(otaStrings.dialogSaveApkBtn, color = NothingEmerald, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         OutlinedButton(
                                             onClick = { onShareApk(apkFile, otaDownloadState.versionName) },
@@ -812,6 +828,28 @@ internal fun OtaUpdatePromptDialog(
                                             border = BorderStroke(1.dp, NothingBorder),
                                         ) {
                                             Text(otaStrings.dialogShareApkBtn, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(
+                                            onClick = onUninstallCurrentApp,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("ota_dialog_uninstall_app"),
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.75f)),
+                                        ) {
+                                            Text(otaStrings.dialogUninstallAppBtn, color = NothingRed, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onForceInstallApk(apkFile) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("ota_dialog_force_install"),
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, NothingBorder),
+                                        ) {
+                                            Text(otaStrings.dialogForceInstallBtn, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }

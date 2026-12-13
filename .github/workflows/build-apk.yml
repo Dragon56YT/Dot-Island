@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "App versionName (e.g. 1.3, 1.3.1)"
+        description: "App versionName (e.g. 1.3.1, 1.4)"
         required: true
-        default: "1.3"
+        default: "1.3.1"
         type: string
       version_code:
         description: "Optional integer versionCode override (leave blank for build.gradle.kts default)"
@@ -66,7 +66,7 @@ jobs:
             CLEAN_VER=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           fi
           if [ -z "$CLEAN_VER" ]; then
-            CLEAN_VER="1.3"
+            CLEAN_VER="1.3.1"
           fi
           sed -i -E "s|(versionName\s*=\s*\")[^\"]+(\")|\1${CLEAN_VER}\2|" app/build.gradle.kts
 
@@ -179,7 +179,7 @@ jobs:
         env:
           CUSTOM_NOTES: ${{ inputs.release_notes }}
         run: |
-          DEFAULT_NOTES="Android 16 Live Updates (ProgressStyle) synced to Glyph Progress, Share-to-Island Shelf, 3-line synced lyrics & track history, 1-tap quick timers & inline rename, context-aware smart gestures, Dot Matrix EQ & contour pulse glow, smart 90°/270° landscape cutout docking, unified previews, dual-pane adaptive layouts, and 17 v1.3 Bug Hunt stability fixes."
+          DEFAULT_NOTES="v1.3.1 Stability Hotfix: Eliminates app-launch capsule flickering and random disappearances (Accessibility/WindowInsets fixes), plus guided Save-to-Downloads & 1-tap Uninstall migration on OTA signature mismatch — on top of all v1.3 features (Android 16 ProgressStyle Live Updates, Glyph Progress, Share Shelf, 3-line synced lyrics & track history, 1-tap quick timers, smart gestures, Dot Matrix EQ, 90°/270° landscape docking, and 17 Bug Hunt fixes)."
           NOTES_BODY="${CUSTOM_NOTES:-$DEFAULT_NOTES}"
           {
             printf '## Dot Island v%s (Build %s)\n\n' "$VERSION_NAME" "$VERSION_CODE"

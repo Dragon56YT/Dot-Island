@@ -918,6 +918,20 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun forceInstallDownloadedApk(apkFile: File): Boolean =
         GitHubUpdateChecker.launchApkInstaller(app, apkFile)
 
+    fun saveDownloadedApkToDownloads(apkFile: File, versionName: String): Boolean {
+        val savedName = GitHubUpdateChecker.saveApkToDownloads(app, apkFile, versionName)
+        return if (savedName != null) {
+            val strings = AppStringsCatalog.forLanguage(preferences.value.appLanguage).ota
+            emitSnackbar(strings.apkSavedToDownloadsMsg(savedName))
+            true
+        } else {
+            GitHubUpdateChecker.shareApkFile(app, apkFile, versionName)
+        }
+    }
+
+    fun uninstallCurrentApp(): Boolean =
+        GitHubUpdateChecker.launchAppUninstall(app)
+
     fun shareDownloadedApk(apkFile: File, versionName: String): Boolean =
         GitHubUpdateChecker.shareApkFile(app, apkFile, versionName)
 

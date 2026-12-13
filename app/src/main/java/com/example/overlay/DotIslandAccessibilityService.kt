@@ -27,27 +27,20 @@ class DotIslandAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString()?.trim().orEmpty()
-        if (pkg.isBlank() || pkg == packageName || pkg == "com.android.systemui") return
-        val lower = pkg.lowercase()
-        if (lower.contains("inputmethod") ||
-            lower.contains("keyboard") ||
-            lower.contains("gboard") ||
-            lower.contains("swiftkey")
-        ) {
-            return
-        }
+        val pkg = event.packageName?.toString().orEmpty()
+        val className = event.className?.toString().orEmpty()
+        val classification = classifyWindowEvent(
+            pkg = pkg,
+            className = className,
+            packageNameSelf = packageName,
+        ) ?: return
+
         val app = application as? DotIslandApplication ?: return
-        if (pkg != lastForegroundPackage) {
-            lastForegroundPackage = pkg
-            app.eventManager.updateForegroundPackage(pkg)
+        if (classification.foregroundPackage != lastForegroundPackage) {
+            lastForegroundPackage = classification.foregroundPackage
+            app.eventManager.updateForegroundPackage(classification.foregroundPackage)
         }
-        val className = event.className?.toString()?.lowercase().orEmpty()
-        val looksFullscreenOrPip = event.isFullScreen ||
-            className.contains("pip") ||
-            className.contains("pictureinpicture") ||
-            className.contains("gameactivity")
-        app.eventManager.setFullscreenMediaOrGame(looksFullscreenOrPip)
+        app.eventManager.setFullscreenMediaOrGame(classification.isFullscreenMediaOrGame)
     }
 
     override fun onInterrupt() = Unit
@@ -91,6 +84,11 @@ class DotIslandAccessibilityService : AccessibilityService() {
 
     fun lastAttachError(): String? = windowHost?.lastAttachError
 
+    internal data class AccessibilityWindowClassification(
+        val foregroundPackage: String,
+        val isFullscreenMediaOrGame: Boolean,
+    )
+
     companion object {
         @Volatile
         var isRunning: Boolean = false
@@ -99,5 +97,67 @@ class DotIslandAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: DotIslandAccessibilityService? = null
             private set
+
+        private val PIP_CLASS_MARKERS = listOf(
+            "pictureinpicture",
+            "pipmenu",
+            "pipactivity",
+            "pipwindow",
+        )
+
+        private val GAME_CLASS_MARKERS = listOf(
+            "gameactivity",
+            "unityplayeractivity",
+            "unreal",
+            "org.libsdl.app",
+            "com.epicgames",
+        )
+
+        private fun isTransientNonAppWindow(lowerClass: String): Boolean {
+            if (lowerClass.isBlank()) return false
+            return lowerClass == "android.app.dialog" ||
+                lowerClass == "android.app.alertdialog" ||
+                lowerClass.endsWith(".alertdialog") ||
+                lowerClass.endsWith(".dialog") ||
+                lowerClass == "android.widget.popupwindow" ||
+                lowerClass == "android.widget.toast" ||
+                lowerClass.contains("inputmethod") ||
+                lowerClass.contains("splashscreen") ||
+                lowerClass.contains("startingwindow") ||
+                lowerClass.contains("resolveractivity") ||
+                lowerClass.contains("chooseractivity")
+        }
+
+        internal fun classifyWindowEvent(
+            pkg: String,
+            className: String,
+            packageNameSelf: String,
+        ): AccessibilityWindowClassification? {
+            val cleanPkg = pkg.trim()
+            if (cleanPkg.isBlank() || cleanPkg == packageNameSelf || cleanPkg == "com.android.systemui") {
+                return null
+            }
+            val lowerPkg = cleanPkg.lowercase()
+            if (lowerPkg.contains("inputmethod") ||
+                lowerPkg.contains("keyboard") ||
+                lowerPkg.contains("gboard") ||
+                lowerPkg.contains("swiftkey")
+            ) {
+                return null
+            }
+            val lowerClass = className.trim().lowercase()
+            val isPip = PIP_CLASS_MARKERS.any { lowerClass.contains(it) }
+            val isDedicatedGame = GAME_CLASS_MARKERS.any { lowerClass.contains(it) }
+            if (!isPip && !isDedicatedGame && isTransientNonAppWindow(lowerClass)) {
+                return null
+            }
+            if (lowerPkg == "android" && !isPip) {
+                return null
+            }
+            return AccessibilityWindowClassification(
+                foregroundPackage = cleanPkg,
+                isFullscreenMediaOrGame = isPip || isDedicatedGame,
+            )
+        }
     }
 }
