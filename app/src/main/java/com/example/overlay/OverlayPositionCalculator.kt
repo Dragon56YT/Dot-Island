@@ -1,7 +1,9 @@
 package com.example.overlay
 
 import android.view.Gravity
+import android.view.Surface
 import com.example.data.prefs.LandscapeBehavior
+import com.example.domain.model.CutoutDockSide
 import kotlin.math.roundToInt
 
 data class OverlayPositionResult(
@@ -36,6 +38,9 @@ object OverlayPositionCalculator {
         cutoutLeftWidth: Int = 0,
         cutoutRightWidth: Int = 0,
         cutoutSideCenterY: Int? = null,
+        displayRotation: Int = Surface.ROTATION_0,
+        cutoutDockSide: CutoutDockSide = CutoutDockSide.CENTER,
+        rotationDegrees: Int? = null,
     ): OverlayPositionResult {
         val safeDensity = density.coerceAtLeast(1f)
         val safeWidthPx = displayWidthPx.coerceAtLeast((320f * safeDensity).roundToInt())
@@ -46,14 +51,31 @@ object OverlayPositionCalculator {
         val manualOffsetXPx = (horizontalOffsetDp * safeDensity).roundToInt()
         val minTopMarginPx = (4f * safeDensity).roundToInt()
 
+        val effectiveRotation = when (rotationDegrees) {
+            90 -> Surface.ROTATION_90
+            270 -> Surface.ROTATION_270
+            180 -> Surface.ROTATION_180
+            0 -> Surface.ROTATION_0
+            else -> displayRotation
+        }
+
         // Landscape side-cutout docking mode
         if (isLandscape && landscapeBehavior == LandscapeBehavior.MOVE_SIDE_CUTOUT) {
             val sideInset = maxOf(cutoutLeftWidth, cutoutRightWidth)
             val dockPaddingPx = (8f * safeDensity).roundToInt()
+            val resolvedSide = when {
+                cutoutRightWidth > cutoutLeftWidth -> CutoutDockSide.RIGHT
+                cutoutLeftWidth > cutoutRightWidth -> CutoutDockSide.LEFT
+                cutoutDockSide != CutoutDockSide.CENTER -> cutoutDockSide
+                effectiveRotation == Surface.ROTATION_270 -> CutoutDockSide.RIGHT
+                effectiveRotation == Surface.ROTATION_90 -> CutoutDockSide.LEFT
+                else -> CutoutDockSide.LEFT
+            }
             @Suppress("RtlHardcoded")
-            val dockGravity = when {
-                cutoutRightWidth > 0 -> Gravity.TOP or Gravity.RIGHT
-                else -> Gravity.TOP or Gravity.LEFT
+            val dockGravity = if (resolvedSide == CutoutDockSide.RIGHT) {
+                Gravity.TOP or Gravity.RIGHT
+            } else {
+                Gravity.TOP or Gravity.LEFT
             }
             val sideBaseY = if (!isExpanded && cutoutSideCenterY != null && cutoutSideCenterY > 0) {
                 (cutoutSideCenterY - pillHeightPx / 2).coerceAtLeast(minTopMarginPx)
@@ -66,7 +88,8 @@ object OverlayPositionCalculator {
             val finalDockY = (sideBaseY + manualOffsetYPx).coerceIn(minTopMarginPx, maxDockY)
             val baseDockX = if (sideInset > 0) sideInset + dockPaddingPx else (12f * safeDensity).roundToInt()
             val maxDockX = (safeWidthPx / 4).coerceAtLeast(baseDockX)
-            val finalDockX = (baseDockX + manualOffsetXPx).coerceIn(dockPaddingPx, maxDockX)
+            val signedOffsetX = if (resolvedSide == CutoutDockSide.RIGHT) -manualOffsetXPx else manualOffsetXPx
+            val finalDockX = (baseDockX + signedOffsetX).coerceIn(dockPaddingPx, maxDockX)
 
             val usableHeightPx = (safeHeightPx - finalDockY - navigationBarBottomInset - (12f * safeDensity).roundToInt())
                 .coerceAtLeast((140f * safeDensity).roundToInt())

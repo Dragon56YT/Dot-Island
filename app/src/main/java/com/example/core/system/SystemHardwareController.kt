@@ -124,7 +124,23 @@ class SystemHardwareController(
     }
 
     fun stop() {
+        val shouldDisableTorch = torchSosActive || torchEnabled
         stopSosLoop()
+        if (shouldDisableTorch) {
+            val cm = cameraManager
+            val id = backFlashCameraId
+            if (cm != null && id != null) {
+                applyTorchHardwareState(cm, id, enabled = false, strength = torchStrengthLevel)
+            }
+            torchEnabled = false
+            eventManager.updateTorchState(
+                isOn = false,
+                strengthLevel = torchStrengthLevel,
+                maxStrengthLevel = torchMaxStrengthLevel,
+                isSosActive = false,
+            )
+            updateFlashlightIslandEvent(active = false)
+        }
         if (clipboardListenerRegistered) {
             runCatching { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) }
             clipboardListenerRegistered = false
@@ -508,6 +524,72 @@ class SystemHardwareController(
             )
         }
         return ok
+    }
+
+    fun toggleCallMute(): Boolean {
+        val am = audioManager ?: return false
+        val next = !am.isMicrophoneMute
+        runCatching { am.isMicrophoneMute = next }
+        return runCatching { am.isMicrophoneMute }.getOrDefault(next)
+    }
+
+    fun toggleCallMicrophoneMute(): Boolean = toggleCallMute()
+
+    fun isCallMuted(): Boolean =
+        runCatching { audioManager?.isMicrophoneMute ?: false }.getOrDefault(false)
+
+    fun toggleCallSpeakerphone(): Boolean = toggleCallSpeaker()
+
+    @Suppress("DEPRECATION")
+    fun toggleCallSpeaker(): Boolean {
+        val am = audioManager ?: return false
+        val next = !isCallSpeakerOn()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (next) {
+                val speakerDev = am.availableCommunicationDevices
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                if (speakerDev != null) {
+                    runCatching { am.setCommunicationDevice(speakerDev) }
+                } else {
+                    runCatching { am.isSpeakerphoneOn = true }
+                }
+            } else {
+                runCatching { am.clearCommunicationDevice() }
+                runCatching { am.isSpeakerphoneOn = false }
+            }
+        } else {
+            runCatching { am.isSpeakerphoneOn = next }
+        }
+        return isCallSpeakerOn()
+    }
+
+    @Suppress("DEPRECATION")
+    fun isCallSpeakerOn(): Boolean {
+        val am = audioManager ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || am.isSpeakerphoneOn
+            }.getOrDefault(false)
+        } else {
+            runCatching { am.isSpeakerphoneOn }.getOrDefault(false)
+        }
+    }
+
+    fun openLyricsSearch(title: String, artist: String): Boolean {
+        val query = listOf(title, artist, "lyrics")
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (query.isBlank()) return false
+        val uri = android.net.Uri.parse(
+            "https://www.google.com/search?q=${android.net.Uri.encode(query)}",
+        )
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     fun launchCameraShortcut(): Boolean {

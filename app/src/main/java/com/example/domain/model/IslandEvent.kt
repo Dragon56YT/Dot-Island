@@ -140,6 +140,7 @@ enum class SystemExtraKind {
     RINGER_MODE,
     FLASHLIGHT,
     NETWORK_SPEED,
+    SHELF,
 }
 
 enum class AdjustmentHudKind {
@@ -161,6 +162,31 @@ data class NetworkSpeedSnapshot(
     val networkTypeLabel: String = "Offline",
 )
 
+enum class CutoutDockSide {
+    CENTER,
+    LEFT,
+    RIGHT,
+}
+
+data class ProgressSegmentSpec(
+    val weight: Float,
+    val colorArgb: Int? = null,
+)
+
+data class TimedLyricLine(
+    val timestampMs: Long?,
+    val text: String,
+)
+
+data class MediaHistoryEntry(
+    val id: String = "",
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val packageName: String = "",
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 data class CutoutTelemetry(
     val hasCutout: Boolean = false,
     val screenWidthPx: Int = 0,
@@ -171,6 +197,8 @@ data class CutoutTelemetry(
     val cutoutWidthPx: Int = 0,
     val cutoutHeightPx: Int = 0,
     val safeTopInsetPx: Int = 0,
+    val displayRotation: Int = 0,
+    val cutoutSide: CutoutDockSide = CutoutDockSide.CENTER,
 )
 
 enum class LiveActivityKind(val label: String) {
@@ -249,6 +277,8 @@ sealed interface IslandEvent {
         val packageName: String = "",
         val answerIntent: PendingIntent? = null,
         val declineOrEndIntent: PendingIntent? = null,
+        val isMicMuted: Boolean = false,
+        val isSpeakerOn: Boolean = false,
         override val contentIntent: PendingIntent? = null,
         override val timestampMs: Long = System.currentTimeMillis(),
         override val isPersistent: Boolean = true,
@@ -287,6 +317,9 @@ sealed interface IslandEvent {
         val outputDeviceName: String? = null,
         val outputBatteryPercent: Int? = null,
         val lyricsLine: String? = null,
+        val lyricsLines: List<TimedLyricLine> = emptyList(),
+        val fullLyricsText: String? = null,
+        val hasSyncedLyrics: Boolean = false,
         val isFavorite: Boolean = false,
         val queueTitle: String? = null,
         val queueCount: Int = 0,
@@ -332,6 +365,7 @@ sealed interface IslandEvent {
         val totalMs: Long,
         val currentMs: Long,
         val isRunning: Boolean,
+        val isFinishedAlert: Boolean = false,
         val isExternal: Boolean = false,
         val packageName: String = "",
         val externalBaseTimeMs: Long? = null,
@@ -402,6 +436,9 @@ sealed interface IslandEvent {
         val teamBName: String = "",
         val teamBScore: String = "",
         val progress: Float? = null,
+        val progressSegments: List<ProgressSegmentSpec> = emptyList(),
+        val progressPoints: List<Float> = emptyList(),
+        val isIndeterminateProgress: Boolean = false,
         val statusBadge: String = "LIVE",
         val appName: String = "",
         val packageName: String = "",
@@ -420,6 +457,10 @@ sealed interface IslandEvent {
         val title: String,
         val subtitle: String,
         val progress: Float? = null,
+        val progressSegments: List<ProgressSegmentSpec> = emptyList(),
+        val progressPoints: List<Float> = emptyList(),
+        val isIndeterminateProgress: Boolean = false,
+        val actionUrl: String? = null,
         override val contentIntent: PendingIntent? = null,
         override val timestampMs: Long = System.currentTimeMillis(),
         override val isPersistent: Boolean = false,
@@ -435,6 +476,7 @@ data class IslandState(
     val selectedEventId: String? = null,
     val userPinnedEventId: String? = null,
     val recentNotifications: List<IslandEvent.NotificationEvent> = emptyList(),
+    val mediaHistory: List<MediaHistoryEntry> = emptyList(),
     val clipVault: List<ClipVaultItem> = emptyList(),
     val batteryLevel: Int = 100,
     val isCharging: Boolean = false,
@@ -444,6 +486,7 @@ data class IslandState(
     val isTorchSosActive: Boolean = false,
     val isScreenInteractive: Boolean = true,
     val isDeviceLocked: Boolean = false,
+    val isFullscreenMediaOrGame: Boolean = false,
     val networkSpeed: NetworkSpeedSnapshot = NetworkSpeedSnapshot(),
     val adjustmentHud: AdjustmentHudState? = null,
     val isGlyphSyncPulsing: Boolean = false,
@@ -455,6 +498,9 @@ data class IslandState(
     val cutoutTelemetry: CutoutTelemetry = CutoutTelemetry(),
     val capsulePausedUntilMs: Long = 0L,
     val pendingClipVaultUndo: List<ClipVaultItem> = emptyList(),
+    val isExpandedPinned: Boolean = false,
+    val lastTimerDurationSec: Long = 0L,
+    val lastTimerLabel: String = "",
 ) {
     val isCapsulePaused: Boolean
         get() = capsulePausedUntilMs > 0L

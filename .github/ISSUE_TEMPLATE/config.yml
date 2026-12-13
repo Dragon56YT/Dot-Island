@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Discussions & Community Q&A
-    url: https://github.com/Dragon56YT/Dot-Island
-    about: Browse README, releases, and repository documentation first.
+  - name: Releases & APK Downloads
+    url: https://github.com/Dragon56YT/Dot-Island/releases
+    about: Download official Dot Island APK releases and read full release notes.
+  - name: Documentation & Changelog
+    url: https://github.com/Dragon56YT/Dot-Island#readme
+    about: Browse README, setup guides, Android 14–16 restricted settings steps, and changelog.

@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
+import com.example.domain.model.TimedLyricLine
 import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -211,7 +212,7 @@ class MediaSessionMonitor(
             null to null
         }
 
-        val lyricsLine = extractLyricsLine(metadata, title, artist, album)
+        val lyricsBundle = extractLyricsBundle(metadata, title, artist, album, positionMs)
         val isFavorite = extractIsFavorite(metadata, playback)
         val queueItems = runCatching { controller.queue }.getOrNull().orEmpty()
         val queueTitle = runCatching { controller.queueTitle?.toString()?.trim()?.takeIf { it.isNotBlank() } }.getOrNull()
@@ -231,7 +232,10 @@ class MediaSessionMonitor(
                 albumAccentArgb = cachedArtAccentArgb,
                 outputDeviceName = outputName,
                 outputBatteryPercent = outputBat,
-                lyricsLine = lyricsLine,
+                lyricsLine = lyricsBundle.activeLine,
+                lyricsLines = lyricsBundle.timedLines,
+                fullLyricsText = lyricsBundle.fullText,
+                hasSyncedLyrics = lyricsBundle.hasSyncedTimestamps,
                 isFavorite = isFavorite,
                 queueTitle = queueTitle,
                 queueCount = queueCount,
@@ -260,15 +264,26 @@ class MediaSessionMonitor(
                     val existing = eventManager.state.value.activeEvents
                         .firstOrNull { it.id == REAL_MEDIA_EVENT_ID } as? IslandEvent.MediaEvent
                         ?: break
+                    val nextActiveLine = if (existing.hasSyncedLyrics && existing.lyricsLines.isNotEmpty()) {
+                        LyricsParser.windowAroundPosition(
+                            lines = existing.lyricsLines,
+                            positionMs = currentPos,
+                            hasSyncedTimestamps = true,
+                        ).currentLine ?: existing.lyricsLine
+                    } else {
+                        existing.lyricsLine
+                    }
                     if (kotlin.math.abs(currentPos - existing.positionMs) >= 500L ||
                         liveOutName != existing.outputDeviceName ||
-                        liveOutBat != existing.outputBatteryPercent
+                        liveOutBat != existing.outputBatteryPercent ||
+                        nextActiveLine != existing.lyricsLine
                     ) {
                         eventManager.upsertEvent(
                             existing.copy(
                                 positionMs = currentPos,
                                 outputDeviceName = liveOutName,
                                 outputBatteryPercent = liveOutBat,
+                                lyricsLine = nextActiveLine,
                             ),
                             autoExpandIfAllowed = false,
                         )
@@ -408,27 +423,49 @@ class MediaSessionMonitor(
         }
     }
 
-    private fun extractLyricsLine(
+    private data class ExtractedLyricsBundle(
+        val activeLine: String? = null,
+        val timedLines: List<TimedLyricLine> = emptyList(),
+        val fullText: String? = null,
+        val hasSyncedTimestamps: Boolean = false,
+    )
+
+    private fun extractLyricsBundle(
         metadata: MediaMetadata?,
         title: String,
         artist: String,
         album: String,
-    ): String? {
-        if (metadata == null) return null
-        val customCandidates = listOfNotNull(
+        positionMs: Long,
+    ): ExtractedLyricsBundle {
+        if (metadata == null) return ExtractedLyricsBundle()
+        val rawLyrics = listOfNotNull(
             runCatching { metadata.getString("android.media.metadata.LYRICS") }.getOrNull(),
             runCatching { metadata.getString("com.spotify.music.lyrics") }.getOrNull(),
+            runCatching { metadata.getString("android.media.metadata.DISPLAY_DESCRIPTION") }.getOrNull(),
             runCatching { metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) }.getOrNull(),
-            runCatching { metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION) }.getOrNull(),
         )
-        return customCandidates
-            .map { it.trim().lineSequence().firstOrNull().orEmpty().trim() }
-            .firstOrNull { line ->
-                line.length in 3..140 &&
-                    !line.equals(title, ignoreCase = true) &&
-                    !line.equals(artist, ignoreCase = true) &&
-                    !line.equals(album, ignoreCase = true)
-            }
+            .map { it.trim() }
+            .firstOrNull { candidate ->
+                candidate.length >= 3 &&
+                    !candidate.equals(title, ignoreCase = true) &&
+                    !candidate.equals(artist, ignoreCase = true) &&
+                    !candidate.equals(album, ignoreCase = true)
+            } ?: return ExtractedLyricsBundle()
+
+        val parsedLines = LyricsParser.extractTimedLines(rawLyrics)
+        val hasSynced = LyricsParser.isTimedFormat(parsedLines)
+        val currentWindowLine = LyricsParser.windowAroundPosition(
+            lines = parsedLines,
+            positionMs = positionMs,
+            hasSyncedTimestamps = hasSynced,
+        ).currentLine
+        val cleanFull = parsedLines.joinToString("\n") { it.text }.ifBlank { rawLyrics }
+        return ExtractedLyricsBundle(
+            activeLine = currentWindowLine ?: cleanFull.lineSequence().firstOrNull()?.take(140),
+            timedLines = parsedLines,
+            fullText = cleanFull,
+            hasSyncedTimestamps = hasSynced,
+        )
     }
 
     private fun extractIsFavorite(metadata: MediaMetadata?, playback: PlaybackState?): Boolean {

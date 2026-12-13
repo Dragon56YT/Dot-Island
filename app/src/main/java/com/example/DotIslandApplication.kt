@@ -17,8 +17,10 @@ import com.example.core.system.NetworkSpeedMonitor
 import com.example.core.system.PermissionsChecker
 import com.example.core.system.SystemBroadcastMonitor
 import com.example.core.system.SystemHardwareController
+import com.example.data.prefs.AppCapsuleProfile
 import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
+import com.example.data.prefs.VisualizerStyle
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandStage
 import com.example.overlay.DotIslandAccessibilityService
@@ -84,6 +86,7 @@ class DotIslandApplication : Application() {
 
     fun setInlineReplyFocused(focused: Boolean) {
         _inlineReplyFocused.value = focused
+        eventManager.setAutoCollapseHold("inline_reply", focused)
     }
 
     fun submitVoiceQuickReply(eventId: String, transcript: String): Boolean {
@@ -117,10 +120,16 @@ class DotIslandApplication : Application() {
             eventManager = eventManager,
             outputInfoProvider = { systemHardwareController.queryActiveMediaOutput() },
             onPlaybackActiveChanged = { isPlaying ->
+                val curPrefs = eventManager.preferences.value
+                val curState = eventManager.state.value
+                val hiddenInApp = curPrefs.capsuleProfileFor(curState.foregroundPackage) == AppCapsuleProfile.HIDE_IN_APP
+                val hiddenLock = curPrefs.hideOnLockscreen && curState.isDeviceLocked
+                val needsFft = curPrefs.enableRealAudioVisualizer ||
+                    curPrefs.visualizerStyle == VisualizerStyle.CAPSULE_PULSE_GLOW
                 audioVisualizerMonitor.syncPlaybackState(
-                    isPlaying = isPlaying,
-                    isScreenInteractive = eventManager.state.value.isScreenInteractive,
-                    enabledInPrefs = eventManager.preferences.value.enableRealAudioVisualizer,
+                    isPlaying = isPlaying && !curState.isCapsulePaused && !hiddenInApp && !hiddenLock,
+                    isScreenInteractive = curState.isScreenInteractive,
+                    enabledInPrefs = needsFft,
                 )
             },
         )
@@ -206,12 +215,25 @@ class DotIslandApplication : Application() {
             combine(
                 eventManager.state.map { state ->
                     val mediaPlaying = state.activeEvents.filterIsInstance<IslandEvent.MediaEvent>().any { it.isPlaying }
-                    mediaPlaying to state.isScreenInteractive
+                    Triple(
+                        mediaPlaying,
+                        state.isScreenInteractive && !state.isCapsulePaused,
+                        state.foregroundPackage to state.isDeviceLocked,
+                    )
                 }.distinctUntilChanged(),
-                eventManager.preferences.map { it.enableRealAudioVisualizer }.distinctUntilChanged(),
-            ) { (mediaPlaying, interactive), enabled ->
-                Triple(mediaPlaying, interactive, enabled)
-            }.collect { (playing, interactive, enabled) ->
+                eventManager.preferences.map { prefs ->
+                    Triple(
+                        prefs.enableRealAudioVisualizer || prefs.visualizerStyle == VisualizerStyle.CAPSULE_PULSE_GLOW,
+                        prefs.hideOnLockscreen,
+                        prefs.appCapsuleProfiles,
+                    )
+                }.distinctUntilChanged(),
+            ) { (mediaPlaying, activeWindow, pkgAndLock), (needsFft, hideOnLock, appProfiles) ->
+                val (fgPkg, isLocked) = pkgAndLock
+                val hiddenInApp = !fgPkg.isNullOrBlank() && appProfiles[fgPkg] == AppCapsuleProfile.HIDE_IN_APP
+                val hiddenOnLock = hideOnLock && isLocked
+                Triple(mediaPlaying && !hiddenInApp && !hiddenOnLock, activeWindow, needsFft)
+            }.distinctUntilChanged().collect { (playing, interactive, enabled) ->
                 audioVisualizerMonitor.syncPlaybackState(
                     isPlaying = playing,
                     isScreenInteractive = interactive,
@@ -223,28 +245,29 @@ class DotIslandApplication : Application() {
         // Glyph Real-Time Progress Bar & Essential VIP continuous rear LED pulse
         appScope.launch {
             combine(
-                eventManager.state,
-                eventManager.preferences,
-            ) { state, prefs ->
-                val glyphReady = prefs.islandEnabled && prefs.enableGlyphSync
-                val essentialActive = glyphReady && state.hasEssentialNotification
-                val progressFraction = if (glyphReady && prefs.enableGlyphProgressBar) {
+                eventManager.state.map { state ->
                     val activeTimer = state.activeEvents.filterIsInstance<IslandEvent.TimerEvent>()
                         .firstOrNull { !it.isStopwatch && it.totalMs > 0L && it.isRunning }
                     val activeDownload = state.activeEvents.filterIsInstance<IslandEvent.SystemExtraEvent>()
                         .firstOrNull { it.progress != null }
                     val activeLive = state.activeEvents.filterIsInstance<IslandEvent.LiveActivityEvent>()
                         .firstOrNull { it.progress != null }
-                    when {
+                    val progressFraction = when {
                         activeTimer != null -> (activeTimer.currentMs.toFloat() / activeTimer.totalMs.toFloat()).coerceIn(0f, 1f)
                         activeDownload?.progress != null -> activeDownload.progress.coerceIn(0f, 1f)
                         activeLive?.progress != null -> activeLive.progress.coerceIn(0f, 1f)
                         else -> null
                     }
-                } else {
-                    null
-                }
-                essentialActive to progressFraction
+                    state.hasEssentialNotification to progressFraction
+                }.distinctUntilChanged(),
+                eventManager.preferences.map { prefs ->
+                    Triple(prefs.islandEnabled, prefs.enableGlyphSync, prefs.enableGlyphProgressBar)
+                }.distinctUntilChanged(),
+            ) { (hasEssential, progressFraction), (islandEnabled, glyphSync, glyphProgress) ->
+                val glyphReady = islandEnabled && glyphSync
+                val essentialActive = glyphReady && hasEssential
+                val resolvedProgress = if (glyphReady && glyphProgress) progressFraction else null
+                essentialActive to resolvedProgress
             }.distinctUntilChanged().collect { (essentialActive, progressFraction) ->
                 glyphSyncController.setEssentialPulseActive(essentialActive)
                 if (progressFraction != null) {

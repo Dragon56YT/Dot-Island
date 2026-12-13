@@ -1,12 +1,19 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,14 +22,20 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -40,6 +53,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -55,10 +70,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -74,14 +93,14 @@ import com.example.data.prefs.IslandPreferences
 import com.example.domain.model.ClipVaultItem
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
+import com.example.ui.components.IslandPreviewBezelMode
 import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSliderRow
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.components.UnifiedIslandPreviewBezel
 import com.example.ui.i18n.LocalAppStrings
-import com.example.ui.island.DotIslandMotion
 import com.example.ui.island.DotMatrixCircularRing
-import com.example.ui.island.DotMatrixEqualizer
 import com.example.ui.island.DotMatrixWaveform
 import com.example.ui.island.RecordingsHistoryCard
 import com.example.ui.theme.DotoFontFamily
@@ -92,13 +111,13 @@ import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
-import com.example.ui.theme.NothingPitchBlack
 import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
-import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Lab & Tools: Native tools (Timers, Torch, Clip Vault, Recorder),
@@ -146,14 +165,17 @@ fun LabToolsScreen(
     onBounceFeedbackChange: (Boolean) -> Unit,
     contentPadding: PaddingValues,
     onShareRecording: (File) -> Unit = {},
+    isExpandedLayout: Boolean = false,
+    onNavigatePermissions: () -> Unit = {},
 ) {
     val accent = LocalIslandAccent.current
     val appStrings = LocalAppStrings.current
     val lang = appStrings.language
     val strings = appStrings.lab
-    val homeStrings = appStrings.home
     val serviceStrings = appStrings.service
-    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    val context = LocalContext.current
+    val view = LocalView.current
+    val focusManager = LocalFocusManager.current
     var demoStage by remember { mutableStateOf(IslandStage.COMPACT) }
     var clipDraft by remember { mutableStateOf("") }
     var copiedClipId by remember { mutableStateOf<String?>(null) }
@@ -184,73 +206,119 @@ fun LabToolsScreen(
         if (granted) onStartRecording()
     }
 
-    val springSpec = remember(prefs.animationProfile, prefs.animationSpeed, prefs.animationIntensity, reducedMotion) {
-        DotIslandMotion.dpSpring(prefs, reducedMotion = reducedMotion)
-    }
-    val demoWidth by animateDpAsState(
-        targetValue = when (demoStage) {
-            IslandStage.COMPACT -> 136.dp
-            IslandStage.AUTO_EXPANDED -> 304.dp
-            IslandStage.INTERACTIVE_EXPANDED -> 328.dp
-            IslandStage.FULL_PANEL -> 340.dp
-        },
-        animationSpec = springSpec,
-        label = "motion_lab_width",
-    )
-    val demoHeight by animateDpAsState(
-        targetValue = when (demoStage) {
-            IslandStage.COMPACT -> 36.dp
-            IslandStage.AUTO_EXPANDED -> 68.dp
-            IslandStage.INTERACTIVE_EXPANDED -> 112.dp
-            IslandStage.FULL_PANEL -> 148.dp
-        },
-        animationSpec = springSpec,
-        label = "motion_lab_height",
-    )
-    val demoRadius by animateDpAsState(
-        targetValue = when (demoStage) {
-            IslandStage.COMPACT -> 18.dp
-            IslandStage.AUTO_EXPANDED -> 24.dp
-            else -> 28.dp
-        },
-        animationSpec = springSpec,
-        label = "motion_lab_radius",
-    )
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        LazyColumn(
+    val permissionBanner: @Composable () -> Unit = {
+        val isReady = permissions.anyOverlayReady
+        val bannerColor = if (isReady) NothingEmerald else NothingRed
+        Surface(
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = contentPadding.calculateTopPadding() + 12.dp,
-                bottom = contentPadding.calculateBottomPadding() + 24.dp,
-                start = 16.dp,
-                end = 16.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .fillMaxWidth()
+                .testTag("lab_permission_banner"),
+            shape = RoundedCornerShape(18.dp),
+            color = bannerColor.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.55f)),
         ) {
-            item {
-                Column {
-                    Text(
-                        text = strings.title,
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontFamily = DotoFontFamily,
-                            color = NothingWhite,
-                        ),
-                    )
-                    Text(
-                        text = strings.subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = if (isReady) Icons.Rounded.VerifiedUser else Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = bannerColor,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = if (isReady) strings.permsReadyBanner else strings.permsMissingBanner,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = NothingWhite,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                if (!isReady) {
+                    OutlinedButton(
+                        onClick = onNavigatePermissions,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("lab_permission_fix_btn"),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, NothingRed),
+                    ) {
+                        Text(strings.permsFixBtn, color = NothingWhite, maxLines = 1)
+                    }
                 }
             }
+        }
+    }
 
-            // 1. Native Tools: Timer / Stopwatch + Audio Recorder
-            item { NothingSectionHeader(title = strings.toolsHeader) }
+    val motionPhysicsPreview: @Composable () -> Unit = {
+        UnifiedIslandPreviewBezel(
+            mode = IslandPreviewBezelMode.MOTION_PHYSICS,
+            prefs = prefs,
+            state = islandState,
+            previewStage = demoStage,
+            onSelectStage = { demoStage = it },
+            physicsLabel = "${strings.liveBenchTitle} • ${prefs.animationProfile.label(lang).uppercase()}",
+        )
+    }
+
+    val jumpBar: @Composable (Int) -> Unit = { baseIdx ->
+        val jumpSections = remember(strings, baseIdx, isExpandedLayout) {
+            listOf(
+                strings.jumpTools to baseIdx,
+                strings.jumpDemos to baseIdx + 5,
+                strings.jumpPhysics to baseIdx + 7,
+                strings.jumpGuide to baseIdx + (if (isExpandedLayout) 10 else 11),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .testTag("lab_section_jump_bar"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            jumpSections.forEachIndexed { idx, (label, itemIdx) ->
+                Surface(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            scope.launch { listState.animateScrollToItem(itemIdx.coerceAtLeast(0)) }
+                        }
+                        .testTag("lab_jump_$idx"),
+                    shape = RoundedCornerShape(50),
+                    color = NothingCharcoal,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = NothingWhite,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val labControlsContent: LazyListScope.(Boolean) -> Unit = { includePhysicsBezelInList ->
+        // 1. Native Tools: Timer / Stopwatch + Audio Recorder
+        item { NothingSectionHeader(title = strings.toolsHeader) }
 
             item {
                 NothingCard {
@@ -325,7 +393,9 @@ fun LabToolsScreen(
                                         ) {
                                             Button(
                                                 onClick = { onToggleTimerPause(snap.timerId) },
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp),
                                                 shape = RoundedCornerShape(50),
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = accent,
@@ -342,6 +412,7 @@ fun LabToolsScreen(
                                             if (isPomodoro) {
                                                 OutlinedButton(
                                                     onClick = { onSkipPomodoroPhase(snap.timerId) },
+                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                     shape = RoundedCornerShape(50),
                                                 ) {
                                                     Text(strings.skipPhaseBtn, color = NothingWhite)
@@ -349,6 +420,7 @@ fun LabToolsScreen(
                                             } else if (!snap.isStopwatch) {
                                                 OutlinedButton(
                                                     onClick = { onAddTimerMinute(snap.timerId) },
+                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                     shape = RoundedCornerShape(50),
                                                 ) {
                                                     Text(strings.addOneMinBtn, color = NothingWhite)
@@ -356,7 +428,9 @@ fun LabToolsScreen(
                                             }
                                             OutlinedButton(
                                                 onClick = { onStopTimer(snap.timerId) },
-                                                modifier = Modifier.weight(0.8f),
+                                                modifier = Modifier
+                                                    .weight(0.8f)
+                                                    .heightIn(min = 48.dp),
                                                 shape = RoundedCornerShape(50),
                                             ) {
                                                 Icon(Icons.Rounded.Stop, contentDescription = null, tint = NothingWhite)
@@ -426,6 +500,7 @@ fun LabToolsScreen(
                             onClick = onToggleFlashlight,
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("lab_torch_toggle"),
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
@@ -439,6 +514,7 @@ fun LabToolsScreen(
                             onClick = onToggleTorchSos,
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("lab_torch_sos_button"),
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, if (islandState.isTorchSosActive) NothingRed else NothingBorder),
@@ -478,7 +554,11 @@ fun LabToolsScreen(
                             }
                         }
                         if (islandState.clipVault.isNotEmpty()) {
-                            OutlinedButton(onClick = onClearClipVault, shape = RoundedCornerShape(50)) {
+                            OutlinedButton(
+                                onClick = onClearClipVault,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(50),
+                            ) {
                                 Text(strings.clipClearBtn, color = NothingGrayLight)
                             }
                         }
@@ -502,6 +582,7 @@ fun LabToolsScreen(
                                         onAddQuickClipNote(clipDraft)
                                         clipDraft = ""
                                     }
+                                    focusManager.clearFocus()
                                 },
                             ),
                             placeholder = { Text(strings.clipNoteHint, color = NothingGrayLight) },
@@ -520,9 +601,12 @@ fun LabToolsScreen(
                                 if (clipDraft.isNotBlank()) {
                                     onAddQuickClipNote(clipDraft)
                                     clipDraft = ""
+                                    focusManager.clearFocus()
                                 }
                             },
-                            modifier = Modifier.testTag("lab_clip_note_add_button"),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("lab_clip_note_add_button"),
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = accent,
@@ -653,14 +737,18 @@ fun LabToolsScreen(
                         ) {
                             OutlinedButton(
                                 onClick = onToggleRecordingPause,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(50),
                             ) {
                                 Text(if (recorderSnapshot.isPaused) strings.resumeRecBtn else strings.pauseRecBtn, color = NothingWhite)
                             }
                             Button(
                                 onClick = onStopRecording,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(containerColor = NothingRed),
                             ) {
@@ -676,7 +764,9 @@ fun LabToolsScreen(
                                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(containerColor = NothingSurfaceElevated),
                         ) {
@@ -704,25 +794,24 @@ fun LabToolsScreen(
                         }
                     }
 
-                    if (recorderSnapshot.savedFiles.isNotEmpty() || recorderSnapshot.isRecording) {
-                        RecordingsHistoryCard(
-                            snapshot = recorderSnapshot,
-                            accentColor = accent,
-                            onToggleRecord = {
-                                if (permissions.recordAudioGranted) {
-                                    onStartRecording()
-                                } else {
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            },
-                            onStopRecord = onStopRecording,
-                            onTogglePlayback = onTogglePlayback,
-                            onShare = onShareRecording,
-                            onDelete = onDeleteRecording,
-                            maxVisibleItems = 8,
-                            compactHeader = false,
-                        )
-                    }
+                    RecordingsHistoryCard(
+                        snapshot = recorderSnapshot,
+                        accentColor = accent,
+                        onToggleRecord = {
+                            if (permissions.recordAudioGranted) {
+                                onStartRecording()
+                            } else {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        onStopRecord = onStopRecording,
+                        onTogglePlayback = onTogglePlayback,
+                        onShare = onShareRecording,
+                        onDelete = onDeleteRecording,
+                        maxVisibleItems = 8,
+                        compactHeader = false,
+                        showRecordAction = false,
+                    )
                 }
             }
 
@@ -749,15 +838,24 @@ fun LabToolsScreen(
                         DemoScenario.entries.forEach { scenario ->
                             Surface(
                                 modifier = Modifier
+                                    .heightIn(min = 48.dp)
                                     .testTag("demo_${scenario.name.lowercase()}")
                                     .clip(RoundedCornerShape(50))
-                                    .clickable { onTriggerDemo(scenario) },
+                                    .clickable {
+                                        performScenarioHaptic(
+                                            context = context,
+                                            view = view,
+                                            enabled = prefs.enableHaptics,
+                                            scenario = scenario,
+                                        )
+                                        onTriggerDemo(scenario)
+                                    },
                                 shape = RoundedCornerShape(50),
                                 color = NothingSurfaceElevated,
                                 border = BorderStroke(1.dp, NothingBorder),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
@@ -778,6 +876,7 @@ fun LabToolsScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable(onClick = onTriggerComboDemo),
                             shape = RoundedCornerShape(50),
@@ -805,6 +904,7 @@ fun LabToolsScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable {
                                     onTestGlyphPulse()
@@ -845,7 +945,9 @@ fun LabToolsScreen(
                     if (islandState.hasDemoEvents) {
                         OutlinedButton(
                             onClick = onClearDemos,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.5f)),
                         ) {
@@ -858,123 +960,8 @@ fun LabToolsScreen(
             // 3. Live Motion Physics Testbed
             item { NothingSectionHeader(title = strings.physicsHeader) }
 
-            item {
-                NothingCard(containerColor = NothingPitchBlack) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(strings.liveBenchTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                        Text(
-                            text = prefs.animationProfile.label(lang).uppercase(),
-                            style = MaterialTheme.typography.labelMedium.copy(color = accent),
-                        )
-                    }
-                    val dropTop by animateDpAsState(
-                        targetValue = if (demoStage != IslandStage.COMPACT && prefs.expandBelowCamera) 28.dp else 0.dp,
-                        animationSpec = springSpec,
-                        label = "motion_lab_drop",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(176.dp),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 9.dp)
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(NothingObsidian),
-                        )
-                        Surface(
-                            modifier = Modifier
-                                .padding(top = dropTop)
-                                .width(demoWidth)
-                                .height(demoHeight)
-                                .clip(RoundedCornerShape(demoRadius))
-                                .clickable {
-                                    val stages = IslandStage.entries
-                                    demoStage = stages[(demoStage.ordinal + 1) % stages.size]
-                                },
-                            shape = RoundedCornerShape(demoRadius),
-                            color = NothingCharcoal,
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(accent),
-                                )
-                                if (demoStage != IslandStage.COMPACT) {
-                                    Text(
-                                        text = "${demoStage.name.replace("_", " ")} • ${prefs.animationProfile.label(lang).uppercase()}",
-                                        style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(horizontal = 8.dp),
-                                    )
-                                }
-                                DotMatrixEqualizer(
-                                    isPlaying = prefs.enableMicroInteractions,
-                                    accentColor = accent,
-                                    modifier = Modifier.size(width = 24.dp, height = 16.dp),
-                                )
-                            }
-                        }
-                    }
-                    val stageLabels = remember(homeStrings) {
-                        listOf(
-                            homeStrings.stageCompact,
-                            homeStrings.stageAuto,
-                            homeStrings.stageControls,
-                            homeStrings.stagePanel,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        IslandStage.entries.forEachIndexed { idx, st ->
-                            val active = demoStage == st
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { demoStage = st },
-                                shape = RoundedCornerShape(50),
-                                color = if (active) accent else NothingSurfaceElevated,
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 9.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = stageLabels[idx],
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = if (active && accent == NothingWhite) NothingObsidian else NothingWhite,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            if (includePhysicsBezelInList) {
+                item { motionPhysicsPreview() }
             }
 
             item {
@@ -1084,7 +1071,146 @@ fun LabToolsScreen(
                     }
                 }
             }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        if (isExpandedLayout) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 1120.dp)
+                    .fillMaxSize()
+                    .padding(
+                        top = contentPadding.calculateTopPadding() + 12.dp,
+                        start = 16.dp,
+                        end = 16.dp,
+                    )
+                    .testTag("lab_two_pane_layout"),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column {
+                        Text(
+                            text = strings.title,
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontFamily = DotoFontFamily,
+                                color = NothingWhite,
+                            ),
+                        )
+                        Text(
+                            text = strings.subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                        )
+                    }
+                    permissionBanner()
+                    motionPhysicsPreview()
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(0.58f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    jumpBar(0)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("lab_tools_lazy_column"),
+                        contentPadding = PaddingValues(
+                            bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        labControlsContent(false)
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .testTag("lab_tools_lazy_column"),
+                contentPadding = PaddingValues(
+                    top = contentPadding.calculateTopPadding() + 12.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                    start = 16.dp,
+                    end = 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column {
+                            Text(
+                                text = strings.title,
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontFamily = DotoFontFamily,
+                                    color = NothingWhite,
+                                ),
+                            )
+                            Text(
+                                text = strings.subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                            )
+                        }
+                        permissionBanner()
+                    }
+                }
+                item { jumpBar(2) }
+                labControlsContent(true)
+            }
         }
+    }
+}
+
+private fun performScenarioHaptic(
+    context: Context,
+    view: View,
+    enabled: Boolean,
+    scenario: DemoScenario,
+) {
+    if (!enabled) return
+    val (timings, amplitudes) = when (scenario) {
+        DemoScenario.CALL -> longArrayOf(0L, 28L, 48L, 38L) to intArrayOf(0, 180, 0, 230)
+        DemoScenario.MUSIC -> longArrayOf(0L, 18L, 36L, 22L) to intArrayOf(0, 140, 0, 160)
+        DemoScenario.TIMER, DemoScenario.POMODORO -> longArrayOf(0L, 45L, 30L, 45L) to intArrayOf(0, 220, 0, 220)
+        DemoScenario.NOTIFICATION -> longArrayOf(0L, 22L, 32L, 34L) to intArrayOf(0, 190, 0, 240)
+        else -> longArrayOf(0L, 20L) to intArrayOf(0, 150)
+    }
+    val vibrated = runCatching {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        if (vibrator?.hasVibrator() == true) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(timings.sum().coerceAtMost(80L))
+            }
+            true
+        } else {
+            false
+        }
+    }.getOrDefault(false)
+    if (!vibrated) {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
 }
 

@@ -134,7 +134,7 @@ class MediaAudioVisualizerMonitor(
             }
             visualizer = null
             smoothedBands.fill(0f)
-            if (eventManager.state.value.audioVisualizerBands.isNotEmpty()) {
+            if (eventManager.audioVisualizerBandsFlow.value.isNotEmpty()) {
                 eventManager.updateAudioVisualizerBands(emptyList())
             }
         }

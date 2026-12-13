@@ -65,7 +65,7 @@ fun RowScope.LiveActivityAutoExpandedRow(
     val badgeColor = when (event.kind) {
         LiveActivityKind.SPORTS -> NothingEmerald
         LiveActivityKind.DELIVERY -> accentColor
-        LiveActivityKind.FLIGHT -> NothingWhite
+        LiveActivityKind.FLIGHT -> accentColor
     }
     Box(
         modifier = Modifier
@@ -122,14 +122,33 @@ fun RowScope.LiveActivityAutoExpandedRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        event.progress?.let { prog ->
-            DotMatrixProgressBar(
-                progress = prog,
-                accentColor = badgeColor,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp),
-            )
+        val hasProgress = event.progress != null ||
+            event.progressSegments.isNotEmpty() ||
+            event.progressPoints.isNotEmpty() ||
+            event.isIndeterminateProgress
+        if (hasProgress) {
+            if (event.progressSegments.isNotEmpty() || event.progressPoints.isNotEmpty() || event.isIndeterminateProgress) {
+                DotMatrixSegmentedProgressBar(
+                    progress = event.progress,
+                    segments = event.progressSegments,
+                    points = event.progressPoints,
+                    isIndeterminate = event.isIndeterminateProgress,
+                    accentColor = badgeColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp),
+                )
+            } else {
+                event.progress?.let { prog ->
+                    DotMatrixProgressBar(
+                        progress = prog,
+                        accentColor = badgeColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp),
+                    )
+                }
+            }
         }
     }
 
@@ -302,14 +321,34 @@ fun LiveActivityInteractiveCard(
             overflow = TextOverflow.Ellipsis,
         )
 
-        event.progress?.let { prog ->
-            DotMatrixProgressBar(
-                progress = prog,
-                accentColor = badgeColor,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp),
-            )
+        val hasProgress = event.progress != null ||
+            event.progressSegments.isNotEmpty() ||
+            event.progressPoints.isNotEmpty() ||
+            event.isIndeterminateProgress
+        if (hasProgress) {
+            if (event.progressSegments.isNotEmpty() || event.progressPoints.isNotEmpty() || event.isIndeterminateProgress) {
+                DotMatrixSegmentedProgressBar(
+                    progress = event.progress,
+                    segments = event.progressSegments,
+                    points = event.progressPoints,
+                    isIndeterminate = event.isIndeterminateProgress,
+                    accentColor = badgeColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .testTag("live_activity_segmented_progress"),
+                )
+            } else {
+                event.progress?.let { prog ->
+                    DotMatrixProgressBar(
+                        progress = prog,
+                        accentColor = badgeColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp),
+                    )
+                }
+            }
         }
 
         Row(

@@ -2,6 +2,8 @@ package com.example.ui.island
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -54,28 +57,36 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
@@ -89,7 +100,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -103,6 +116,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -129,6 +143,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.example.core.system.InternalTimerEngine
+import com.example.core.system.LyricsParser
 import com.example.core.system.RecorderSnapshot
 import com.example.data.prefs.AnimationProfile
 import com.example.data.prefs.CapsuleDensity
@@ -138,10 +153,12 @@ import com.example.data.prefs.DismissSwipeBehavior
 import com.example.data.prefs.EdgeSwipeControlMode
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.MultiEventMode
+import com.example.data.prefs.VisualizerStyle
 import com.example.domain.model.AdjustmentHudKind
 import com.example.domain.model.AdjustmentHudState
 import com.example.domain.model.BluetoothDeviceKind
 import com.example.domain.model.CallState
+import com.example.domain.model.LiveActivityKind
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
@@ -161,6 +178,7 @@ import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 interface IslandActionCallbacks {
     fun onTap()
@@ -218,6 +236,18 @@ interface IslandActionCallbacks {
     fun onPauseCapsule(minutes: Int) = Unit
     fun onResumeCapsule() = Unit
     fun onUndoClearClipVault() = Unit
+    fun onRenameTimer(timerId: String, newLabel: String) = Unit
+    fun onSnoozeFinishedTimer(timerId: String, extraSeconds: Long = 300L) = Unit
+    fun onSilenceFinishedTimer(timerId: String) = Unit
+    fun onSearchLyrics(title: String, artist: String) = Unit
+    fun onToggleCallMute() = Unit
+    fun onToggleCallSpeaker() = Unit
+    fun onOpenUrl(url: String) = Unit
+    fun onCopyText(text: String, sourceLabel: String = "") = Unit
+    fun onSetAutoCollapseHold(reason: String, held: Boolean) = Unit
+    fun onToggleExpandedPinned() = Unit
+    fun onNotifyUserInteraction() = Unit
+    fun onRepeatLastTimer() = Unit
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -234,6 +264,7 @@ fun DotIslandCapsule(
     recorderSnapshot: RecorderSnapshot = RecorderSnapshot(),
     densityOverride: CapsuleDensity? = null,
     forceFullVisualizer: Boolean = false,
+    visualizerBandsFlow: StateFlow<List<Float>>? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val baseAccentColor = remember(prefs.accentColorId) { IslandAccentPreset.fromId(prefs.accentColorId).color }
@@ -243,6 +274,18 @@ fun DotIslandCapsule(
     val clampedMaxW = (maxAvailableWidthDp - 8f).coerceAtLeast(180f)
     val clampedMaxH = (maxAvailableHeightDp - 8f).coerceAtLeast(120f)
     val effectiveDensity = densityOverride ?: prefs.capsuleDensity
+
+    var mediaExpandMode by remember(primaryEvent?.id) { mutableIntStateOf(0) }
+    var isRenamingTimer by remember(primaryEvent?.id) { mutableStateOf(false) }
+
+    val holdInteractiveSubpanel = state.stage == IslandStage.INTERACTIVE_EXPANDED &&
+        (mediaExpandMode != 0 || isRenamingTimer)
+    DisposableEffect(holdInteractiveSubpanel, callbacks) {
+        callbacks.onSetAutoCollapseHold("interactive_subpanel", holdInteractiveSubpanel)
+        onDispose {
+            callbacks.onSetAutoCollapseHold("interactive_subpanel", false)
+        }
+    }
 
     val targetWidth: Dp
     val targetHeight: Dp
@@ -285,29 +328,51 @@ fun DotIslandCapsule(
             val hasMediaQueueBadge = primaryEvent is IslandEvent.MediaEvent &&
                 (primaryEvent.queueCount > 0 || !primaryEvent.queueTitle.isNullOrBlank())
             val hasMediaLyrics = primaryEvent is IslandEvent.MediaEvent &&
-                !primaryEvent.lyricsLine.isNullOrBlank()
+                (!primaryEvent.lyricsLine.isNullOrBlank() || primaryEvent.lyricsLines.isNotEmpty())
+            val hasMediaToolsRow = primaryEvent is IslandEvent.MediaEvent && (
+                hasAudioOutputChip ||
+                    hasMediaQueueBadge ||
+                    !primaryEvent.fullLyricsText.isNullOrBlank() ||
+                    primaryEvent.lyricsLines.isNotEmpty() ||
+                    state.mediaHistory.isNotEmpty() ||
+                    primaryEvent.title.isNotBlank()
+                )
             val hasMultiTimers = primaryEvent is IslandEvent.TimerEvent &&
                 state.activeEvents.count { it is IslandEvent.TimerEvent } > 1
             val rawH = when (primaryEvent) {
                 is IslandEvent.MediaEvent -> {
-                    var h = 224f
-                    if (hasMediaLyrics) h += 22f
-                    if (hasAudioOutputChip || hasMediaQueueBadge) h += 30f
+                    var h = 232f
+                    if (hasMediaLyrics) h += if (primaryEvent.lyricsLines.size > 1) 42f else 22f
+                    if (hasMediaToolsRow) h += 32f
+                    if (mediaExpandMode != 0) h += 96f
                     h
                 }
-                is IslandEvent.CallEvent -> 186f
+                is IslandEvent.CallEvent -> if (primaryEvent.callState == CallState.ACTIVE) 226f else 186f
                 is IslandEvent.NavigationEvent -> 184f
                 is IslandEvent.NotificationEvent -> when {
-                    hasQuickReplyRow && hasOtpRow -> 276f
-                    hasQuickReplyRow -> 244f
-                    hasOtpRow -> 228f
-                    else -> 198f
+                    hasQuickReplyRow && hasOtpRow -> 288f
+                    hasQuickReplyRow -> 256f
+                    hasOtpRow -> 236f
+                    else -> 204f
                 }
-                is IslandEvent.TimerEvent -> if (hasMultiTimers) 218f else 186f
+                is IslandEvent.TimerEvent -> {
+                    var h = 198f
+                    if (hasMultiTimers) h += 32f
+                    if (isRenamingTimer) h += 52f
+                    h
+                }
                 is IslandEvent.RecordingEvent -> 188f
                 is IslandEvent.BatteryEvent -> 178f
-                is IslandEvent.LiveActivityEvent -> 212f
-                is IslandEvent.SystemExtraEvent -> if (primaryEvent.kind == SystemExtraKind.FLASHLIGHT) 226f else 184f
+                is IslandEvent.LiveActivityEvent -> when {
+                    primaryEvent.kind == LiveActivityKind.SPORTS && primaryEvent.teamAName.isNotBlank() && primaryEvent.teamBName.isNotBlank() -> 306f
+                    else -> 260f
+                }
+                is IslandEvent.SystemExtraEvent -> when (primaryEvent.kind) {
+                    SystemExtraKind.FLASHLIGHT -> 226f
+                    SystemExtraKind.SHELF -> 226f
+                    SystemExtraKind.DOWNLOAD -> 206f
+                    else -> 184f
+                }
                 else -> 184f
             }
             targetHeight = rawH.coerceAtMost(clampedMaxH).dp
@@ -315,7 +380,7 @@ fun DotIslandCapsule(
         }
         IslandStage.FULL_PANEL -> {
             targetWidth = 374f.coerceAtMost(clampedMaxW).dp
-            targetHeight = 440f.coerceAtMost(clampedMaxH).dp
+            targetHeight = 452f.coerceAtMost(clampedMaxH).dp
             targetRadius = (prefs.cornerRadiusDp + 8f).coerceIn(24f, 36f).dp
         }
     }
@@ -398,10 +463,11 @@ fun DotIslandCapsule(
             is IslandEvent.MediaEvent -> dynamicMediaAccent
             is IslandEvent.BatteryEvent -> NothingEmerald
             is IslandEvent.RecordingEvent -> NothingRed
-            is IslandEvent.LiveActivityEvent -> NothingEmerald
+            is IslandEvent.LiveActivityEvent -> if (primaryEvent.kind == LiveActivityKind.SPORTS) NothingEmerald else accentColor
             is IslandEvent.NotificationEvent -> if (primaryEvent.isEssential) NothingRed else accentColor
             else -> if (essentialGlowNow) NothingRed else accentColor
         },
+        animationSpec = if (reducedMotion) snap() else tween(200),
         label = "glow_tint",
     )
     val borderColor by animateColorAsState(
@@ -415,6 +481,7 @@ fun DotIslandCapsule(
             state.stage != IslandStage.COMPACT -> NothingBorder
             else -> NothingBorder.copy(alpha = borderAlpha)
         },
+        animationSpec = if (reducedMotion) snap() else tween(200),
         label = "border_color",
     )
 
@@ -427,6 +494,7 @@ fun DotIslandCapsule(
     val useFrostedFallback = !isAodMinimalActive && state.stage != IslandStage.COMPACT && !nativeBlurActive
     val surfaceAlpha = when {
         isAodMinimalActive -> 1.0f
+        prefs.enableOutdoorHighContrast -> if (state.stage == IslandStage.COMPACT) 1.0f else 0.98f
         state.stage == IslandStage.COMPACT && primaryEvent != null ->
             prefs.transparencyAlpha.coerceIn(0.96f, 1.0f)
         state.stage == IslandStage.COMPACT ->
@@ -515,15 +583,17 @@ fun DotIslandCapsule(
     } else {
         NothingPitchBlack.copy(alpha = surfaceAlpha)
     }
-    val capsuleBorderColor = if (isAodMinimalActive) {
-        NothingWhite.copy(alpha = if (state.stage == IslandStage.COMPACT) 0.52f else 0.78f)
-    } else {
-        borderColor
+    val capsuleBorderColor = when {
+        isAodMinimalActive -> NothingWhite.copy(alpha = if (state.stage == IslandStage.COMPACT) 0.52f else 0.78f)
+        prefs.enableOutdoorHighContrast -> {
+            if (glyphPulsingNow || essentialGlowNow) borderColor else NothingWhite.copy(alpha = 0.85f)
+        }
+        else -> borderColor
     }
 
     Surface(
         modifier = modifier
-            .testTag(if (isAodMinimalActive) "dot_island_capsule" else "dot_island_capsule")
+            .testTag("dot_island_capsule")
             .semantics { contentDescription = cdText }
             .graphicsLayer {
                 alpha = sleepAlpha
@@ -684,6 +754,7 @@ fun DotIslandCapsule(
             width = when {
                 isAodMinimalActive -> 1.dp
                 glyphPulsingNow -> 2.dp
+                prefs.enableOutdoorHighContrast -> 1.5.dp
                 prefs.animationProfile == AnimationProfile.ULTRA && state.stage != IslandStage.COMPACT -> 1.2.dp
                 else -> 1.dp
             },
@@ -739,6 +810,8 @@ fun DotIslandCapsule(
                         prefs = prefs,
                         accentColor = accentColor,
                         showCameraCutoutHole = showCameraCutoutHole,
+                        visualizerBandsFlow = visualizerBandsFlow,
+                        forceFullVisualizer = forceFullVisualizer,
                     )
                     IslandStage.AUTO_EXPANDED -> AnimatedContent(
                         targetState = primaryEvent,
@@ -756,6 +829,7 @@ fun DotIslandCapsule(
                             accentColor = accentColor,
                             callbacks = callbacks,
                             forceFullVisualizer = forceFullVisualizer,
+                            visualizerBandsFlow = visualizerBandsFlow,
                         )
                     }
                     IslandStage.INTERACTIVE_EXPANDED -> AnimatedContent(
@@ -774,6 +848,12 @@ fun DotIslandCapsule(
                             accentColor = accentColor,
                             callbacks = callbacks,
                             forceFullVisualizer = forceFullVisualizer,
+                            visualizerBandsFlow = visualizerBandsFlow,
+                            mediaExpandMode = mediaExpandMode,
+                            onChangeMediaExpandMode = { mediaExpandMode = it },
+                            isRenamingTimer = isRenamingTimer,
+                            onChangeRenamingTimer = { isRenamingTimer = it },
+                            allowInternalScroll = true,
                         )
                     }
                     IslandStage.FULL_PANEL -> FullPanelContent(
@@ -783,14 +863,29 @@ fun DotIslandCapsule(
                         callbacks = callbacks,
                         recorderSnapshot = recorderSnapshot,
                         forceFullVisualizer = forceFullVisualizer,
+                        visualizerBandsFlow = visualizerBandsFlow,
                     )
                 }
             }
 
+            CapsulePerimeterPulseHalo(
+                enabled = !isAodMinimalActive && (
+                    (prefs.enableEdgeVipGlow && (essentialGlowNow || (primaryEvent is IslandEvent.MediaEvent && primaryEvent.isPlaying))) ||
+                        (prefs.visualizerStyle == VisualizerStyle.CAPSULE_PULSE_GLOW && primaryEvent is IslandEvent.MediaEvent && primaryEvent.isPlaying)
+                    ),
+                glowColor = glowTint,
+                shape = shape,
+                visualizerBandsFlow = visualizerBandsFlow,
+                fallbackBands = state.audioVisualizerBands,
+                isPlaying = primaryEvent is IslandEvent.MediaEvent && primaryEvent.isPlaying,
+                hasVipOrGlyph = essentialGlowNow || glyphPulsingNow,
+                modifier = Modifier.fillMaxSize(),
+            )
+
             AnimatedVisibility(
                 visible = state.adjustmentHud != null,
-                enter = fadeIn(tween(130)),
-                exit = fadeOut(tween(180)),
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(130)),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -809,6 +904,8 @@ private fun CompactIslandContent(
     prefs: IslandPreferences,
     accentColor: Color,
     showCameraCutoutHole: Boolean,
+    visualizerBandsFlow: StateFlow<List<Float>>? = null,
+    forceFullVisualizer: Boolean = false,
 ) {
     val event = state.primaryEvent
     val secondary = state.secondaryEvent
@@ -995,11 +1092,14 @@ private fun CompactIslandContent(
                                 ringSize = 18.dp,
                             )
                         }
-                        DotMatrixEqualizer(
+                        CapsuleAudioVisualizer(
                             isPlaying = event.isPlaying,
                             accentColor = accentColor,
+                            style = prefs.visualizerStyle,
                             enableAnimation = animateMicro,
-                            spectrumBands = if (prefs.enableRealAudioVisualizer) state.audioVisualizerBands else emptyList(),
+                            useRealAudio = prefs.enableRealAudioVisualizer || forceFullVisualizer,
+                            fallbackBands = state.audioVisualizerBands,
+                            visualizerBandsFlow = visualizerBandsFlow,
                             modifier = Modifier.size(width = 22.dp, height = 16.dp),
                         )
                     }
@@ -1136,6 +1236,7 @@ private fun AutoExpandedContent(
     accentColor: Color,
     callbacks: IslandActionCallbacks? = null,
     forceFullVisualizer: Boolean = false,
+    visualizerBandsFlow: StateFlow<List<Float>>? = null,
 ) {
     if (event == null) {
         IdleAutoExpandedContent(
@@ -1180,12 +1281,27 @@ private fun AutoExpandedContent(
                         modifier = Modifier.conditionalMarquee(prefs.enableMarqueeText && state.isScreenInteractive),
                     )
                 }
-                DotMatrixEqualizer(
+                IslandRoundControlButton(
+                    icon = if (event.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (event.isPlaying) strings.pauseCd else strings.playCd,
+                    containerColor = accentColor.copy(alpha = 0.22f),
+                    iconTint = accentColor,
+                    size = 36.dp,
+                    modifier = Modifier.testTag("auto_expanded_media_play_pause"),
+                    onClick = {
+                        callbacks?.onMediaPlayPause()
+                        callbacks?.onNotifyUserInteraction()
+                    },
+                )
+                CapsuleAudioVisualizer(
                     isPlaying = event.isPlaying,
                     accentColor = accentColor,
+                    style = prefs.visualizerStyle,
                     enableAnimation = prefs.enableMicroInteractions && state.isScreenInteractive,
-                    spectrumBands = if (prefs.enableRealAudioVisualizer || forceFullVisualizer) state.audioVisualizerBands else emptyList(),
-                    modifier = Modifier.size(width = 28.dp, height = 22.dp),
+                    useRealAudio = prefs.enableRealAudioVisualizer || forceFullVisualizer,
+                    fallbackBands = state.audioVisualizerBands,
+                    visualizerBandsFlow = visualizerBandsFlow,
+                    modifier = Modifier.size(width = 24.dp, height = 22.dp),
                 )
             }
 
@@ -1594,6 +1710,12 @@ private fun InteractiveExpandedContent(
     accentColor: Color,
     callbacks: IslandActionCallbacks,
     forceFullVisualizer: Boolean = false,
+    visualizerBandsFlow: StateFlow<List<Float>>? = null,
+    mediaExpandMode: Int = 0,
+    onChangeMediaExpandMode: (Int) -> Unit = {},
+    isRenamingTimer: Boolean = false,
+    onChangeRenamingTimer: (Boolean) -> Unit = {},
+    allowInternalScroll: Boolean = false,
 ) {
     if (event == null) {
         IdleQuickControlsContent(
@@ -1609,8 +1731,9 @@ private fun InteractiveExpandedContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (allowInternalScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ExpandedHeaderHandleStrip(
             event = event,
@@ -1645,7 +1768,59 @@ private fun InteractiveExpandedContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.conditionalMarquee(prefs.enableMarqueeText && state.isScreenInteractive),
                         )
-                        if (!event.lyricsLine.isNullOrBlank()) {
+                        if (event.lyricsLines.isNotEmpty()) {
+                            val win = remember(event.lyricsLines, event.positionMs, event.hasSyncedLyrics) {
+                                LyricsParser.windowAroundPosition(
+                                    lines = event.lyricsLines,
+                                    positionMs = event.positionMs,
+                                    hasSyncedTimestamps = event.hasSyncedLyrics,
+                                )
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                                modifier = Modifier.testTag("media_lyrics_window"),
+                            ) {
+                                win.previousLine?.let { prev ->
+                                    Text(
+                                        text = prev,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = NothingGrayLight.copy(alpha = 0.55f),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                win.currentLine?.let { cur ->
+                                    Text(
+                                        text = "♪ $cur",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = accentColor,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .conditionalMarquee(prefs.enableMarqueeText && state.isScreenInteractive)
+                                            .testTag("media_lyrics_line"),
+                                    )
+                                }
+                                win.nextLine?.let { nxt ->
+                                    Text(
+                                        text = nxt,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = NothingGrayLight.copy(alpha = 0.65f),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        } else if (!event.lyricsLine.isNullOrBlank()) {
                             Text(
                                 text = "♪ ${event.lyricsLine}",
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -1660,11 +1835,14 @@ private fun InteractiveExpandedContent(
                             )
                         }
                     }
-                    DotMatrixEqualizer(
+                    CapsuleAudioVisualizer(
                         isPlaying = event.isPlaying,
                         accentColor = accentColor,
+                        style = prefs.visualizerStyle,
                         enableAnimation = prefs.enableMicroInteractions && state.isScreenInteractive,
-                        spectrumBands = if (prefs.enableRealAudioVisualizer || forceFullVisualizer) state.audioVisualizerBands else emptyList(),
+                        useRealAudio = prefs.enableRealAudioVisualizer || forceFullVisualizer,
+                        fallbackBands = state.audioVisualizerBands,
+                        visualizerBandsFlow = visualizerBandsFlow,
                         modifier = Modifier.size(
                             width = if (forceFullVisualizer) 36.dp else 28.dp,
                             height = if (forceFullVisualizer) 28.dp else 22.dp,
@@ -1674,7 +1852,9 @@ private fun InteractiveExpandedContent(
 
                 val showOutputChip = prefs.showBluetoothAudioBattery && event.outputDeviceName != null
                 val showQueueChip = event.queueCount > 0 || !event.queueTitle.isNullOrBlank()
-                if (showOutputChip || showQueueChip) {
+                val hasFullLyrics = !event.fullLyricsText.isNullOrBlank() || event.lyricsLines.isNotEmpty()
+                val hasHistory = state.mediaHistory.isNotEmpty()
+                if (showOutputChip || showQueueChip || hasFullLyrics || hasHistory || event.title.isNotBlank()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1682,7 +1862,7 @@ private fun InteractiveExpandedContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (showOutputChip && event.outputDeviceName != null) {
+                        if (showOutputChip) {
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
@@ -1743,6 +1923,172 @@ private fun InteractiveExpandedContent(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                 )
+                            }
+                        }
+                        if (hasFullLyrics) {
+                            val selected = mediaExpandMode == 1
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onChangeMediaExpandMode(if (selected) 0 else 1) }
+                                    .testTag("media_lyrics_toggle_chip"),
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) accentColor else NothingSurfaceElevated,
+                                border = BorderStroke(0.8.dp, if (selected) accentColor else NothingBorder),
+                            ) {
+                                Text(
+                                    text = if (selected) strings.lyricsCollapseBtn else strings.lyricsExpandBtn,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.sp,
+                                        color = if (selected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        if (event.title.isNotBlank()) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { callbacks.onSearchLyrics(event.title, event.artist) }
+                                    .testTag("media_search_lyrics_chip"),
+                                shape = RoundedCornerShape(50),
+                                color = NothingSurfaceElevated,
+                                border = BorderStroke(0.8.dp, NothingBorder),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Text(
+                                        text = strings.lyricsSearchBtn,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                            color = NothingWhite,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        if (hasHistory) {
+                            val selected = mediaExpandMode == 2
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onChangeMediaExpandMode(if (selected) 0 else 2) }
+                                    .testTag("media_history_toggle_chip"),
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) accentColor else NothingSurfaceElevated,
+                                border = BorderStroke(0.8.dp, if (selected) accentColor else NothingBorder),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.History,
+                                        contentDescription = null,
+                                        tint = if (selected && accentColor == NothingWhite) NothingObsidian else accentColor,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Text(
+                                        text = "${strings.mediaHistoryBtn} (${state.mediaHistory.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                            color = if (selected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (mediaExpandMode == 1 && hasFullLyrics) {
+                    val lyricsText = event.fullLyricsText ?: event.lyricsLines.joinToString("\n") { it.text }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(84.dp)
+                            .testTag("media_full_lyrics_panel"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = NothingSurfaceElevated.copy(alpha = 0.85f),
+                        border = BorderStroke(0.8.dp, NothingBorder),
+                    ) {
+                        Text(
+                            text = lyricsText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = NothingWhite,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                            ),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                } else if (mediaExpandMode == 2 && hasHistory) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(84.dp)
+                            .testTag("media_history_panel"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = NothingSurfaceElevated.copy(alpha = 0.85f),
+                        border = BorderStroke(0.8.dp, NothingBorder),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = strings.mediaHistoryHeader,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 8.sp,
+                                    color = accentColor,
+                                ),
+                            )
+                            state.mediaHistory.forEach { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            callbacks.onOpenEventApp(event)
+                                            onChangeMediaExpandMode(0)
+                                        }
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (entry.artist.isNotBlank()) "${entry.title} • ${entry.artist}" else entry.title,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = NothingWhite,
+                                            fontSize = 10.sp,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1857,6 +2203,34 @@ private fun InteractiveExpandedContent(
                         enableAnimation = prefs.enableMicroInteractions && state.isScreenInteractive,
                         modifier = Modifier.size(width = 48.dp, height = 26.dp),
                     )
+                }
+
+                if (event.callState == CallState.ACTIVE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IslandPillActionButton(
+                            label = if (event.isMicMuted) strings.callUnmuteBtn else strings.callMuteBtn,
+                            icon = if (event.isMicMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            backgroundColor = if (event.isMicMuted) accentColor else NothingSurfaceElevated,
+                            contentColor = if (event.isMicMuted && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("call_mute_button"),
+                            onClick = callbacks::onToggleCallMute,
+                        )
+                        IslandPillActionButton(
+                            label = strings.callSpeakerBtn,
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                            backgroundColor = if (event.isSpeakerOn) accentColor else NothingSurfaceElevated,
+                            contentColor = if (event.isSpeakerOn && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("call_speaker_button"),
+                            onClick = callbacks::onToggleCallSpeaker,
+                        )
+                    }
                 }
 
                 Row(
@@ -2235,6 +2609,38 @@ private fun InteractiveExpandedContent(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (!event.isExternal) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onChangeRenamingTimer(!isRenamingTimer) }
+                                        .testTag("timer_rename_toggle"),
+                                    shape = RoundedCornerShape(50),
+                                    color = NothingSurfaceElevated,
+                                    border = BorderStroke(0.8.dp, NothingBorder),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = strings.timerRenameBtn,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(10.dp),
+                                        )
+                                        Text(
+                                            text = strings.timerRenameBtn,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 8.sp,
+                                                color = NothingWhite,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
                             if (event.isDemo) DemoChip()
                         }
                         LiveTimerDisplayText(
@@ -2254,43 +2660,153 @@ private fun InteractiveExpandedContent(
                         modifier = Modifier.size(50.dp),
                     )
                 }
+                if (isRenamingTimer && !event.isExternal) {
+                    var draftLabel by remember(event.id) { mutableStateOf(event.label) }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = NothingSurfaceElevated,
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                    if (draftLabel.isEmpty()) {
+                                        Text(
+                                            text = strings.timerRenameHint,
+                                            style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = draftLabel,
+                                        onValueChange = { draftLabel = it.take(24) },
+                                        singleLine = true,
+                                        cursorBrush = SolidColor(accentColor),
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(color = NothingWhite),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("timer_rename_input"),
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        if (draftLabel.isNotBlank()) {
+                                            callbacks.onRenameTimer(event.id, draftLabel)
+                                        }
+                                        onChangeRenamingTimer(false)
+                                    }
+                                    .testTag("timer_rename_save"),
+                                shape = RoundedCornerShape(50),
+                                color = accentColor,
+                            ) {
+                                Text(
+                                    text = strings.timerSaveNameBtn,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            strings.timerQuickRenamePresets.forEachIndexed { idx, quickName ->
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            callbacks.onRenameTimer(event.id, quickName)
+                                            onChangeRenamingTimer(false)
+                                        }
+                                        .testTag("timer_quick_rename_$idx"),
+                                    shape = RoundedCornerShape(50),
+                                    color = NothingSurfaceElevated,
+                                    border = BorderStroke(0.8.dp, NothingBorder),
+                                ) {
+                                    Text(
+                                        text = quickName,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                            color = NothingWhite,
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 val isPomodoro = event.id == InternalTimerEngine.INTERNAL_POMODORO_EVENT_ID
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IslandPillActionButton(
-                        label = if (event.isRunning) strings.timerPauseBtn else strings.timerResumeBtn,
-                        icon = if (event.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        backgroundColor = accentColor,
-                        contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                        modifier = Modifier.weight(1f),
-                        onClick = { callbacks.onTimerToggle(event) },
-                    )
-                    if (isPomodoro) {
+                if (event.isFinishedAlert) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         IslandPillActionButton(
-                            label = strings.timerSkipBtn,
-                            icon = Icons.Rounded.SkipNext,
-                            backgroundColor = NothingSurfaceElevated,
-                            contentColor = NothingWhite,
-                            modifier = Modifier.weight(0.85f),
-                            onClick = { callbacks.onSkipPomodoroPhase(event.id) },
+                            label = strings.timerSnooze5mBtn,
+                            icon = Icons.Rounded.Snooze,
+                            backgroundColor = accentColor,
+                            contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("timer_snooze_button"),
+                            onClick = { callbacks.onSnoozeFinishedTimer(event.id, 300L) },
                         )
-                    } else if (!event.isExternal && !event.isStopwatch) {
                         IslandPillActionButton(
-                            label = strings.timerPlus1m,
-                            icon = Icons.Rounded.Add,
-                            backgroundColor = NothingSurfaceElevated,
+                            label = strings.timerSilenceBtn,
+                            icon = Icons.Rounded.Stop,
+                            backgroundColor = NothingRed,
                             contentColor = NothingWhite,
-                            modifier = Modifier.weight(0.75f),
-                            onClick = { callbacks.onTimerAddMinute(event) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("timer_silence_button"),
+                            onClick = { callbacks.onSilenceFinishedTimer(event.id) },
                         )
                     }
-                    IslandPillActionButton(
-                        label = strings.stopLabel,
-                        icon = Icons.Rounded.Stop,
-                        backgroundColor = NothingCharcoal,
-                        contentColor = NothingWhite,
-                        modifier = Modifier.weight(0.85f),
-                        onClick = { callbacks.onTimerStop(event) },
-                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IslandPillActionButton(
+                            label = if (event.isRunning) strings.timerPauseBtn else strings.timerResumeBtn,
+                            icon = if (event.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            backgroundColor = accentColor,
+                            contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            modifier = Modifier.weight(1f),
+                            onClick = { callbacks.onTimerToggle(event) },
+                        )
+                        if (isPomodoro) {
+                            IslandPillActionButton(
+                                label = strings.timerSkipBtn,
+                                icon = Icons.Rounded.SkipNext,
+                                backgroundColor = NothingSurfaceElevated,
+                                contentColor = NothingWhite,
+                                modifier = Modifier.weight(0.85f),
+                                onClick = { callbacks.onSkipPomodoroPhase(event.id) },
+                            )
+                        } else if (!event.isExternal && !event.isStopwatch) {
+                            IslandPillActionButton(
+                                label = strings.timerPlus1m,
+                                icon = Icons.Rounded.Add,
+                                backgroundColor = NothingSurfaceElevated,
+                                contentColor = NothingWhite,
+                                modifier = Modifier.weight(0.75f),
+                                onClick = { callbacks.onTimerAddMinute(event) },
+                            )
+                        }
+                        IslandPillActionButton(
+                            label = strings.stopLabel,
+                            icon = Icons.Rounded.Stop,
+                            backgroundColor = NothingCharcoal,
+                            contentColor = NothingWhite,
+                            modifier = Modifier.weight(0.85f),
+                            onClick = { callbacks.onTimerStop(event) },
+                        )
+                    }
                 }
             }
 
@@ -2514,6 +3030,85 @@ private fun InteractiveExpandedContent(
                             onClick = callbacks::onToggleFlashlight,
                         )
                     }
+                } else if (event.kind == SystemExtraKind.SHELF) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("shelf_interactive_card"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = accentColor, modifier = Modifier.size(28.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.shelfHeaderTag,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = accentColor,
+                                    ),
+                                )
+                                Text(
+                                    text = event.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(color = NothingWhite),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (event.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = event.subtitle,
+                                        style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            IslandPillActionButton(
+                                label = strings.shelfCopyBtn,
+                                icon = Icons.Rounded.ContentCopy,
+                                backgroundColor = accentColor,
+                                contentColor = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("shelf_copy_button"),
+                                onClick = {
+                                    callbacks.onCopyText(
+                                        event.actionUrl?.takeIf { it.isNotBlank() } ?: event.title,
+                                        event.subtitle,
+                                    )
+                                },
+                            )
+                            val safeWebUrl = event.actionUrl?.trim()?.takeIf { candidate ->
+                                candidate.startsWith("https://", ignoreCase = true) ||
+                                    candidate.startsWith("http://", ignoreCase = true)
+                            }
+                            safeWebUrl?.let { url ->
+                                IslandPillActionButton(
+                                    label = strings.shelfOpenLinkBtn,
+                                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    backgroundColor = NothingSurfaceElevated,
+                                    contentColor = NothingWhite,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("shelf_open_button"),
+                                    onClick = { callbacks.onOpenUrl(url) },
+                                )
+                            }
+                            IslandRoundControlButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = strings.closeBtn,
+                                modifier = Modifier.testTag("shelf_dismiss_button"),
+                                onClick = { callbacks.onDismissEvent(event.id) },
+                            )
+                        }
+                    }
                 } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2521,18 +3116,38 @@ private fun InteractiveExpandedContent(
                     ) {
                         Icon(systemExtraIcon(event.kind), contentDescription = null, tint = accentColor, modifier = Modifier.size(30.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(event.title, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                            Text(event.subtitle, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                            Text(event.title, style = MaterialTheme.typography.titleMedium, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(event.subtitle, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    event.progress?.let { prog ->
-                        DotMatrixProgressBar(
-                            progress = prog,
-                            accentColor = accentColor,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp),
-                        )
+                    val hasProgress = event.progress != null ||
+                        event.progressSegments.isNotEmpty() ||
+                        event.progressPoints.isNotEmpty() ||
+                        event.isIndeterminateProgress
+                    if (hasProgress) {
+                        if (event.progressSegments.isNotEmpty() || event.progressPoints.isNotEmpty() || event.isIndeterminateProgress) {
+                            DotMatrixSegmentedProgressBar(
+                                progress = event.progress,
+                                segments = event.progressSegments,
+                                points = event.progressPoints,
+                                isIndeterminate = event.isIndeterminateProgress,
+                                accentColor = accentColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .testTag("system_segmented_progress"),
+                            )
+                        } else {
+                            event.progress?.let { prog ->
+                                DotMatrixProgressBar(
+                                    progress = prog,
+                                    accentColor = accentColor,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(10.dp),
+                                )
+                            }
+                        }
                     }
                     IslandPillActionButton(
                         label = strings.closeCd,
@@ -2714,6 +3329,7 @@ private fun FullPanelContent(
     callbacks: IslandActionCallbacks,
     recorderSnapshot: RecorderSnapshot = RecorderSnapshot(),
     forceFullVisualizer: Boolean = false,
+    visualizerBandsFlow: StateFlow<List<Float>>? = null,
 ) {
     var activeSubTab by remember { mutableStateOf(FullPanelSubTab.EVENT) }
     val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
@@ -2733,19 +3349,25 @@ private fun FullPanelContent(
         }
     }
 
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    val tabContentSpec = remember(prefs.animationProfile, prefs.animationSpeed, reducedMotion) {
+        DotIslandMotion.contentTween(prefs, reducedMotion)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // Header row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -2784,105 +3406,132 @@ private fun FullPanelContent(
                 }
                 if (state.hasDemoEvents) DemoChip()
             }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (hasRecsTab && !redactLockscreen) {
-                        val recsSelected = activeSubTab == FullPanelSubTab.RECORDINGS
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    activeSubTab = if (recsSelected) FullPanelSubTab.EVENT else FullPanelSubTab.RECORDINGS
-                                }
-                                .testTag("full_panel_recordings_tab"),
-                            shape = RoundedCornerShape(50),
-                            color = if (recsSelected) accentColor else NothingSurfaceElevated,
-                            border = BorderStroke(1.dp, if (recsSelected) accentColor else NothingBorder),
-                        ) {
-                            Text(
-                                text = strings.fullRecsTab(recorderSnapshot.savedFiles.size),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 8.sp,
-                                    color = if (recsSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                                ),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                    if (prefs.enableClipVault && !redactLockscreen) {
-                        val clipsSelected = activeSubTab == FullPanelSubTab.CLIPS
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    activeSubTab = if (clipsSelected) FullPanelSubTab.EVENT else FullPanelSubTab.CLIPS
-                                }
-                                .testTag("full_panel_clips_tab"),
-                            shape = RoundedCornerShape(50),
-                            color = if (clipsSelected) accentColor else NothingSurfaceElevated,
-                            border = BorderStroke(1.dp, if (clipsSelected) accentColor else NothingBorder),
-                        ) {
-                            Text(
-                                text = strings.fullClipsTab(state.clipVault.size),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 8.sp,
-                                    color = if (clipsSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                                ),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                    if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
-                        val histSelected = activeSubTab == FullPanelSubTab.HISTORY
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    activeSubTab = if (histSelected) FullPanelSubTab.EVENT else FullPanelSubTab.HISTORY
-                                }
-                                .testTag("full_panel_alerts_tab"),
-                            shape = RoundedCornerShape(50),
-                            color = if (histSelected) accentColor else NothingSurfaceElevated,
-                            border = BorderStroke(1.dp, if (histSelected) accentColor else NothingBorder),
-                        ) {
-                            Text(
-                                text = strings.fullAlertsTab(state.recentNotifications.size),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 8.sp,
-                                    color = if (histSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                                ),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Settings,
                     contentDescription = strings.settingsCd,
-                    size = 34.dp,
+                    size = 30.dp,
                     onClick = callbacks::onOpenAppSettings,
                 )
                 IslandRoundControlButton(
                     icon = Icons.Rounded.Close,
                     contentDescription = strings.collapseLabel,
-                    size = 34.dp,
+                    size = 30.dp,
                     onClick = callbacks::onCollapse,
                 )
+            }
+        }
+
+        // Dedicated Sub-Tabs Strip (Event / Recs / Clips / Alerts)
+        val showSubTabs = !redactLockscreen && (hasRecsTab || prefs.enableClipVault || state.recentNotifications.isNotEmpty())
+        if (showSubTabs) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val eventSelected = activeSubTab == FullPanelSubTab.EVENT
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { activeSubTab = FullPanelSubTab.EVENT }
+                        .testTag("full_panel_event_tab"),
+                    shape = RoundedCornerShape(50),
+                    color = if (eventSelected) accentColor else NothingSurfaceElevated,
+                    border = BorderStroke(1.dp, if (eventSelected) accentColor else NothingBorder),
+                ) {
+                    Text(
+                        text = strings.fullEventTab,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 8.5.sp,
+                            fontWeight = if (eventSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (eventSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                if (hasRecsTab) {
+                    val recsSelected = activeSubTab == FullPanelSubTab.RECORDINGS
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                activeSubTab = if (recsSelected) FullPanelSubTab.EVENT else FullPanelSubTab.RECORDINGS
+                            }
+                            .testTag("full_panel_recordings_tab"),
+                        shape = RoundedCornerShape(50),
+                        color = if (recsSelected) accentColor else NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, if (recsSelected) accentColor else NothingBorder),
+                    ) {
+                        Text(
+                            text = strings.fullRecsTab(recorderSnapshot.savedFiles.size),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.5.sp,
+                                fontWeight = if (recsSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (recsSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                if (prefs.enableClipVault) {
+                    val clipsSelected = activeSubTab == FullPanelSubTab.CLIPS
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                activeSubTab = if (clipsSelected) FullPanelSubTab.EVENT else FullPanelSubTab.CLIPS
+                            }
+                            .testTag("full_panel_clips_tab"),
+                        shape = RoundedCornerShape(50),
+                        color = if (clipsSelected) accentColor else NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, if (clipsSelected) accentColor else NothingBorder),
+                    ) {
+                        Text(
+                            text = strings.fullClipsTab(state.clipVault.size),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.5.sp,
+                                fontWeight = if (clipsSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (clipsSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                if (state.recentNotifications.isNotEmpty()) {
+                    val histSelected = activeSubTab == FullPanelSubTab.HISTORY
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                activeSubTab = if (histSelected) FullPanelSubTab.EVENT else FullPanelSubTab.HISTORY
+                            }
+                            .testTag("full_panel_alerts_tab"),
+                        shape = RoundedCornerShape(50),
+                        color = if (histSelected) accentColor else NothingSurfaceElevated,
+                        border = BorderStroke(1.dp, if (histSelected) accentColor else NothingBorder),
+                    ) {
+                        Text(
+                            text = strings.fullAlertsTab(state.recentNotifications.size),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.5.sp,
+                                fontWeight = if (histSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (histSelected && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -2939,83 +3588,100 @@ private fun FullPanelContent(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .padding(vertical = 8.dp),
+                .weight(1f),
             color = NothingCharcoal.copy(alpha = 0.88f),
             shape = RoundedCornerShape(22.dp),
             border = BorderStroke(1.dp, NothingBorder),
         ) {
             val primary = state.primaryEvent
-            when {
-                activeSubTab == FullPanelSubTab.RECORDINGS && hasRecsTab && !redactLockscreen -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp),
-                    ) {
-                        RecordingsHistoryCard(
-                            snapshot = recorderSnapshot,
+            val resolvedTab = when {
+                activeSubTab == FullPanelSubTab.RECORDINGS && hasRecsTab && !redactLockscreen -> FullPanelSubTab.RECORDINGS
+                activeSubTab == FullPanelSubTab.CLIPS && prefs.enableClipVault && !redactLockscreen -> FullPanelSubTab.CLIPS
+                activeSubTab == FullPanelSubTab.HISTORY && !redactLockscreen && state.recentNotifications.isNotEmpty() -> FullPanelSubTab.HISTORY
+                else -> FullPanelSubTab.EVENT
+            }
+            AnimatedContent(
+                targetState = resolvedTab to (primary?.id ?: "standby"),
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    (fadeIn(tabContentSpec) + scaleIn(initialScale = 0.97f, animationSpec = tabContentSpec)) togetherWith
+                        (fadeOut(tabContentSpec) + scaleOut(targetScale = 0.98f, animationSpec = tabContentSpec))
+                },
+                label = "full_panel_center_card",
+            ) { (tab, _) ->
+                when {
+                    tab == FullPanelSubTab.RECORDINGS -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                        ) {
+                            RecordingsHistoryCard(
+                                snapshot = recorderSnapshot,
+                                accentColor = accentColor,
+                                onToggleRecord = callbacks::onToggleRecording,
+                                onStopRecord = callbacks::onStopRecording,
+                                onTogglePlayback = callbacks::onToggleRecordingPlayback,
+                                onShare = callbacks::onShareRecording,
+                                onDelete = callbacks::onDeleteRecording,
+                                maxVisibleItems = 8,
+                                compactHeader = true,
+                            )
+                        }
+                    }
+                    tab == FullPanelSubTab.CLIPS -> {
+                        ClipVaultPanelCard(
+                            items = state.clipVault,
+                            pendingUndoItems = state.pendingClipVaultUndo,
                             accentColor = accentColor,
-                            onToggleRecord = callbacks::onToggleRecording,
-                            onStopRecord = callbacks::onStopRecording,
-                            onTogglePlayback = callbacks::onToggleRecordingPlayback,
-                            onShare = callbacks::onShareRecording,
-                            onDelete = callbacks::onDeleteRecording,
-                            maxVisibleItems = 8,
-                            compactHeader = true,
+                            redactLockscreen = redactLockscreen,
+                            callbacks = callbacks,
+                            onDone = { activeSubTab = FullPanelSubTab.EVENT },
                         )
                     }
-                }
-                activeSubTab == FullPanelSubTab.CLIPS && prefs.enableClipVault && !redactLockscreen -> {
-                    ClipVaultPanelCard(
-                        items = state.clipVault,
-                        pendingUndoItems = state.pendingClipVaultUndo,
-                        accentColor = accentColor,
-                        redactLockscreen = redactLockscreen,
-                        callbacks = callbacks,
-                        onDone = { activeSubTab = FullPanelSubTab.EVENT },
-                    )
-                }
-                activeSubTab == FullPanelSubTab.HISTORY && !redactLockscreen && state.recentNotifications.isNotEmpty() -> {
-                    RecentNotificationsHistoryCard(
-                        notifications = state.recentNotifications,
-                        accentColor = accentColor,
-                        redactLockscreen = false,
-                        callbacks = callbacks,
-                        onDone = { activeSubTab = FullPanelSubTab.EVENT },
-                    )
-                }
-                primary != null -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        InteractiveExpandedContent(
-                            event = primary,
+                    tab == FullPanelSubTab.HISTORY -> {
+                        RecentNotificationsHistoryCard(
+                            notifications = state.recentNotifications,
+                            accentColor = accentColor,
+                            redactLockscreen = false,
+                            callbacks = callbacks,
+                            onDone = { activeSubTab = FullPanelSubTab.EVENT },
+                        )
+                    }
+                    primary != null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            InteractiveExpandedContent(
+                                event = primary,
+                                state = state,
+                                prefs = prefs,
+                                accentColor = accentColor,
+                                callbacks = callbacks,
+                                forceFullVisualizer = forceFullVisualizer,
+                                visualizerBandsFlow = visualizerBandsFlow,
+                                allowInternalScroll = false,
+                            )
+                        }
+                    }
+                    else -> {
+                        StandbyTelemetryCard(
                             state = state,
                             prefs = prefs,
                             accentColor = accentColor,
-                            callbacks = callbacks,
-                            forceFullVisualizer = forceFullVisualizer,
+                            onExecuteShortcut = callbacks::onExecuteStandbyShortcut,
+                            onShowHistory = if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
+                                { activeSubTab = FullPanelSubTab.HISTORY }
+                            } else {
+                                null
+                            },
+                            onSelectRingerProfile = callbacks::onSelectRingerProfile,
+                            onToggleDnd = callbacks::onToggleDnd,
                         )
                     }
-                }
-                else -> {
-                    StandbyTelemetryCard(
-                        state = state,
-                        prefs = prefs,
-                        accentColor = accentColor,
-                        onExecuteShortcut = callbacks::onExecuteStandbyShortcut,
-                        onShowHistory = if (state.recentNotifications.isNotEmpty() && !redactLockscreen) {
-                            { activeSubTab = FullPanelSubTab.HISTORY }
-                        } else {
-                            null
-                        },
-                        onSelectRingerProfile = callbacks::onSelectRingerProfile,
-                        onToggleDnd = callbacks::onToggleDnd,
-                    )
                 }
             }
         }
@@ -3024,7 +3690,6 @@ private fun FullPanelContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 6.dp)
                 .testTag("full_panel_pause_bar"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -3132,24 +3797,107 @@ private fun FullPanelContent(
             }
         }
 
+        // 1-Tap Quick Timer / Pomodoro Presets strip (with inline Repeat-Last action when available)
+        val hasLastTimer = state.lastTimerDurationSec > 0L
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (hasLastTimer) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .testTag("full_panel_timer_presets_row"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasLastTimer) {
+                val lastChipLabel = state.lastTimerLabel.ifBlank {
+                    InternalTimerEngine.formatDuration(state.lastTimerDurationSec * 1000L)
+                }
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { callbacks.onRepeatLastTimer() }
+                        .testTag("timer_repeat_last_button"),
+                    shape = RoundedCornerShape(50),
+                    color = accentColor.copy(alpha = 0.2f),
+                    border = BorderStroke(0.9.dp, accentColor),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Replay,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = strings.timerRepeatLastBtn(lastChipLabel),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NothingWhite,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            listOf(
+                Triple(60L, strings.timerPreset1m, "panel_timer_preset_1m"),
+                Triple(300L, strings.timerPreset5m, "panel_timer_preset_5m"),
+                Triple(600L, strings.timerPreset10m, "panel_timer_preset_10m"),
+                Triple(1500L, strings.timerPreset25m, "panel_timer_preset_25m"),
+            ).forEach { (secs, chipLabel, tag) ->
+                Surface(
+                    modifier = Modifier
+                        .then(if (hasLastTimer) Modifier else Modifier.weight(1f))
+                        .clip(RoundedCornerShape(50))
+                        .clickable { callbacks.onStartQuickTimer(secs, "${strings.timerFallbackLabel} $chipLabel") }
+                        .testTag(tag),
+                    shape = RoundedCornerShape(50),
+                    color = NothingSurfaceElevated,
+                    border = BorderStroke(0.8.dp, NothingBorder),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = if (hasLastTimer) 10.dp else 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = chipLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                color = NothingWhite,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         // Quick Tools Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             IslandPillActionButton(
-                label = strings.standbyQuick5m,
-                icon = Icons.Rounded.Timer,
-                backgroundColor = NothingSurfaceElevated,
-                contentColor = NothingWhite,
-                modifier = Modifier.weight(1f),
-                onClick = { callbacks.onStartQuickTimer(300L, strings.hudQuick5mLabel) },
-            )
-            IslandPillActionButton(
                 label = strings.standbyQuickFocus,
                 icon = Icons.Rounded.Bolt,
                 backgroundColor = NothingSurfaceElevated,
                 contentColor = NothingWhite,
+                height = 34.dp,
                 modifier = Modifier.weight(1f),
                 onClick = callbacks::onStartPomodoro,
             )
@@ -3158,6 +3906,7 @@ private fun FullPanelContent(
                 icon = if (state.isTorchOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
                 backgroundColor = if (state.isTorchOn) accentColor else NothingSurfaceElevated,
                 contentColor = if (state.isTorchOn && accentColor == NothingWhite) NothingObsidian else NothingWhite,
+                height = 34.dp,
                 modifier = Modifier.weight(1f),
                 onClick = callbacks::onToggleFlashlight,
             )
@@ -3166,6 +3915,7 @@ private fun FullPanelContent(
                 icon = Icons.Rounded.Mic,
                 backgroundColor = NothingSurfaceElevated,
                 contentColor = accentColor,
+                height = 34.dp,
                 modifier = Modifier.weight(1f),
                 onClick = callbacks::onToggleRecording,
             )
@@ -3180,6 +3930,7 @@ private fun ExpandedHeaderHandleStrip(
     accentColor: Color,
     callbacks: IslandActionCallbacks,
 ) {
+    val strings = LocalAppStrings.current.island
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -3214,22 +3965,21 @@ private fun ExpandedHeaderHandleStrip(
 
         Box(
             modifier = Modifier
-                .width(30.dp)
+                .width(28.dp)
                 .height(3.dp)
                 .clip(RoundedCornerShape(50))
                 .background(NothingBorder),
         )
 
-        if (state.activeEvents.size > 1) {
-            val strings = LocalAppStrings.current.island
-            val currentIdx = state.activeEvents.indexOfFirst { it.id == event.id }.coerceAtLeast(0) + 1
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (state.activeEvents.size > 1) {
+                val currentIdx = state.activeEvents.indexOfFirst { it.id == event.id }.coerceAtLeast(0) + 1
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .clickable { callbacks.onCyclePreviousEvent() },
                     contentAlignment = Alignment.Center,
@@ -3251,7 +4001,7 @@ private fun ExpandedHeaderHandleStrip(
                 )
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .clickable { callbacks.onCycleNextEvent() },
                     contentAlignment = Alignment.Center,
@@ -3264,8 +4014,38 @@ private fun ExpandedHeaderHandleStrip(
                     )
                 }
             }
-        } else {
-            Spacer(modifier = Modifier.width(36.dp))
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(if (state.isExpandedPinned) accentColor.copy(alpha = 0.22f) else NothingSurfaceElevated.copy(alpha = 0.7f))
+                    .clickable { callbacks.onToggleExpandedPinned() }
+                    .testTag("expanded_pin_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = if (state.isExpandedPinned) strings.unpinExpandedCd else strings.pinExpandedCd,
+                    tint = if (state.isExpandedPinned) accentColor else NothingGrayLight,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(NothingSurfaceElevated.copy(alpha = 0.7f))
+                    .clickable { callbacks.onCollapse() }
+                    .testTag("expanded_collapse_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = strings.collapseLabel,
+                    tint = NothingGrayLight,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         }
     }
 }
@@ -3658,10 +4438,8 @@ internal fun IslandRoundControlButton(
     size: Dp = 42.dp,
 ) {
     Surface(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier.size(size),
         shape = CircleShape,
         color = containerColor,
     ) {
@@ -3684,10 +4462,11 @@ internal fun IslandPillActionButton(
     contentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    height: Dp = 38.dp,
 ) {
     Surface(
         modifier = modifier
-            .height(38.dp)
+            .height(height)
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
@@ -3725,6 +4504,75 @@ private fun bluetoothIcon(kind: BluetoothDeviceKind): ImageVector = when (kind) 
     else -> Icons.Rounded.Bluetooth
 }
 
+@Composable
+private fun CapsuleAudioVisualizer(
+    isPlaying: Boolean,
+    accentColor: Color,
+    style: VisualizerStyle,
+    enableAnimation: Boolean,
+    useRealAudio: Boolean,
+    fallbackBands: List<Float>,
+    visualizerBandsFlow: StateFlow<List<Float>>?,
+    modifier: Modifier = Modifier,
+) {
+    val liveBands = if (useRealAudio && visualizerBandsFlow != null) {
+        visualizerBandsFlow.collectAsState().value
+    } else if (useRealAudio) {
+        fallbackBands
+    } else {
+        emptyList()
+    }
+    when (style) {
+        VisualizerStyle.CLASSIC_FFT -> ClassicAudioVisualizerBars(
+            isPlaying = isPlaying,
+            accentColor = accentColor,
+            enableAnimation = enableAnimation,
+            spectrumBands = liveBands,
+            modifier = modifier,
+        )
+        VisualizerStyle.DOT_MATRIX_EQ,
+        VisualizerStyle.CAPSULE_PULSE_GLOW -> DotMatrixEqualizer(
+            isPlaying = isPlaying,
+            accentColor = accentColor,
+            enableAnimation = enableAnimation,
+            spectrumBands = liveBands,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun CapsulePerimeterPulseHalo(
+    enabled: Boolean,
+    glowColor: Color,
+    shape: RoundedCornerShape,
+    visualizerBandsFlow: StateFlow<List<Float>>?,
+    fallbackBands: List<Float>,
+    isPlaying: Boolean,
+    hasVipOrGlyph: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (!enabled) return
+    val liveBands = if (isPlaying && visualizerBandsFlow != null) {
+        visualizerBandsFlow.collectAsState().value
+    } else if (isPlaying) {
+        fallbackBands
+    } else {
+        emptyList()
+    }
+    val peakEnergy = liveBands.maxOrNull()?.coerceIn(0f, 1f) ?: if (isPlaying) 0.55f else 0.7f
+    val haloAlpha = if (hasVipOrGlyph) 0.62f else (0.24f + peakEnergy * 0.48f).coerceIn(0.24f, 0.78f)
+    Box(
+        modifier = modifier
+            .border(
+                width = if (hasVipOrGlyph) 2.2.dp else 1.8.dp,
+                color = glowColor.copy(alpha = haloAlpha),
+                shape = shape,
+            )
+            .testTag("capsule_contour_pulse_halo"),
+    )
+}
+
 private fun systemExtraIcon(kind: SystemExtraKind): ImageVector = when (kind) {
     SystemExtraKind.ALARM -> Icons.Rounded.Alarm
     SystemExtraKind.DOWNLOAD -> Icons.Rounded.Download
@@ -3732,5 +4580,6 @@ private fun systemExtraIcon(kind: SystemExtraKind): ImageVector = when (kind) {
     SystemExtraKind.RINGER_MODE -> Icons.Rounded.NotificationsOff
     SystemExtraKind.FLASHLIGHT -> Icons.Rounded.FlashlightOn
     SystemExtraKind.NETWORK_SPEED -> Icons.Rounded.Speed
+    SystemExtraKind.SHELF -> Icons.Rounded.Bookmark
     else -> Icons.Rounded.Bolt
 }

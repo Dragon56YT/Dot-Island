@@ -3,6 +3,7 @@ package com.example.core.system
 import android.app.PendingIntent
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.LiveActivityKind
+import com.example.domain.model.ProgressSegmentSpec
 import com.example.ui.i18n.AppStringsEn
 import com.example.ui.i18n.ServiceStrings
 import java.util.Locale
@@ -73,6 +74,9 @@ object LiveActivityParser {
         body: String,
         subText: String = "",
         progressFraction: Float? = null,
+        progressSegments: List<ProgressSegmentSpec> = emptyList(),
+        progressPoints: List<Float> = emptyList(),
+        isIndeterminateProgress: Boolean = false,
         isOngoing: Boolean = false,
         contentIntent: PendingIntent? = null,
         sbnKey: String? = null,
@@ -102,6 +106,9 @@ object LiveActivityParser {
             body = body,
             combined = combined,
             progressFraction = progressFraction,
+            progressSegments = progressSegments,
+            progressPoints = progressPoints,
+            isIndeterminateProgress = isIndeterminateProgress,
             isOngoing = isOngoing,
             contentIntent = contentIntent,
             sbnKey = sbnKey,
@@ -115,6 +122,9 @@ object LiveActivityParser {
             body = body,
             combined = combined,
             progressFraction = progressFraction,
+            progressSegments = progressSegments,
+            progressPoints = progressPoints,
+            isIndeterminateProgress = isIndeterminateProgress,
             isOngoing = isOngoing,
             contentIntent = contentIntent,
             sbnKey = sbnKey,
@@ -184,6 +194,9 @@ object LiveActivityParser {
         body: String,
         combined: String,
         progressFraction: Float?,
+        progressSegments: List<ProgressSegmentSpec>,
+        progressPoints: List<Float>,
+        isIndeterminateProgress: Boolean,
         isOngoing: Boolean,
         contentIntent: PendingIntent?,
         sbnKey: String?,
@@ -222,6 +235,9 @@ object LiveActivityParser {
             primaryMetric = gate?.let { "${strings.liveGatePrefix}$it" } ?: (eta ?: flightLabel),
             secondaryTag = badge,
             progress = progressFraction?.coerceIn(0f, 1f),
+            progressSegments = progressSegments,
+            progressPoints = progressPoints,
+            isIndeterminateProgress = isIndeterminateProgress,
             statusBadge = badge,
             appName = appName,
             packageName = packageName,
@@ -239,6 +255,9 @@ object LiveActivityParser {
         body: String,
         combined: String,
         progressFraction: Float?,
+        progressSegments: List<ProgressSegmentSpec>,
+        progressPoints: List<Float>,
+        isIndeterminateProgress: Boolean,
         isOngoing: Boolean,
         contentIntent: PendingIntent?,
         sbnKey: String?,
@@ -281,6 +300,9 @@ object LiveActivityParser {
             primaryMetric = eta ?: "$pct%",
             secondaryTag = badge,
             progress = stageFraction,
+            progressSegments = progressSegments,
+            progressPoints = progressPoints,
+            isIndeterminateProgress = isIndeterminateProgress,
             statusBadge = badge,
             appName = appName,
             packageName = packageName,

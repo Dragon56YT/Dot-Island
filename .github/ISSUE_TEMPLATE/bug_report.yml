@@ -1,12 +1,12 @@
 name: Bug Report
-description: Report a crash, overlay alignment glitch, OTA error, or unexpected behavior
+description: Report a crash, overlay/cutout alignment glitch, Live Update parsing issue, or unexpected behavior
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping make **Dot Island** better! Tip: Open **Dot Island → System → Export Diagnostics → Copy** to grab your device, cutout, permission, and version info in one tap.
+        Thanks for helping make **Dot Island** better! Tip: Open **Dot Island → System → Full Support Diagnostics → Copy diagnostics** to attach your device model, DisplayCutout telemetry, permission status, and build info in one tap.
 
   - type: textarea
     id: description
@@ -22,7 +22,7 @@ body:
       label: Steps to reproduce
       placeholder: |
         1. Enable...
-        2. Open app...
+        2. Rotate to landscape / open app / share to Shelf...
         3. Tap capsule...
     validations:
       required: true
@@ -31,7 +31,7 @@ body:
     id: device_info
     attributes:
       label: Device Model & Android / Nothing OS Version
-      placeholder: "e.g. Nothing Phone (3a) · Nothing OS 3.1 / Android 15"
+      placeholder: "e.g. Nothing Phone (3a) · Nothing OS 3.2 / Android 15 or 16"
     validations:
       required: true
 
@@ -39,13 +39,13 @@ body:
     id: app_version
     attributes:
       label: Dot Island Version
-      placeholder: "e.g. v1.2 (Build 6)"
+      placeholder: "e.g. v1.3 (Build 7)"
     validations:
       required: true
 
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics Markdown (System → Copy Diagnostics)
+      label: Diagnostics Markdown (System → Copy diagnostics)
       description: Paste the diagnostics report here if available (contains no personal notifications or tokens).
       render: markdown

@@ -203,6 +203,10 @@ data class HomeStrings(
     val pausedBannerTitle: (Int) -> String,
     val pausedBannerSub: String,
     val resumeCapsuleBtn: String,
+    val quickDesignChip: String,
+    val quickPause15mChip: String,
+    val quickDemoChip: String,
+    val tryDemoBtn: String,
 )
 
 data class AppearanceStrings(
@@ -263,6 +267,24 @@ data class AppearanceStrings(
     val quickBundlesSubtitle: String,
     val bundleAppliedFeedback: (String) -> String,
     val resetFeedback: String,
+    val visualizerStyleTitle: String,
+    val edgeVipGlowLabel: String,
+    val edgeVipGlowDesc: String,
+    val jumpBundles: String,
+    val jumpPresets: String,
+    val jumpGeometry: String,
+    val jumpGlass: String,
+    val jumpEffects: String,
+    val previewCompactBtn: String,
+    val previewAutoBtn: String,
+    val previewControlsBtn: String,
+    val previewPanelBtn: String,
+    val outdoorContrastLabel: String,
+    val outdoorContrastDesc: String,
+    val undoAdjustmentBtn: String,
+    val undoAppliedFeedback: String,
+    val visualizerComparatorTitle: String,
+    val visualizerComparatorSub: String,
 )
 
 data class CalibratorStrings(
@@ -302,6 +324,8 @@ data class CalibratorStrings(
     val cutoutTelemetrySummary: (String, Float, Float) -> String,
     val autoCalibratedToast: String,
     val autoCalibrateFallbackToast: String,
+    val undoAdjustmentBtn: String,
+    val presetSafeHint: String,
 )
 
 data class AppsStrings(
@@ -339,6 +363,9 @@ data class AppsStrings(
     val closeBtn: String,
     val backCd: String,
     val clearSearchCd: String,
+    val searchMatchesCount: (Int) -> String,
+    val expandRuleCd: String,
+    val collapseRuleCd: String,
 )
 
 data class BehaviorStrings(
@@ -533,6 +560,16 @@ data class BehaviorStrings(
     val moduleBatteryBtDesc: String,
     val searchPlaceholder: String,
     val searchEmptyState: (String) -> String,
+    val contextSmartGesturesLabel: String,
+    val contextSmartGesturesDesc: String,
+    val smartFullscreenLabel: String,
+    val smartFullscreenDesc: String,
+    val shareShelfLabel: String,
+    val shareShelfDesc: String,
+    val nextTabFmt: (String) -> String,
+    val searchMatchesCount: (Int) -> String,
+    val filterAllCategories: String,
+    val filterModifiedOnly: String,
 )
 
 data class LabStrings(
@@ -635,6 +672,13 @@ data class LabStrings(
     val clearDemosBtn: String,
     val recDeletedUndoPrompt: (String) -> String,
     val undoActionLabel: String,
+    val jumpTools: String,
+    val jumpDemos: String,
+    val jumpPhysics: String,
+    val jumpGuide: String,
+    val permsReadyBanner: String,
+    val permsMissingBanner: String,
+    val permsFixBtn: String,
 )
 
 data class SystemStrings(
@@ -828,6 +872,18 @@ data class SystemStrings(
     val openRepoBtn: String,
     val reportBugBtn: String,
     val suggestFeatureBtn: String,
+    val searchMatchesCount: (Int) -> String,
+    val filterAll: String,
+    val filterPending: String,
+    val filterGranted: String,
+    val filterTools: String,
+    val diagSummaryCardTitle: String,
+    val diagSummaryVersionLabel: String,
+    val diagSummaryPermsLabel: String,
+    val diagSummaryCutoutLabel: String,
+    val diagSummaryCertLabel: String,
+    val diagSummaryReadyVal: String,
+    val diagSummaryPendingVal: String,
 )
 
 data class OtaStrings(
@@ -1048,6 +1104,38 @@ data class IslandStrings(
     val alertsFilterVip: String,
     val undoBtnLabel: String,
     val clipVaultPendingUndo: (Int) -> String,
+    val shelfPinnedTag: String,
+    val shelfSavedToast: String,
+    val timerSnoozedHud: String,
+    val callMutedHud: String,
+    val callUnmutedHud: String,
+    val callSpeakerOnHud: String,
+    val callSpeakerOffHud: String,
+    val callMuteBtn: String,
+    val callUnmuteBtn: String,
+    val callSpeakerBtn: String,
+    val timerSnooze5mBtn: String,
+    val timerSilenceBtn: String,
+    val timerRenameBtn: String,
+    val timerRenameHint: String,
+    val timerSaveNameBtn: String,
+    val timerPreset1m: String,
+    val timerPreset5m: String,
+    val timerPreset10m: String,
+    val timerPreset25m: String,
+    val lyricsExpandBtn: String,
+    val lyricsCollapseBtn: String,
+    val lyricsSearchBtn: String,
+    val mediaHistoryBtn: String,
+    val mediaHistoryHeader: String,
+    val shelfHeaderTag: String,
+    val shelfOpenLinkBtn: String,
+    val shelfCopyBtn: String,
+    val pinExpandedCd: String,
+    val unpinExpandedCd: String,
+    val fullEventTab: String,
+    val timerQuickRenamePresets: List<String>,
+    val timerRepeatLastBtn: (String) -> String,
 )
 
 data class ServiceStrings(
@@ -1125,4 +1213,9 @@ data class ServiceStrings(
     val demoFlightBadge: String,
     val demoCallActiveSub: String,
     val demoScenarioLabel: (DemoScenario) -> String,
+    val shelfDisabledNotice: String,
+    val shelfNothingToPin: String,
+    val shelfVaultSource: String,
+    val shelfDefaultTitle: String,
+    val shelfPinnedToast: String,
 )

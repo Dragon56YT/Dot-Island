@@ -125,6 +125,82 @@ enum class CapsuleDensity(
     }
 }
 
+enum class VisualizerStyle(
+    val label: String,
+    val description: String,
+) {
+    CLASSIC_FFT(
+        "Classic Bars",
+        "Sharp vertical equalizer bars reacting to live playback energy",
+    ),
+    DOT_MATRIX_EQ(
+        "Dot Matrix EQ",
+        "Pixelated Nothing-style LED dot grid visualizer",
+    ),
+    CAPSULE_PULSE_GLOW(
+        "Contour Pulse",
+        "Minimal spectrum paired with a luminous capsule perimeter glow",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            CLASSIC_FFT -> "Barras clásicas"
+            DOT_MATRIX_EQ -> "Matriz de puntos"
+            CAPSULE_PULSE_GLOW -> "Pulso en contorno"
+        }
+        AppLanguage.PORTUGUESE_BR -> when (this) {
+            CLASSIC_FFT -> "Barras clássicas"
+            DOT_MATRIX_EQ -> "Matriz de pontos"
+            CAPSULE_PULSE_GLOW -> "Pulso no contorno"
+        }
+        AppLanguage.FRENCH -> when (this) {
+            CLASSIC_FFT -> "Barres classiques"
+            DOT_MATRIX_EQ -> "Matrice à points"
+            CAPSULE_PULSE_GLOW -> "Halo de contour"
+        }
+        AppLanguage.GERMAN -> when (this) {
+            CLASSIC_FFT -> "Klassische Balken"
+            DOT_MATRIX_EQ -> "Punktmatrix-EQ"
+            CAPSULE_PULSE_GLOW -> "Kontur-Puls"
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            CLASSIC_FFT -> "Barre classiche"
+            DOT_MATRIX_EQ -> "Matrice a punti"
+            CAPSULE_PULSE_GLOW -> "Impulso contorno"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            CLASSIC_FFT -> "Barras verticales nítidas sincronizadas con el ritmo real"
+            DOT_MATRIX_EQ -> "Cuadrícula de píxeles LED estilo Nothing para el ecualizador"
+            CAPSULE_PULSE_GLOW -> "Espectro minimalista con pulso luminoso alrededor del borde"
+        }
+        AppLanguage.PORTUGUESE_BR -> when (this) {
+            CLASSIC_FFT -> "Barras verticais nítidas sincronizadas com o áudio"
+            DOT_MATRIX_EQ -> "Grade de pixels LED estilo Nothing para o equalizador"
+            CAPSULE_PULSE_GLOW -> "Espectro minimalista com pulso luminoso na borda"
+        }
+        AppLanguage.FRENCH -> when (this) {
+            CLASSIC_FFT -> "Barres verticales nettes synchronisées sur l'énergie audio"
+            DOT_MATRIX_EQ -> "Grille de pixels LED style Nothing pour l'égaliseur"
+            CAPSULE_PULSE_GLOW -> "Spectre minimaliste avec halo lumineux sur le contour"
+        }
+        AppLanguage.GERMAN -> when (this) {
+            CLASSIC_FFT -> "Klare vertikale Balken passend zur Musikenergie"
+            DOT_MATRIX_EQ -> "Pixeliges Nothing-LED-Punktraster für den Equalizer"
+            CAPSULE_PULSE_GLOW -> "Minimalistisches Spektrum mit sanftem Randleuchten"
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            CLASSIC_FFT -> "Barre verticali nitide sincronizzate col ritmo musicale"
+            DOT_MATRIX_EQ -> "Griglia pixel LED stile Nothing per l'equalizzatore"
+            CAPSULE_PULSE_GLOW -> "Spettro minimale con impulso luminoso sul bordo"
+        }
+    }
+}
+
 enum class LandscapeBehavior(
     val label: String,
     val description: String,
@@ -1570,6 +1646,16 @@ data class IslandPreferences(
     val deviceProfileId: String = "auto",
     val compactDoubleTapAction: CompactDoubleTapAction = CompactDoubleTapAction.OFF,
     val compactHorizontalSwipeAction: CompactSwipeAction = CompactSwipeAction.AUTO_CYCLE_OR_MEDIA,
+
+    // v1.3 Visualizers, Context Smart Gestures, Fullscreen Auto-Suppression & Share Shelf
+    val visualizerStyle: VisualizerStyle = VisualizerStyle.DOT_MATRIX_EQ,
+    val enableEdgeVipGlow: Boolean = true,
+    val enableContextSmartGestures: Boolean = true,
+    val enableSmartFullscreenSuppression: Boolean = true,
+    val enableShareShelf: Boolean = true,
+    val enableOutdoorHighContrast: Boolean = false,
+    val lastSeenAppVersionCode: Int = 0,
+    val lastFeedbackPromptVersionCode: Int = 0,
 
     // Per-app & Content Filters
     val blockedNotificationPackages: Set<String> = emptySet(),

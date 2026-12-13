@@ -4,20 +4,21 @@
 
 # DOT ISLAND
 
-**A native Dynamic Island & Glyph Sync capsule for Nothing OS & Android.**  
-Turn your camera punch-hole into an interactive, physics-driven hub for calls, music, timers, 2FA codes, voice notes, and rear Glyph LEDs — **100% on-device, zero telemetry, no accounts.**
+**A native Dynamic Island, Android 16 Live Updates & Glyph Sync capsule for Nothing OS & Android.**  
+Turn your camera punch-hole into an interactive, physics-driven hub for calls, music & synced lyrics, timers, 2FA codes, Live Updates, Share Shelf pins, voice notes, and rear Glyph LEDs — **100% on-device, zero telemetry, no accounts.**
 
-[![Version](https://img.shields.io/badge/version-v1.2%20(Build%206)-D71921?style=for-the-badge)](https://github.com/Dragon56YT/Dot-Island/releases)
+[![Version](https://img.shields.io/badge/version-v1.3%20(Build%207)-D71921?style=for-the-badge)](https://github.com/Dragon56YT/Dot-Island/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20M3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Android](https://img.shields.io/badge/Android-SDK%2024%20→%2036-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://developer.android.com)
-[![Languages](https://img.shields.io/badge/Languages-6%20Built--in-0A84FF?style=for-the-badge)](#-community-translations-i18n)
+[![Android](https://img.shields.io/badge/Android-SDK%2024%20→%2036%20(Android%2016)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://developer.android.com)
+[![Tests](https://img.shields.io/badge/Tests-18%20Suites%20%2F%20156%20Passing-0A84FF?style=for-the-badge)](#-local-build--test-commands)
+[![Languages](https://img.shields.io/badge/Languages-6%20Built--in-111111?style=for-the-badge)](#-community-translations-i18n)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-white?style=for-the-badge)](LICENSE)
 
-[**Download APK**](https://github.com/Dragon56YT/Dot-Island/releases) · [**Build Manually**](https://github.com/Dragon56YT/Dot-Island/actions/workflows/build-apk.yml) · [**Report a Bug**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=bug_report.yml) · [**Request Feature**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=feature_request.yml)
+[**Download v1.3 APK**](https://github.com/Dragon56YT/Dot-Island/releases/tag/v1.3) · [**All Releases**](https://github.com/Dragon56YT/Dot-Island/releases) · [**Build Manually**](https://github.com/Dragon56YT/Dot-Island/actions/workflows/build-apk.yml) · [**Report a Bug**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=bug_report.yml) · [**Request Feature**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=feature_request.yml)
 
 ---
 
-[What is Dot Island?](#-what-is-dot-island) · [Features](#-feature-tour) · [Install & Permissions](#-installation--android-1416-setup) · [Languages](#-community-translations-i18n) · [Changelog](#-changelog) · [Developer Guide](#-developer--architecture-guide)
+[What is Dot Island?](#-what-is-dot-island) · [What's New in v1.3](#-whats-new-in-v13) · [Feature Tour](#-feature-tour) · [Install & Permissions](#-installation--android-1416-setup) · [Languages](#-community-translations-i18n) · [Changelog](#-changelog) · [Developer Guide](#-developer--architecture-guide)
 
 </div>
 
@@ -29,9 +30,24 @@ Turn your camera punch-hole into an interactive, physics-driven hub for calls, m
 
 | Why use Dot Island? | How it works |
 | :--- | :--- |
-| **Interactive at a glance** | Control music, answer calls, inspect GPS turns, copy 2FA OTPs, or record voice memos without leaving your current app. |
-| **Designed for Nothing OS & Android** | Native rear **Glyph Progress Bar & VIP pulses** on Nothing phones plus hardware `DisplayCutout` calibration for any Android 7–16 device. |
-| **Zero-cloud privacy** | No internet tracking, no analytics, no accounts, and `canRetrieveWindowContent="false"`. Everything runs locally on your phone. |
+| **Interactive at a glance** | Control music, read 3-line synced lyrics, answer or mute calls, inspect segmented deliveries, copy 2FA OTPs, pin Share links, or launch timers without leaving your current app. |
+| **Built for Nothing OS & Android 16** | Native **Android 16 `ProgressStyle` Live Updates**, rear **Glyph Progress Bar & VIP pulses**, `90°/270°` rotation cutout docking, and 11 hardware cutout presets. |
+| **Zero-cloud privacy & battery discipline** | No internet tracking, no analytics, no accounts, `canRetrieveWindowContent="false"`, modular **Plugin Packs**, and idle sleep detaching. |
+
+---
+
+## What's New in v1.3
+
+> Upgrading from **v1.2 (Build 6)**? See the full [**v1.2 → v1.3 comparison**](#-changelog) or [**CHANGELOG.md**](CHANGELOG.md).
+
+- **Android 16 Live Updates (`Notification.ProgressStyle`) & Segmented Progress:** Parses native API 36 segmented bars, milestone dots, and indeterminate progress from deliveries, rides, downloads, and system updates — rendered inside the capsule and mirrored to the rear **Nothing Glyph Progress Bar**.
+- **1-Tap Timer Presets, Inline Rename & Repeat Last:** Launch **`1m` / `5m` / `10m` / `25m`** timers directly from the Full Panel, rename running or finished timers inline (with localized quick chips like *Pasta / Oven / Coffee*), **+5m Snooze / Silence** finished alerts, or **Repeat Last Timer** in one tap.
+- **Interactive Track History & 3-Line Synced Lyrics:** View previous, highlighted active, and upcoming synced `.lrc` lines inside the expanded media card, expand full lyrics, switch across your last **8 tracks** without duplicates, or tap **Search lyrics** if the player omits them.
+- **Share-to-Dot-Island Shelf (`ShareToIslandActivity`):** Share links, boarding passes, multi-item `ClipData`, or quick notes straight from Android's **Share Sheet** to pin them onto the island with one-tap **Open Link** (`http`/`https` validated) and **Copy**.
+- **Context-Aware Smart Gestures:** Double-tap or swipe gestures adapt to active context — snooze (`+5m`) or silence ringing timers/alarms, or toggle **Call Mute / Speakerphone** during active calls.
+- **Dot Matrix EQ, Contour Pulse Glow & Outdoor High Contrast:** Choose between **Classic FFT Bars**, **Dot Matrix EQ**, and **Capsule Contour Pulse Glow**, preview them live in the **Equalizer Comparator**, and enable **High-Contrast Outdoor Mode** (`1.5dp` crisp border + higher opacity) for sunlight legibility.
+- **Smart `90° / 270°` Cutout Docking & Fullscreen Game Suppression:** Dynamically re-anchors the floating capsule over the true left or right `DisplayCutout` on landscape rotation and auto-hides intrusive alerts during fullscreen games and PiP video.
+- **UX Polish, Performance & 17-Fix Bug Hunt Hardening:** Unified interactive preview bezel across Home, Appearance, Calibrator & Lab; responsive dual-pane tablet/foldable layouts; 15-step geometry Undo stack; collapsible per-app rule accordions; unified search bars with result counters; full `rememberReducedMotion()` compliance; `48dp` touch targets; and 17 stability/security fixes.
 
 ---
 
@@ -39,9 +55,9 @@ Turn your camera punch-hole into an interactive, physics-driven hub for calls, m
 
 ```text
   [ COMPACT ]  ──(Event / Swipe)──▶  [ AUTO-EXPANDED ]  ──(Tap)──▶  [ INTERACTIVE ]  ──(Long Press)──▶  [ FULL PANEL ]
-   Mini pill around                  Heads-up toast                   Media controls, lyrics,             Standby clock, 4 slots,
-   the punch-hole                    or split metaball                replies, OTP copy, timer            Clip Vault, Voice Notes,
-   (swipe L/R, 2x tap)               peek banner                      & turn-by-turn cards                Alerts history & pause
+   Mini pill around                  Heads-up toast,                  Media + 3-line lyrics,             Standby clock, 4 slots,
+   punch-hole or side                segmented progress               call mute/speaker, OTP,            1m/5m/10m/25m timers,
+   cutout (2x tap/swipe)             or metaball peek                 Shelf pin & inline rename          Clip Vault, Recs, Alerts
 ```
 
 ---
@@ -49,41 +65,39 @@ Turn your camera punch-hole into an interactive, physics-driven hub for calls, m
 ## Feature Tour
 
 ### Visual Capsule & Customization
-- **4 Dynamic Stages:** Smooth spring transitions (`ULTRA`, `BALANCED`, `SMOOTH`, custom speed & intensity) between Compact, Auto-Expanded, Interactive Controls, and Full Panel.
-- **Metaball Split Pill & Live Equalizer:** Liquid-bridge node splitting (`enableSplitPill` + `enableLiquidMetaball`) and a real-time **6-band FFT Audio Visualizer** synced to audio session `0`, paired with album-art color tinting and smooth marquee scrolling.
-- **AOD / Lockscreen Minimal Pure-OLED Mode:** High-contrast `#000000` / `#FFFFFF` capsule aesthetic on the lockscreen with periodic **anti-burn-in pixel shift**.
-- **3 Densities, 5 Accent Themes & 3 Quick Bundles:** Switch between `Mini`, `Standard`, and `XL` sizes, 5 accent palettes (`Nothing Red`, `Pure White`, `Cyber Amber`, `Matrix Cyan`, `Emerald Pulse`), or apply complete aesthetics in 1 tap (**AMOLED Minimal**, **Nothing Glass**, **Compact Pro**).
-- **Pinned Live Preview & Visual Calibrator:** Real-time bezel preview on Home and collapsible sticky preview in Appearance, plus a dedicated **Crosshair Drag Calibrator** with `DisplayCutout` hardware auto-alignment and **7 Nothing/CMF device presets** (*Phone (1), (2), (2a), (2a) Plus, (3a), (3a) Pro, CMF Phone 1*).
+- **4 Dynamic Stages:** Smooth spring transitions (`ULTRA`, `BALANCED`, `SMOOTH`, custom speed & intensity) between Compact, Auto-Expanded, Interactive Controls, and Full Panel, respecting Android's **Reduce Motion** preference.
+- **Metaball Split Pill & 3 Equalizer Modes:** Liquid-bridge node splitting (`enableSplitPill` + `enableLiquidMetaball`), **Dot Matrix EQ**, **Classic FFT Bars**, and **Capsule Contour Pulse Glow** with live **Equalizer Comparator** and album-art tinting.
+- **AOD / Lockscreen Pure-OLED & Outdoor Mode:** High-contrast `#000000` / `#FFFFFF` lockscreen capsule with periodic **anti-burn-in pixel shift**, plus **High-Contrast Outdoor Mode** for direct sunlight.
+- **3 Densities, 5 Accent Themes & 3 Quick Bundles:** Switch between `Mini`, `Standard`, and `XL` sizes, 5 accent palettes (`Nothing Red`, `Pure White`, `Cyber Amber`, `Matrix Cyan`, `Emerald Pulse`), or apply coordinated bundles in 1 tap (**AMOLED Minimal**, **Nothing Glass**, **Compact Pro**).
+- **Unified Live Preview, Undo Stack & 11 Device Cutout Presets:** Consistent `UnifiedIslandPreviewBezel` across Home, Appearance, Calibrator & Lab, a **15-step Geometry Undo stack**, crosshair drag calibration, hardware `DisplayCutout` auto-alignment, and **11 presets** (*Nothing Phone (1), (2), (2a), (2a) Plus, (3a), (3a) Pro, CMF Phone 1, Google Pixel 8/9, Samsung Galaxy S24/S25, OnePlus 12/13, Standard Center*).
 
-### Media, Calls, GPS & Live Context
-- **Extended Media Controller:** Album art, seekbar, track skip, **synced lyrics line** (`lyricsLine`), **1-tap Favorite / Like**, **Quick Audio Output Switcher**, queue counter badge, and **Bluetooth Battery Ring** in the compact pill.
-- **Calls & Navigation:** Answer/end call controls with elapsed chronometer, plus directional turn-by-turn GPS banners and ETA telemetry.
-- **Live Activities Parser:** Automatic compact & expanded cards for **Sports scores**, **Food/Package Deliveries**, and **Flights**.
-- **System HUDs & Telemetry:** Live edge-swipe **Volume (left)** and **Brightness (right)** overlays, **Network Speed Monitor** (`Rx/Tx`), Ringer/DND status banners, and **Optimal Charge Alarm** (`70%–100%`).
+### Media, Calls, Live Updates & Smart Context
+- **Extended Media Controller + Synced Lyrics + History:** Album art, seekbar, track skip, **3-line synced `.lrc` lyrics window** + full expandable lyrics drawer + **Search lyrics**, **Track History (last 8)**, **1-tap Like**, **Quick Audio Output Switcher**, and **Bluetooth Battery Ring**.
+- **Android 16 `ProgressStyle` & Live Activities:** Native segmented progress + milestones for rides/deliveries (Uber, Glovo, parcels), flights, sports scores, downloads, and system updates — synced to **Glyph Progress**.
+- **Calls & Turn-by-Turn GPS:** Answer/decline/end controls with elapsed timer, in-capsule **Mute** & **Speaker** toggles, and directional GPS banners.
+- **Smart Landscape (`90° / 270°`) & Fullscreen Shield:** Automatically docks to the physical side cutout in landscape and suppresses non-critical popups during fullscreen games or PiP.
+- **System HUDs & Telemetry:** Live edge-swipe **Volume (left)** and **Brightness (right)** overlays, **Network Speed Monitor** (`Rx/Tx`), Ringer/DND banners, and **Optimal Charge Alarm** (`70%–100%`).
 
 ### Productivity, Privacy & Smart Notifications
-- **Multi-Timer + Stopwatch + Pomodoro:** Run up to **4 simultaneous timers** or a **25/5 Pomodoro focus cycle** with optional **Auto-DND** and phase skipping.
-- **Internal Voice Recorder (`.m4a`):** Start/pause/stop voice memos from the capsule or LabTools, then **play, share via Android Share Sheet, or delete (with 4s Undo)** straight from the Full Panel.
-- **2FA OTP Detector & Clip Vault:** Automatically extracts incoming OTP verification codes for **1-tap Copy** and keeps your last 5 clips/quick notes inside a **searchable, filterable Clip Vault** (with 4s Undo clear).
-- **Quick Text & Voice Replies:** Editable localized quick-reply chips, inline keyboard input, and voice-to-text reply launcher (`VoiceReplyActivity`).
-- **"Solo Island" Notification Shield & Essential VIPs:** Suppress native Android heads-up banners while keeping calls/GPS/music intact, filter out spam keywords (`typing...`, etc.), throttle notification bursts, and pin VIP apps or senders to pulse persistently.
-- **Hardened Lockscreen Privacy:** Strict privacy masking (`privacyMaskOnLockscreen`) verified live against Android's `KeyguardManager` — hides sensitive bodies, Clip Vault, OTP actions, notification actions, quick replies, and voice notes while locked.
-- **Standby Card, Quick Pause & Tile:** 4 customizable Standby slots (built-in tools or any installed app), localized clock/date, **"Do Not Disturb Capsule" pause (`15m` / `1h`)**, and an Android **Quick Settings Tile** (`DotIslandTileService`).
+- **Multi-Timer + Stopwatch + Pomodoro + Quick Presets:** Up to **4 concurrent timers**, **1m / 5m / 10m / 25m** Full Panel presets, **inline timer renaming** (*Pasta / Oven / Coffee*), **Repeat Last Timer**, **+5m Snooze / Silence** on finished alerts, and **25/5 Pomodoro** with **Auto-DND**.
+- **Share Shelf Drop Zone & Clip Vault:** Pin URLs, boarding passes, or quick notes straight from Android's **Share Sheet** (`ShareToIslandActivity`), alongside automatic **2FA OTP** extraction and a searchable/filterable **5-item Clip Vault** (with 4s Undo).
+- **Internal Voice Recorder (`.m4a`):** Monotonic-clock (`elapsedRealtime`) recording from the capsule or LabTools with **play, share, and Undo delete** directly inside the Full Panel.
+- **Quick Text & Voice Replies:** Editable localized quick-reply chips, inline keyboard input, and voice dictation (`VoiceReplyActivity`).
+- **"Solo Island" Shield, Essential VIPs & Hardened Lockscreen Privacy:** Suppresses duplicate system heads-up banners, filters spam keywords, throttles bursts, pins VIP apps/contacts with rear Glyph pulses, and strictly gates sensitive content against live `KeyguardManager` checks while locked.
 
 ### Modular Control & Adaptive UI
-- **Plugin Packs:** Independently disable background engines (*Calls, Navigation, Media, Live Activities, Timers, Voice Recorder, Battery & Bluetooth, Network Speed*) to maximize battery life.
-- **Per-App Auto-Layout Profiles:** Automatically set apps to **Follow Global**, **Hide in App** (e.g. YouTube/Netflix while preserving calls), **Mini Capsule**, or **Full Visualizer** (e.g. Spotify), paired with searchable notification rules (`Global`, `Island Only`, `Blocked`).
-- **Configurable Compact Gestures:** Custom **Double-Tap** (*Off, Play/Pause, Flashlight, Camera, Copy Latest OTP, Open Full Panel*) and **Horizontal Swipe** (*Smart Cycle/Skip, Track Only, Cycle Events Only, Off*).
-- **Tablet & Foldable Responsive UI:** Uses `WindowSizeClass` to switch automatically from bottom bar to a side `NavigationRail` and dual-pane layouts on medium/expanded screens.
-- **System, JSON Backup, Diagnostics & OTA:** Export/Import/Copy full settings JSON (excluding private GitHub tokens), export a Markdown **Support Diagnostics** report (cutout, permissions, signing cert hash), and update safely via **GitHub OTA**.
+- **Plugin Packs:** Independently toggle background engines (*Calls, Navigation, Media, Live Activities, Timers, Voice Recorder, Battery & Bluetooth, Network Speed*).
+- **Searchable Per-App Accordion & Auto-Layout Profiles:** Collapsible per-app rule cards (`AppsScreen`) with **Global / Solo Island / Blocked** rules, **VIP** toggles, and per-app capsule profiles (**Follow Global**, **Hide in App**, **Mini Capsule**, **Full Visualizer**).
+- **Tablet & Foldable Two-Pane UI:** Uses `WindowSizeClass` for side `NavigationRail` and dual-pane `Calibrator` / `LabTools` layouts on `Expanded` screens.
+- **System, Schema v6 JSON Backup, Diagnostics & Secure OTA:** Export/import full settings JSON (strictly bounded, excluding tokens), inspect the live **Quick Diagnostics Snapshot**, copy Markdown **Support Diagnostics**, and update safely via **GitHub OTA** with SHA-256 + signing-cert checks.
 
 ---
 
 ## Installation & Android 14–16 Setup
 
-1. Download `DotIsland-v1.2.apk` (and optional `.sha256`) from [**Releases**](https://github.com/Dragon56YT/Dot-Island/releases).
-2. *(Optional)* Verify file integrity: `sha256sum -c DotIsland-v1.2.apk.sha256`
-3. Install the APK and open **Dot Island** — follow the 2-step **Onboarding Wizard** (or go to **System**).
+1. Download `DotIsland-v1.3.apk` (and optional `.sha256`) from [**Releases (v1.3)**](https://github.com/Dragon56YT/Dot-Island/releases/tag/v1.3).
+2. *(Optional)* Verify file integrity: `sha256sum -c DotIsland-v1.3.apk.sha256`
+3. Install the APK and open **Dot Island** — follow the **Onboarding Wizard** (or open **System**).
 
 ### Android 14–16 Notice: "Allow Restricted Settings"
 Android restricts **Accessibility** and **Notification Listener** permissions on sideloaded APKs by default:
@@ -97,7 +111,7 @@ Android restricts **Accessibility** and **Notification Listener** permissions on
 
 ## Community Translations (i18n)
 
-Dot Island v1.2 includes **6 built-in languages** across the entire UI, floating capsule, dates, quick replies, and keyword presets:
+Dot Island v1.3 includes **6 built-in languages** across the entire UI, floating capsule, dates, quick replies, timer rename presets, and keyword presets:
 
 | Language | Code | Catalog File | Status |
 | :--- | :---: | :--- | :---: |
@@ -114,7 +128,24 @@ Dot Island v1.2 includes **6 built-in languages** across the entire UI, floating
 
 ## Changelog
 
+> Full release history is also tracked in [**CHANGELOG.md**](CHANGELOG.md).
+
 <details open>
+<summary><b>v1.3 (Build 7) — Android 16 Live Updates, Share Shelf, 3-Line Synced Lyrics, Smart Gestures, Visual Polish & Bug Hunt</b></summary>
+
+- **Android 16 `ProgressStyle` & Segmented Live Updates:** Full extraction of `Notification.ProgressStyle` segments, milestone points, and indeterminate progress (`ProgressNotificationExtractor`), rendered inside Live Activity & download cards and synced to rear **Glyph Progress**.
+- **Quick Timers, Inline Rename & 1-Tap Repeat:** `1m`, `5m`, `10m`, and `25m` quick presets inside the Full Panel, inline timer renaming with localized presets (`Pasta` / `Oven` / `Coffee`), **Repeat Last Timer**, and `+5m Snooze` / `Silence` actions on finished alerts.
+- **Track History & 3-Line Synced Lyrics (`LyricsParser`):** Deduplicated 8-track media history, 3-line timestamped `.lrc` lyrics window (previous / highlighted current / next), expandable full lyrics panel, and 1-tap web lyrics search fallback.
+- **Share-to-Dot-Island Shelf (`ShareToIslandActivity`):** Android Share Sheet target supporting single & multi-item shares (`EXTRA_STREAM` + `ClipData`) to pin links, boarding passes, and notes into the capsule and Clip Vault.
+- **Context-Aware Smart Gestures:** Double-tap and swipe actions dynamically snooze/silence finished timers & alarms or toggle call **Mute / Speaker** during active calls.
+- **New Equalizer Modes, Perimeter Pulse Glow & Outdoor Mode:** Choose **Dot Matrix EQ**, **Classic FFT**, or **Capsule Contour Pulse Glow** (with live comparator in Design), plus **High-Contrast Outdoor Mode**.
+- **Smart `90° / 270°` Cutout Docking & Fullscreen Suppression:** Auto-anchors onto the real left/right `DisplayCutout` in landscape rotations and hides intrusive alerts during fullscreen games and PiP video.
+- **Ergonomics, Performance & Adaptive UI:** Unified `UnifiedIslandPreviewBezel` across Home/Design/Calibrator/Lab, two-pane tablet/foldable layouts (`Calibrator` & `LabTools`), 15-step geometry Undo stack, collapsible `AppsScreen` rule accordions, unified search bars with match counters, **11 cutout presets** (adding Pixel 8/9, Galaxy S24/S25, OnePlus 12/13), `48dp` touch targets, `rememberReducedMotion()` compliance, deferred DataStore updates for smooth sliders, and a one-time post-update creator feedback prompt.
+- **v1.3 Bug Hunt Hardening (17 fixes):** Fixed `ShareToIslandActivity` cold-start prefs race & unbounded text/multi-URIs, fixed Calibrator drag commit coordinates, fixed call decline fallback selecting `answerAction`, prevented infinite `OverlayWindowHost.addView()` retry loops, synced `sleepHideJob` visibility cache, fixed right-side landscape offset sign, fixed `Pro`/`Plus` model preset prefix shadowing, enforced strict `http`/`https` validation on Shelf `onOpenUrl` + fallback copy text, turned off hardware torch/SOS on `stop()`, switched audio recorder duration to `elapsedRealtime()`, fixed `finishedSnapshots` leak & renamed finished timer labels, fixed burst vs. grouping badge flag, added `CompactSplitCapsule` ellipsis weights, bounded schema `v6` JSON imports & `DataStore` durations, and preserved `expectedFileSha256` across OTA permission prompts.
+
+</details>
+
+<details>
 <summary><b>v1.2 (Build 6) — Context Auto-Layout, Media Lyrics, AOD Minimal, 6 Languages, UX Polish & Bug Hunt Hardening</b></summary>
 
 - **Extended Media Controls:** Synced lyrics line (`lyricsLine`), 1-tap Favorite toggle, queue badge, quick audio output switcher, and compact Bluetooth battery percentage ring.
@@ -124,7 +155,7 @@ Dot Island v1.2 includes **6 built-in languages** across the entire UI, floating
 - **Per-App Auto-Layout & Compact Gestures:** Automatic per-app visibility/density profiles (`Follow`, `Hide`, `Mini`, `Full Visualizer`), configurable Double-Tap, and Horizontal Swipe on the compact pill.
 - **Voice Notes & Clip Vault UX:** Built-in `.m4a` playback/share/delete in Full Panel & Home, Clip Vault search & category filters (`All`/`OTP`/`Notes`), alert history filters, 4s **Undo** on deletions/clear, and **15m / 1h Quick Capsule Pause**.
 - **Adaptive Layout & Community Support:** Responsive `NavigationRail` + dual-pane views (`Compact`/`Medium`/`Expanded`), Appearance **Quick Bundles**, pinned live preview, search bars in Behavior & System, centralized `SnackbarHost`, **Support Diagnostics** Markdown export, and **6 full languages (`EN`, `ES`, `PT-BR`, `FR`, `DE`, `IT`)**.
-- **OTA & Security Bug Hunt Fixes:** Fixed SHA-256 extractor collision with signing cert fingerprints, enforced strict `https://` for OTA fetches/redirects with failed APK cache cleanup, gated all lockscreen sensitive actions with live `KeyguardManager` checks, hardened JSON backup imports against `null` values, fixed `MediaAudioVisualizerMonitor` stop race, filtered corrupt 0-byte `.m4a` files, fixed `< 4` Standby slot moves, and fixed multi-locale Standby dates + pause countdown rounding.
+- **OTA & Security Bug Hunt Fixes:** Hardened SHA-256 verification, strict HTTPS OTA fetches, live `KeyguardManager` lockscreen gating, null-safe JSON imports, `MediaAudioVisualizerMonitor` stop race fix, and multi-locale Standby date fixes.
 
 </details>
 
@@ -156,35 +187,38 @@ Dot Island v1.2 includes **6 built-in languages** across the entire UI, floating
 app/src/main/java/com/example/
 ├── DotIslandApplication.kt        # Process-wide engine initialization & lifecycle coordination
 ├── MainActivity.kt                # Single-activity Edge-to-Edge Material 3 Compose entry
+├── ShareToIslandActivity.kt       # Android Share Sheet receiver (single & multi-item Shelf pin)
 ├── core/
 │   ├── engine/
-│   │   └── IslandEventManager.kt  # Priority queue, stage FSM, pause/snooze, clip vault, demo scenarios
-│   └── system/                    # Hardware & OS monitors: NotificationListener, MediaSession,
-│                                  # AudioVisualizer (FFT), AudioRecorder, InternalTimerEngine,
-│                                  # SystemHardwareController, SystemBroadcastMonitor, ForegroundAppMonitor,
-│                                  # NetworkSpeedMonitor, GlyphSyncController, DeviceCutoutCalibrator,
-│                                  # GitHubUpdateChecker, LiveActivityParser, OtpCodeExtractor, DiagnosticsFormatter
-├── data/prefs/                    # IslandPreferences + PreferencesRepository (DataStore + schema v5 JSON)
+│   │   └── IslandEventManager.kt  # Priority queue, stage FSM, media history, Shelf, Clip Vault, demos
+│   └── system/                    # NotificationListener, ProgressNotificationExtractor (API 36),
+│                                  # MediaSessionMonitor, LyricsParser, MediaAudioVisualizerMonitor,
+│                                  # InternalAudioRecorder, InternalTimerEngine, SystemHardwareController,
+│                                  # SystemBroadcastMonitor, NetworkSpeedMonitor, GlyphSyncController,
+│                                  # DeviceCutoutCalibrator, GitHubUpdateChecker, LiveActivityParser,
+│                                  # OtpCodeExtractor, DiagnosticsFormatter, InstalledAppsRepository
+├── data/prefs/                    # IslandPreferences + PreferencesRepository (DataStore + schema v6 JSON)
 ├── domain/model/                  # Immutable IslandState, IslandStage, IslandEvent sealed classes
 ├── overlay/                       # OverlayWindowHost, OverlayPositionCalculator, AccessibilityService,
 │                                  # OverlayService, IslandActionDispatcher, DotIslandTileService, VoiceReplyActivity
 └── ui/
     ├── i18n/                      # AppLanguage + AppStrings + EN/ES/PT-BR/FR/DE/IT catalogs
-    ├── island/                    # DotIslandCapsule, CompactSplitCapsule, StandbyShortcutsCard, etc.
+    ├── island/                    # DotIslandCapsule, CompactSplitCapsule, DotIslandMotion, DotMatrixComponents,
+    │                              # LiveActivityCards, QuickReplySection, ClipVaultPanelCard, RecordingsHistoryCard, StandbyShortcutsCard
     ├── screens/                   # Home, Appearance, Behavior, Apps, LabTools, Calibrator, Permissions, Onboarding
-    ├── components/                # Nothing dot-matrix UI primitives & live bezel preview
+    ├── components/                # UnifiedIslandPreviewBezel, Nothing dot-matrix cards, sliders, chips, PermissionWizardCard
     ├── theme/                     # Theme, Color, Doto/SpaceGrotesk/JetBrainsMono typography
-    └── viewmodel/                 # DotIslandViewModel (optimistic slider commits, snackbar bus, undo timers)
+    └── viewmodel/                 # DotIslandViewModel (optimistic slider commits, 15-step geometry Undo, snackbars, OTA)
 ```
 
 ### Technical Highlights
 
-- **Hybrid Overlay Architecture (`OverlayWindowHost`):** Supports `AUTO_HYBRID`, `ACCESSIBILITY_OVERLAY` (`TYPE_ACCESSIBILITY_OVERLAY` via `DotIslandAccessibilityService` to render above status bar/cutout), `APPLICATION_OVERLAY`, and `BELOW_STATUS_BAR`. Dynamically manages `FLAG_NOT_FOCUSABLE` for inline replies, `FLAG_NOT_TOUCHABLE` when sleeping/hidden, and `FLAG_BLUR_BEHIND` on Android 12+.
+- **Hybrid Overlay Architecture (`OverlayWindowHost`):** Supports `AUTO_HYBRID`, `ACCESSIBILITY_OVERLAY` (`TYPE_ACCESSIBILITY_OVERLAY` via `DotIslandAccessibilityService` to render above status bar/cutout), `APPLICATION_OVERLAY`, and `BELOW_STATUS_BAR`. Dynamically tracks `90° / 270°` `DisplayCutout` positions (`OverlayPositionCalculator`), manages `FLAG_NOT_FOCUSABLE` / `FLAG_NOT_TOUCHABLE` / `FLAG_BLUR_BEHIND`, and guards against repeated `addView()` failure loops.
 - **OTA Security & Multi-Cert Support (`GitHubUpdateChecker`):**
-  1. Checks release asset `digest` (`sha256:...`), `.sha256` binary asset, and **APK SHA-256** lines in release notes (ignoring signing-certificate fingerprints).
+  1. Checks release asset `digest` (`sha256:...`), `.sha256` binary asset, and **APK SHA-256** lines in release notes (ignoring signing-certificate fingerprints) and preserves `expectedFileSha256` across permission retries.
   2. Enforces **HTTPS** on all API calls, downloads, and HTTP redirects (`isTrustedHttpsUrl`).
   3. Validates ZIP/APK header magic, `packageName`, downgrade protection (`versionCode`), and certificate compatibility across key rotations (`PackageInfo` + `JarFile` fallback) with recovery actions (*Force Install* / *Share APK*).
-- **State & Persistence (`PreferencesRepository`):** Thread-safe Jetpack DataStore preferences with schema v5 JSON import/export that validates numeric bounds (`safeJsonFloat`), filters `JSONObject.NULL`, and strips sensitive fields (`githubUpdateToken`).
+- **State & Persistence (`PreferencesRepository`):** Thread-safe Jetpack DataStore preferences with schema **v6** JSON import/export that clamps numeric bounds (`safeJsonFloat`, `coerceIn`), caps collection lengths, filters `JSONObject.NULL`, and strips sensitive fields (`githubUpdateToken`).
 
 ### Local Build & Test Commands
 
@@ -194,8 +228,8 @@ Requires **JDK 21** and **Android SDK 36** (`ANDROID_SDK_ROOT` configured, witho
 # Build Debug APK
 ./gradlew :app:assembleDebug --no-daemon
 
-# Run all 14 JVM & Robolectric test suites (Core, Privacy, OTA, i18n, UI, BugHunt regressions)
-./gradlew :app:testDebugUnitTest --no-daemon
+# Run all 18 JVM & Robolectric test suites (156 tests: Core, v1.3 Features, Privacy, OTA, i18n, UI, BugHunt regressions)
+./gradlew :app:testDebugUnitTest --max-workers=1 --no-daemon
 
 # Run Android Lint verification
 ./gradlew :app:lintDebug --no-daemon
@@ -205,8 +239,14 @@ Requires **JDK 21** and **Android SDK 36** (`ANDROID_SDK_ROOT` configured, witho
 
 Releases are triggered manually (no unintended CI runs on every push):
 1. Open [**Actions → Build Dot Island APK (Manual) → Run workflow**](https://github.com/Dragon56YT/Dot-Island/actions/workflows/build-apk.yml).
-2. Set **`version_name`** (e.g. `1.2`), optional **`version_code`**, **`build_mode`** (`auto` / `debug` / `release`), **`run_tests`**, **`publish_release`**, and custom **`release_notes`**.
+2. Set **`version_name`** (e.g. `1.3`), optional **`version_code`**, **`build_mode`** (`auto` / `debug` / `release`), **`run_tests`**, **`publish_release`**, and custom **`release_notes`**.
 3. Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` (alias `upload`) in **Repository Secrets** for release signing; otherwise the workflow signs with the consistent repository `debug.keystore.base64` so OTA updates preserve signature continuity.
+
+---
+
+## Feedback, Ideas & Support
+
+Dot Island is built independently with community input! If you spot a bug, have an alignment preset for your phone, or want to suggest features for **v1.4 / v2.0**, please open an issue using the templates in [**Issues**](https://github.com/Dragon56YT/Dot-Island/issues) (and attach **System → Copy Diagnostics** for bug reports).
 
 ---
 

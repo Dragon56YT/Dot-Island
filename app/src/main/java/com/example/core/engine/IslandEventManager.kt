@@ -26,8 +26,11 @@ import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import com.example.domain.model.LiveActivityKind
+import com.example.domain.model.MediaHistoryEntry
 import com.example.domain.model.NetworkSpeedSnapshot
+import com.example.domain.model.ProgressSegmentSpec
 import com.example.domain.model.SystemExtraKind
+import com.example.domain.model.TimedLyricLine
 import com.example.domain.model.TurnDirection
 import com.example.ui.i18n.AppStringsCatalog
 import com.example.ui.i18n.IslandStrings
@@ -60,7 +63,11 @@ class IslandEventManager(
     private val _state = MutableStateFlow(IslandState())
     val state: StateFlow<IslandState> = _state.asStateFlow()
 
+    private val _audioVisualizerBandsFlow = MutableStateFlow<List<Float>>(emptyList())
+    val audioVisualizerBandsFlow: StateFlow<List<Float>> = _audioVisualizerBandsFlow.asStateFlow()
+
     private val transientExpiryJobs = ConcurrentHashMap<String, Job>()
+    private val activeAutoCollapseHolds = ConcurrentHashMap.newKeySet<String>()
     private var autoCollapseJob: Job? = null
     private var demoTickerJob: Job? = null
     private var hudClearJob: Job? = null
@@ -224,11 +231,18 @@ class IslandEventManager(
                 current.recentNotifications
             }
 
+            val nextMediaHistory = if (normalizedEvent is IslandEvent.MediaEvent && !normalizedEvent.isDemo) {
+                recordMediaHistory(current.mediaHistory, normalizedEvent)
+            } else {
+                current.mediaHistory
+            }
+
             current.copy(
                 activeEvents = capped,
                 selectedEventId = nextSelectedId,
                 userPinnedEventId = nextPinnedId,
                 recentNotifications = nextHistory,
+                mediaHistory = nextMediaHistory,
             )
         }
 
@@ -438,12 +452,14 @@ class IslandEventManager(
         val durationMs = safeMinutes * 60_000L
         pauseTimerJob?.cancel()
         autoCollapseJob?.cancel()
+        activeAutoCollapseHolds.clear()
         val untilMs = System.currentTimeMillis() + durationMs
         _state.update {
             it.copy(
                 capsulePausedUntilMs = untilMs,
                 stage = IslandStage.COMPACT,
                 userPinnedEventId = null,
+                isExpandedPinned = false,
             )
         }
         pauseTimerJob = scope.launch {
@@ -509,6 +525,57 @@ class IslandEventManager(
         }
     }
 
+    fun setFullscreenMediaOrGame(isFullscreen: Boolean) {
+        if (_state.value.isFullscreenMediaOrGame != isFullscreen) {
+            _state.update { it.copy(isFullscreenMediaOrGame = isFullscreen) }
+        }
+    }
+
+    fun upsertShelfItem(
+        text: String,
+        sourceLabel: String = currentServiceStrings().shelfVaultSource,
+        autoExpand: Boolean = true,
+    ) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val extractedUrl = Regex("""https?://[^\s<>"]+""").find(clean)?.value
+        val cleanSource = sourceLabel.trim().ifBlank { currentServiceStrings().shelfVaultSource }
+        if (_preferences.value.enableClipVault) {
+            recordClipVaultItem(
+                text = clean,
+                sourceLabel = cleanSource,
+                isOtp = Regex("""^\d{4,8}$""").matches(clean),
+                isQuickNote = true,
+            )
+        }
+        if (!_preferences.value.enableShareShelf) return
+        val displayTitle = clean.lineSequence().firstOrNull().orEmpty().take(48)
+            .ifBlank { currentServiceStrings().shelfDefaultTitle }
+        upsertShelfItem(
+            title = displayTitle,
+            subtitle = cleanSource,
+            fullTextOrUrl = extractedUrl ?: clean,
+            autoExpand = autoExpand,
+        )
+    }
+
+    fun upsertShelfItem(
+        title: String,
+        subtitle: String,
+        fullTextOrUrl: String,
+        autoExpand: Boolean = true,
+    ) {
+        val shelfEvent = IslandEvent.SystemExtraEvent(
+            id = SHELF_EVENT_ID,
+            kind = SystemExtraKind.SHELF,
+            title = title.ifBlank { currentServiceStrings().shelfDefaultTitle },
+            subtitle = subtitle.ifBlank { fullTextOrUrl.take(96) },
+            actionUrl = fullTextOrUrl,
+            isPersistent = true,
+        )
+        upsertEvent(shelfEvent, autoExpandIfAllowed = autoExpand)
+    }
+
     private fun enforceMaxActiveEvents(sorted: List<IslandEvent>, protectId: String): List<IslandEvent> {
         if (sorted.size <= MAX_ACTIVE_EVENTS) return sorted
         val mutable = sorted.toMutableList()
@@ -526,6 +593,12 @@ class IslandEventManager(
 
     fun updateBatteryMeta(level: Int, isCharging: Boolean) {
         _state.update { it.copy(batteryLevel = level, isCharging = isCharging) }
+    }
+
+    fun updateLastTimerMetadata(durationSeconds: Long, label: String) {
+        val safeSec = durationSeconds.coerceAtLeast(0L)
+        val cleanLabel = label.trim()
+        _state.update { it.copy(lastTimerDurationSec = safeSec, lastTimerLabel = cleanLabel) }
     }
 
     fun updateTorchState(
@@ -549,6 +622,7 @@ class IslandEventManager(
     }
 
     fun updateAudioVisualizerBands(bands: List<Float>) {
+        _audioVisualizerBandsFlow.value = bands
         _state.update { it.copy(audioVisualizerBands = bands) }
     }
 
@@ -668,6 +742,7 @@ class IslandEventManager(
 
     fun onDeviceLockTransition(screenInteractive: Boolean, deviceLocked: Boolean) {
         autoCollapseJob?.cancel()
+        activeAutoCollapseHolds.clear()
         _state.update { current ->
             val activeCall = current.activeEvents.firstOrNull { it.category == IslandEventCategory.CALL }
             val alignedSelection = when {
@@ -679,6 +754,7 @@ class IslandEventManager(
             current.copy(
                 stage = IslandStage.COMPACT,
                 userPinnedEventId = null,
+                isExpandedPinned = false,
                 selectedEventId = alignedSelection,
                 isScreenInteractive = screenInteractive,
                 isDeviceLocked = deviceLocked,
@@ -862,8 +938,45 @@ class IslandEventManager(
         }
     }
 
+    fun setAutoCollapseHold(reason: String, held: Boolean) {
+        val changed = if (held) activeAutoCollapseHolds.add(reason) else activeAutoCollapseHolds.remove(reason)
+        if (!changed) return
+        if (activeAutoCollapseHolds.isNotEmpty()) {
+            autoCollapseJob?.cancel()
+        } else {
+            val st = _state.value
+            if (!st.isExpandedPinned && (st.stage == IslandStage.AUTO_EXPANDED || st.stage == IslandStage.INTERACTIVE_EXPANDED)) {
+                scheduleAutoCollapse()
+            }
+        }
+    }
+
+    fun setExpandedPinned(pinned: Boolean) {
+        _state.update { it.copy(isExpandedPinned = pinned) }
+        if (pinned) {
+            autoCollapseJob?.cancel()
+        } else {
+            val st = _state.value
+            if (activeAutoCollapseHolds.isEmpty() &&
+                (st.stage == IslandStage.AUTO_EXPANDED || st.stage == IslandStage.INTERACTIVE_EXPANDED)
+            ) {
+                scheduleAutoCollapse()
+            }
+        }
+    }
+
+    fun notifyUserInteraction() {
+        val st = _state.value
+        if (st.stage == IslandStage.AUTO_EXPANDED || st.stage == IslandStage.INTERACTIVE_EXPANDED) {
+            scheduleAutoCollapse()
+        }
+    }
+
     fun setStage(stage: IslandStage, scheduleCollapse: Boolean = stage == IslandStage.AUTO_EXPANDED || stage == IslandStage.INTERACTIVE_EXPANDED) {
         autoCollapseJob?.cancel()
+        if (stage == IslandStage.COMPACT) {
+            activeAutoCollapseHolds.clear()
+        }
         _state.update { current ->
             val clearPin = stage == IslandStage.COMPACT
             val activeCall = current.activeEvents.firstOrNull { it.category == IslandEventCategory.CALL }
@@ -876,6 +989,7 @@ class IslandEventManager(
             current.copy(
                 stage = stage,
                 userPinnedEventId = if (clearPin) null else current.userPinnedEventId,
+                isExpandedPinned = if (clearPin || stage == IslandStage.FULL_PANEL) false else current.isExpandedPinned,
                 selectedEventId = alignedSelection,
             )
         }
@@ -958,11 +1072,17 @@ class IslandEventManager(
 
     private fun scheduleAutoCollapse() {
         autoCollapseJob?.cancel()
+        if (_state.value.isExpandedPinned || activeAutoCollapseHolds.isNotEmpty()) {
+            return
+        }
         val collapseSec = _preferences.value.autoCollapseSec.coerceIn(3, 25)
         autoCollapseJob = scope.launch {
             delay(collapseSec * 1000L)
-            val currentStage = _state.value.stage
-            if (currentStage == IslandStage.AUTO_EXPANDED || currentStage == IslandStage.INTERACTIVE_EXPANDED) {
+            val currentState = _state.value
+            if (!currentState.isExpandedPinned &&
+                activeAutoCollapseHolds.isEmpty() &&
+                (currentState.stage == IslandStage.AUTO_EXPANDED || currentState.stage == IslandStage.INTERACTIVE_EXPANDED)
+            ) {
                 setStage(IslandStage.COMPACT, scheduleCollapse = false)
             }
         }
@@ -1017,6 +1137,35 @@ class IslandEventManager(
         return (listOf(incoming) + withoutDup).take(MAX_RECENT_NOTIFICATIONS)
     }
 
+    fun recordMediaHistory(incoming: IslandEvent.MediaEvent) {
+        _state.update { current ->
+            current.copy(mediaHistory = recordMediaHistory(current.mediaHistory, incoming))
+        }
+    }
+
+    private fun recordMediaHistory(
+        existing: List<MediaHistoryEntry>,
+        incoming: IslandEvent.MediaEvent,
+    ): List<MediaHistoryEntry> {
+        val cleanTitle = incoming.title.trim()
+        if (cleanTitle.isBlank()) return existing
+        val cleanArtist = incoming.artist.trim()
+        val withoutDup = existing.filterNot { item ->
+            item.title.equals(cleanTitle, ignoreCase = true) &&
+                item.artist.equals(cleanArtist, ignoreCase = true) &&
+                item.packageName == incoming.packageName
+        }
+        val entry = MediaHistoryEntry(
+            id = incoming.id.ifBlank { "media_hist_${System.currentTimeMillis()}" },
+            title = cleanTitle,
+            artist = cleanArtist,
+            album = incoming.album.trim(),
+            packageName = incoming.packageName,
+            timestampMs = System.currentTimeMillis(),
+        )
+        return (listOf(entry) + withoutDup).take(MAX_MEDIA_HISTORY)
+    }
+
     // --- Visual Demo Mode Sandbox (Clearly tagged isDemo = true) ---
 
     fun triggerDemoScenario(scenario: DemoScenario) {
@@ -1046,6 +1195,14 @@ class IslandEventManager(
                         com.example.ui.i18n.AppLanguage.ENGLISH ->
                             "♪ Pure light across the OLED matrix — signal in sync ♪"
                     },
+                    lyricsLines = listOf(
+                        TimedLyricLine(0L, "Subtle pulses align with the glass frame"),
+                        TimedLyricLine(65_000L, "♪ Pure light across the OLED matrix — signal in sync ♪"),
+                        TimedLyricLine(95_000L, "Every glyph counts down into monochrome motion"),
+                        TimedLyricLine(130_000L, "Minimal rhythm suspended above the punch-hole"),
+                    ),
+                    fullLyricsText = "Subtle pulses align with the glass frame\n♪ Pure light across the OLED matrix — signal in sync ♪\nEvery glyph counts down into monochrome motion\nMinimal rhythm suspended above the punch-hole",
+                    hasSyncedLyrics = true,
                     isFavorite = false,
                     queueTitle = "Nothing Sessions",
                     queueCount = 12,
@@ -1178,6 +1335,12 @@ class IslandEventManager(
                     primaryMetric = "18:35",
                     secondaryTag = svc.demoDeliveryTag,
                     progress = 0.78f,
+                    progressSegments = listOf(
+                        ProgressSegmentSpec(0.35f),
+                        ProgressSegmentSpec(0.35f),
+                        ProgressSegmentSpec(0.30f),
+                    ),
+                    progressPoints = listOf(0.35f, 0.70f, 1.0f),
                     statusBadge = svc.demoDeliveryBadge,
                     appName = "Amazon",
                     packageName = context.packageName,
@@ -1346,8 +1509,10 @@ class IslandEventManager(
     companion object {
         const val MAX_ACTIVE_EVENTS = 12
         const val MAX_RECENT_NOTIFICATIONS = 8
+        const val MAX_MEDIA_HISTORY = 8
         const val MAX_CLIP_VAULT_ITEMS = 5
         const val CLIP_VAULT_UNDO_WINDOW_MS = 4000L
+        const val SHELF_EVENT_ID = "sys_share_shelf"
         private val SYSTEM_INTERNAL_IDS = setOf("sys_ringer", "sys_dnd", "sys_usb", "sys_flashlight")
     }
 }

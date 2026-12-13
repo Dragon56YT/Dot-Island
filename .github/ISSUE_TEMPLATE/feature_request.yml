@@ -1,15 +1,21 @@
-name: Feature Request / Device Preset / Translation
-description: Suggest a new capability, Nothing/Android device cutout preset, or translation
+name: Feature Request / Device Preset / Feedback
+description: Share feedback, propose a v1.4/v2.0 feature, request a device cutout preset, or contribute a translation
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing ideas and feedback! Everything you suggest helps guide future Dot Island updates (v1.4 / v2.0).
+
   - type: dropdown
     id: category
     attributes:
       label: Category
       options:
-        - New Island Feature / Tool
-        - UI / UX Polish
+        - General Feedback on Current Release
+        - New Island Feature / Tool (v1.4 / v2.0)
+        - UI / UX / Animation Polish
         - Device Cutout Calibration Preset
         - New Community Language / Translation Fix
         - Other
@@ -19,8 +25,8 @@ body:
   - type: textarea
     id: summary
     attributes:
-      label: Describe your proposal
-      description: Explain how the feature should work and why it improves daily usage.
+      label: Describe your idea or feedback
+      description: Explain how it should work or what you'd love improved in daily usage.
     validations:
       required: true
 
@@ -28,4 +34,4 @@ body:
     id: context
     attributes:
       label: Device / App Context (optional)
-      placeholder: "If requesting a device preset, include DisplayCutout telemetry from System → Diagnostics."
+      placeholder: "If requesting a device cutout preset, paste DisplayCutout telemetry from System → Copy diagnostics."

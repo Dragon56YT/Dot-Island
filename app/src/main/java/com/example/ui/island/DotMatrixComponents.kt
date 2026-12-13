@@ -13,12 +13,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import com.example.domain.model.ProgressSegmentSpec
 import com.example.domain.model.TurnDirection
 import com.example.ui.theme.NothingGrayDim
 import com.example.ui.theme.NothingWhite
@@ -452,3 +455,172 @@ fun DotMatrixGridBackdrop(
         }
     }
 }
+
+@Composable
+fun DotMatrixSegmentedProgressBar(
+    progress: Float?,
+    segments: List<ProgressSegmentSpec>,
+    points: List<Float>,
+    isIndeterminate: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    val marqueePhase = if (isIndeterminate && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "seg_indet")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "seg_indet_phase",
+        )
+        animated
+    } else {
+        0.35f
+    }
+
+    Canvas(modifier = modifier) {
+        if (size.width <= 4f || size.height <= 2f) return@Canvas
+        val trackHeight = (size.height * 0.42f).coerceIn(3f, 6f)
+        val centerY = size.height / 2f
+        val topY = centerY - trackHeight / 2f
+        val gapPx = 3f
+        val clampedProgress = progress?.coerceIn(0f, 1f) ?: 0f
+
+        val resolvedSegments = if (segments.isNotEmpty()) {
+            segments
+        } else {
+            listOf(ProgressSegmentSpec(weight = 1f, colorArgb = null))
+        }
+        val totalLen = resolvedSegments.sumOf { it.weight.coerceAtLeast(0.01f).toDouble() }.toFloat().coerceAtLeast(0.01f)
+        val totalGap = gapPx * (resolvedSegments.size - 1).coerceAtLeast(0)
+        val usableWidth = (size.width - totalGap).coerceAtLeast(4f)
+
+        var cursorX = 0f
+        var accFrac = 0f
+        for (segment in resolvedSegments) {
+            val segFrac = (segment.weight.coerceAtLeast(0.01f) / totalLen)
+            val segW = usableWidth * segFrac
+            val segColor = segment.colorArgb?.let { Color(it) } ?: accentColor
+            val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+
+            drawRoundRect(
+                color = NothingGrayDim.copy(alpha = 0.28f),
+                topLeft = Offset(cursorX, topY),
+                size = Size(segW, trackHeight),
+                cornerRadius = corner,
+            )
+
+            if (isIndeterminate) {
+                val segStart = accFrac
+                val segEnd = accFrac + segFrac
+                val bandStart = marqueePhase - 0.18f
+                val bandEnd = marqueePhase + 0.18f
+                val overlapStart = maxOf(segStart, bandStart)
+                val overlapEnd = minOf(segEnd, bandEnd)
+                if (overlapEnd > overlapStart) {
+                    val localStart = ((overlapStart - segStart) / segFrac).coerceIn(0f, 1f)
+                    val localEnd = ((overlapEnd - segStart) / segFrac).coerceIn(0f, 1f)
+                    drawRoundRect(
+                        color = segColor,
+                        topLeft = Offset(cursorX + segW * localStart, topY),
+                        size = Size((segW * (localEnd - localStart)).coerceAtLeast(2f), trackHeight),
+                        cornerRadius = corner,
+                    )
+                }
+            } else if (clampedProgress > accFrac) {
+                val fillRatio = ((clampedProgress - accFrac) / segFrac).coerceIn(0f, 1f)
+                drawRoundRect(
+                    color = segColor,
+                    topLeft = Offset(cursorX, topY),
+                    size = Size((segW * fillRatio).coerceAtLeast(2f), trackHeight),
+                    cornerRadius = corner,
+                )
+            }
+
+            cursorX += segW + gapPx
+            accFrac += segFrac
+        }
+
+        // Milestone markers
+        val markerOuterR = (trackHeight * 0.95f).coerceAtLeast(3.5f)
+        val markerInnerR = (trackHeight * 0.45f).coerceAtLeast(1.8f)
+        for (pt in points) {
+            val clampedPt = pt.coerceIn(0f, 1f)
+            val px = (clampedPt * size.width).coerceIn(markerOuterR, size.width - markerOuterR)
+            val reached = !isIndeterminate && clampedProgress >= clampedPt
+            drawCircle(
+                color = if (reached) accentColor.copy(alpha = 0.34f) else NothingGrayDim.copy(alpha = 0.35f),
+                radius = markerOuterR,
+                center = Offset(px, centerY),
+            )
+            drawCircle(
+                color = if (reached) NothingWhite else NothingGrayDim.copy(alpha = 0.85f),
+                radius = markerInnerR,
+                center = Offset(px, centerY),
+            )
+        }
+    }
+}
+
+@Composable
+fun ClassicAudioVisualizerBars(
+    isPlaying: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    enableAnimation: Boolean = true,
+    spectrumBands: List<Float> = emptyList(),
+) {
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    val hasRealBands = isPlaying && spectrumBands.isNotEmpty()
+    val active = isPlaying && enableAnimation && !reducedMotion && !hasRealBands
+    val phase = if (active) {
+        val transition = rememberInfiniteTransition(label = "bars_eq")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 980, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "bars_eq_phase",
+        )
+        animated
+    } else {
+        0f
+    }
+
+    Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
+        val barCount = 6
+        val slotW = size.width / barCount
+        val barW = (slotW * 0.56f).coerceAtLeast(2f)
+        val corner = CornerRadius(barW / 2f, barW / 2f)
+
+        for (i in 0 until barCount) {
+            val level = when {
+                hasRealBands -> spectrumBands.getOrElse(i) { 0.18f }.coerceIn(0.14f, 1f)
+                !isPlaying -> if (i % 2 == 0) 0.24f else 0.16f
+                !active -> if (i % 2 == 0) 0.55f else 0.35f
+                else -> {
+                    val primary = sin(phase + i * 1.05f) * 0.5f + 0.5f
+                    val secondary = cos(phase * 1.7f - i * 0.65f) * 0.22f + 0.22f
+                    (primary * 0.74f + secondary * 0.26f).coerceIn(0.18f, 1f)
+                }
+            }
+            val barH = (size.height * level).coerceAtLeast(barW)
+            val leftX = slotW * i + (slotW - barW) / 2f
+            val topY = size.height - barH
+            drawRoundRect(
+                color = if (level >= 0.68f && isPlaying) accentColor else NothingWhite.copy(alpha = if (isPlaying) 0.9f else 0.5f),
+                topLeft = Offset(leftX, topY),
+                size = Size(barW, barH),
+                cornerRadius = corner,
+            )
+        }
+    }
+}
+

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "App versionName (e.g. 1.2, 1.2.1)"
+        description: "App versionName (e.g. 1.3, 1.3.1)"
         required: true
-        default: "1.2"
+        default: "1.3"
         type: string
       version_code:
         description: "Optional integer versionCode override (leave blank for build.gradle.kts default)"
@@ -57,19 +57,20 @@ jobs:
           java-version: "21"
 
       - name: Apply manual version parameters
+        env:
+          INPUT_VER: ${{ inputs.version_name }}
+          INPUT_CODE: ${{ inputs.version_code }}
         run: |
-          INPUT_VER="${{ inputs.version_name }}"
-          CLEAN_VER=$(echo "$INPUT_VER" | sed -E 's/^[vV]//' | tr -cd 'A-Za-z0-9._-')
+          CLEAN_VER=$(printf '%s' "$INPUT_VER" | sed -E 's/^[vV]//' | tr -cd 'A-Za-z0-9._-')
           if [ -z "$CLEAN_VER" ]; then
             CLEAN_VER=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           fi
           if [ -z "$CLEAN_VER" ]; then
-            CLEAN_VER="1.2"
+            CLEAN_VER="1.3"
           fi
           sed -i -E "s|(versionName\s*=\s*\")[^\"]+(\")|\1${CLEAN_VER}\2|" app/build.gradle.kts
 
-          INPUT_CODE="${{ inputs.version_code }}"
-          CLEAN_CODE=$(echo "$INPUT_CODE" | tr -cd '0-9')
+          CLEAN_CODE=$(printf '%s' "$INPUT_CODE" | tr -cd '0-9')
           if [ -n "$CLEAN_CODE" ]; then
             sed -i -E "s|(versionCode\s*=\s*)[0-9]+|\1${CLEAN_CODE}|" app/build.gradle.kts
           else
@@ -117,7 +118,7 @@ jobs:
 
       - name: Run Unit & Robolectric Tests (optional)
         if: ${{ inputs.run_tests == true }}
-        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
+        run: gradle :app:testDebugUnitTest --max-workers=1 --no-daemon --stacktrace
 
       - name: Build Signed APK & SHA-256 Checksum
         env:
@@ -175,28 +176,29 @@ jobs:
 
       - name: Prepare Release Notes
         if: ${{ inputs.publish_release == true }}
+        env:
+          CUSTOM_NOTES: ${{ inputs.release_notes }}
         run: |
-          CUSTOM_NOTES="${{ inputs.release_notes }}"
-          cat > dist/release-notes.md <<EOF
-          ## Dot Island v${VERSION_NAME} (Build ${VERSION_CODE})
-
-          ${CUSTOM_NOTES:-Seamless dynamic capsule, Nothing Glyph Interface sync, AOD minimal mode, Per-App Auto-Layout, and OTA updates for Nothing OS & Android.}
-
-          ### Checksums & Verification
-          - **APK File:** \`DotIsland-v${VERSION_NAME}.apk\`
-          - **APK SHA-256:** \`${APK_SHA256}\`
-          - **Signing Mode:** ${SIGNING_MODE}
-          - **Signing Cert SHA-256:** \`${SIGNING_CERT_SHA256:-Embedded in APK}\`
-
-          ### Android 14–16 Installation & "Restricted Settings" Guide
-          When installing an APK outside Google Play, Android blocks **Accessibility** and **Notification Access** until unlocked:
-          1. Install \`DotIsland-v${VERSION_NAME}.apk\`.
-          2. Long-press the **Dot Island** icon → **App Info (ⓘ)**.
-          3. Tap **⋮** (top-right) → **Allow restricted settings**.
-          4. Open **Dot Island → System** to grant **Above Status Bar (Accessibility)** and **Notification Access**.
-
-          > **Note on OTA Signature Changes:** If you previously installed a local or AI Studio build signed with a different key, export a **JSON Backup** in **Dot Island → System** first, then install this release cleanly.
-          EOF
+          DEFAULT_NOTES="Android 16 Live Updates (ProgressStyle) synced to Glyph Progress, Share-to-Island Shelf, 3-line synced lyrics & track history, 1-tap quick timers & inline rename, context-aware smart gestures, Dot Matrix EQ & contour pulse glow, smart 90°/270° landscape cutout docking, unified previews, dual-pane adaptive layouts, and 17 v1.3 Bug Hunt stability fixes."
+          NOTES_BODY="${CUSTOM_NOTES:-$DEFAULT_NOTES}"
+          {
+            printf '## Dot Island v%s (Build %s)\n\n' "$VERSION_NAME" "$VERSION_CODE"
+            printf '%s\n\n' "$NOTES_BODY"
+            printf '### A Quick Note from Me (Creator)\n'
+            printf "I'm building Dot Island solo, and I'd genuinely love your support and honest feedback! If you find any bugs, glitches, device cutout alignment issues, or have ideas for future updates (v1.4 / v2.0), please open an issue on GitHub (**[Report Bug](https://github.com/Dragon56YT/Dot-Island/issues/new?template=bug_report.yml)** · **[Share Feedback & Ideas](https://github.com/Dragon56YT/Dot-Island/issues/new?template=feature_request.yml)**). Every message helps make Dot Island better.\n\n"
+            printf '### Checksums & Verification\n'
+            printf -- '- **APK File:** `DotIsland-v%s.apk`\n' "$VERSION_NAME"
+            printf -- '- **APK SHA-256:** `%s`\n' "$APK_SHA256"
+            printf -- '- **Signing Mode:** %s\n' "$SIGNING_MODE"
+            printf -- '- **Signing Cert SHA-256:** `%s`\n\n' "${SIGNING_CERT_SHA256:-Embedded in APK}"
+            printf '### Android 14–16 Installation & "Restricted Settings" Guide\n'
+            printf 'When installing an APK outside Google Play, Android blocks **Accessibility** and **Notification Access** until unlocked:\n'
+            printf '1. Install `DotIsland-v%s.apk`.\n' "$VERSION_NAME"
+            printf '2. Long-press the **Dot Island** icon → **App Info (ⓘ)**.\n'
+            printf '3. Tap **⋮** (top-right) → **Allow restricted settings**.\n'
+            printf '4. Open **Dot Island → System** to grant **Above Status Bar (Accessibility)** and **Notification Access**.\n\n'
+            printf '> **Note on OTA Signature Changes:** If you previously installed a local or AI Studio build signed with a different key, export a **JSON Backup** in **Dot Island → System** first, then install this release cleanly.\n'
+          } > dist/release-notes.md
 
       - name: Publish APK & Checksum to GitHub Releases
         if: ${{ inputs.publish_release == true }}

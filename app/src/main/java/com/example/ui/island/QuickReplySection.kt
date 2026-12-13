@@ -176,7 +176,7 @@ fun QuickReplySection(
                 )
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(accentColor)
                         .clickable {
@@ -192,12 +192,12 @@ fun QuickReplySection(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = strings.notifSendCd,
                         tint = if (accentColor == NothingWhite) NothingObsidian else NothingWhite,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(NothingCharcoal)
                         .clickable { showTextField = false },
@@ -207,7 +207,7 @@ fun QuickReplySection(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = strings.cancelReplyCd,
                         tint = NothingGrayLight,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
@@ -221,7 +221,7 @@ fun QuickReplySection(
             ) {
                 Surface(
                     modifier = Modifier
-                        .height(28.dp)
+                        .height(34.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable { showTextField = true }
                         .testTag("quick_reply_open_input"),
@@ -230,7 +230,7 @@ fun QuickReplySection(
                     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -238,7 +238,7 @@ fun QuickReplySection(
                             imageVector = Icons.AutoMirrored.Rounded.Reply,
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                         Text(
                             text = strings.notifReplyChip,
@@ -254,7 +254,7 @@ fun QuickReplySection(
                 if (prefs.enableVoiceQuickReply && onStartVoiceReply != null) {
                     Surface(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onStartVoiceReply)
                             .testTag("quick_reply_voice_button"),
@@ -267,7 +267,7 @@ fun QuickReplySection(
                                 imageVector = Icons.Rounded.Mic,
                                 contentDescription = strings.notifVoiceCd,
                                 tint = accentColor,
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(15.dp),
                             )
                         }
                     }
@@ -275,7 +275,7 @@ fun QuickReplySection(
                 chipSuggestions.forEachIndexed { idx, chip ->
                     Surface(
                         modifier = Modifier
-                            .height(28.dp)
+                            .height(34.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable { onSendQuickReply(chip) }
                             .testTag("quick_reply_chip_$idx"),
@@ -284,13 +284,13 @@ fun QuickReplySection(
                         border = BorderStroke(1.dp, NothingBorder),
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = chip,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = NothingWhite,
                                 ),
                                 maxLines = 1,

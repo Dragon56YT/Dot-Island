@@ -48,6 +48,8 @@ class InternalTimerEngine(
     private val activeTimers = LinkedHashMap<String, InternalTimerSnapshot>()
     private var tickerJob: Job? = null
     private var tickerGeneration = 0L
+    private var lastCountdownDurationSec: Long = 0L
+    private var lastCountdownLabel: String = ""
 
     var onAutoDndChanged: ((Boolean) -> Unit)? = null
 
@@ -60,14 +62,17 @@ class InternalTimerEngine(
     private fun svc() = AppStringsCatalog.forLanguage(eventManager.preferences.value.appLanguage).service
 
     fun startCountdown(durationSeconds: Long, label: String = "") {
+        val safeDurationSec = durationSeconds.coerceAtLeast(1L)
         val resolvedLabel = label.ifBlank { svc().timerDefaultLabel }
-        val totalMs = (durationSeconds * 1000L).coerceAtLeast(1000L)
+        val totalMs = (safeDurationSec * 1000L).coerceAtLeast(1000L)
         val slotId: String
         val next: InternalTimerSnapshot
         val gen: Long
         var dndStillNeeded = false
         var dndChangedOff = false
         synchronized(stateLock) {
+            lastCountdownDurationSec = safeDurationSec
+            lastCountdownLabel = resolvedLabel
             slotId = allocateCountdownSlotIdLocked()
             val prevSlot = activeTimers[slotId]
             if (prevSlot?.pomodoroPhase == PomodoroPhase.FOCUS && prevSlot.autoDndEnabled) {
@@ -89,11 +94,24 @@ class InternalTimerEngine(
             refreshStateFlowsLocked(preferredPrimaryId = slotId)
             gen = ++tickerGeneration
         }
+        eventManager.updateLastTimerMetadata(safeDurationSec, resolvedLabel)
         if (dndChangedOff && !dndStillNeeded) {
             onAutoDndChanged?.invoke(false)
         }
         publishSnapshot(next, autoExpand = true)
         launchTickerLocked(gen)
+    }
+
+    fun repeatLastCountdown(): Boolean {
+        val durationSec: Long
+        val label: String
+        synchronized(stateLock) {
+            durationSec = lastCountdownDurationSec
+            label = lastCountdownLabel
+        }
+        if (durationSec <= 0L) return false
+        startCountdown(durationSeconds = durationSec, label = label)
+        return true
     }
 
     fun startStopwatch(label: String = "") {
@@ -208,6 +226,64 @@ class InternalTimerEngine(
         launchGen?.let { launchTickerLocked(it) }
     }
 
+    fun renameTimer(timerId: String, newLabel: String): Boolean {
+        val clean = newLabel.trim().take(36)
+        if (clean.isBlank()) return false
+        var updatedSnap: InternalTimerSnapshot? = null
+        var renamedAny = false
+        synchronized(stateLock) {
+            val targetId = if (timerId in activeTimers) timerId else resolveTargetIdLocked(timerId)
+            val cur = targetId?.let { activeTimers[it] }
+            if (cur != null && cur.active) {
+                val updated = cur.copy(label = clean)
+                activeTimers[targetId] = updated
+                refreshStateFlowsLocked(preferredPrimaryId = targetId)
+                updatedSnap = updated
+                renamedAny = true
+            }
+            val finishedCur = finishedSnapshots[timerId]
+            if (finishedCur != null) {
+                finishedSnapshots[timerId] = finishedCur.copy(label = clean)
+                renamedAny = true
+            }
+        }
+        updatedSnap?.let { publishSnapshot(it, autoExpand = false) }
+        val existingEvent = eventManager.state.value.activeEvents
+            .firstOrNull { it.id == timerId } as? IslandEvent.TimerEvent
+        if (existingEvent != null) {
+            val nextEventLabel = if (existingEvent.isFinishedAlert) {
+                svc().timerFinishedLabel(clean)
+            } else {
+                clean
+            }
+            eventManager.upsertEvent(existingEvent.copy(label = nextEventLabel), autoExpandIfAllowed = false)
+            renamedAny = true
+        }
+        return renamedAny
+    }
+
+    fun snoozeFinishedTimer(
+        timerId: String,
+        extraSeconds: Long = 300L,
+        fallbackLabel: String = "",
+    ): Boolean {
+        if (extraSeconds <= 0L) return false
+        val prevFinished = synchronized(stateLock) { finishedSnapshots.remove(timerId) }
+        stopTimer(timerId)
+        eventManager.removeEvent(timerId)
+        val label = prevFinished?.label?.takeIf { it.isNotBlank() }
+            ?: fallbackLabel.trim().takeIf { it.isNotBlank() }
+            ?: svc().timerDefaultLabel
+        startCountdown(extraSeconds.coerceIn(1L, 3600L), label = label)
+        return true
+    }
+
+    fun silenceFinishedTimer(timerId: String) {
+        synchronized(stateLock) { finishedSnapshots.remove(timerId) }
+        stopTimer(timerId)
+        eventManager.removeEvent(timerId)
+    }
+
     fun addTimeSeconds(extraSeconds: Long, timerId: String? = null) {
         if (extraSeconds <= 0L) return
         val extraMs = extraSeconds * 1000L
@@ -231,6 +307,7 @@ class InternalTimerEngine(
         var shouldLaunchTicker = false
         var nextGen = 0L
         synchronized(stateLock) {
+            finishedSnapshots.remove(timerId)
             val removed = activeTimers.remove(timerId) ?: return
             if (removed.pomodoroPhase == PomodoroPhase.FOCUS && removed.autoDndEnabled && !hasActiveFocusDndLocked()) {
                 disableDnd = true
@@ -260,9 +337,10 @@ class InternalTimerEngine(
         val removedIds: List<String>
         var disableDnd = false
         synchronized(stateLock) {
-            removedIds = activeTimers.keys.toList()
+            removedIds = (activeTimers.keys + finishedSnapshots.keys).distinct()
             disableDnd = hasActiveFocusDndLocked()
             activeTimers.clear()
+            finishedSnapshots.clear()
             tickerGeneration++
             tickerJob?.cancel()
             _snapshot.value = InternalTimerSnapshot()
@@ -412,8 +490,13 @@ class InternalTimerEngine(
         return finishedList
     }
 
+    private val finishedSnapshots = LinkedHashMap<String, InternalTimerSnapshot>()
+
     private fun publishFinishedEvent(cur: InternalTimerSnapshot) {
         val strings = svc()
+        synchronized(stateLock) {
+            finishedSnapshots[cur.timerId] = cur
+        }
         val finishedLabel = if (cur.pomodoroTotalCycles > 0) {
             strings.pomodoroCompletedLabel(cur.pomodoroTotalCycles)
         } else {
@@ -427,11 +510,11 @@ class InternalTimerEngine(
                 totalMs = cur.totalMs,
                 currentMs = 0L,
                 isRunning = false,
+                isFinishedAlert = true,
                 isExternal = false,
-                isPersistent = false,
+                isPersistent = true,
             ),
             autoExpandIfAllowed = true,
-            transientTimeoutSec = 8,
         )
     }
 

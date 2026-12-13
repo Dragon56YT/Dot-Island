@@ -3,11 +3,17 @@
 ### Highlights & New Features
 - **Feature:** Summarize key additions here.
 - **Languages:** Built-in support for `EN`, `ES`, `PT-BR`, `FR`, `DE`, and `IT`.
-- **Fixes & Improvements:** List UX, security, OTA, and stability fixes.
+- **Fixes & Improvements:** List UX, performance, security, OTA, and stability fixes.
 
 ---
 
-### Checksums & Integrity
+### Note from the Creator
+I'd really love to hear your honest feedback on this release! If you find any bugs, alignment quirks on your device, or have ideas for **v1.4 / v2.0**, please open an issue on GitHub (**Issues → Bug Report / Feature Request**). Every piece of feedback helps shape Dot Island.
+
+---
+
+### Download, Checksums & Integrity
+- **Download:** Attach or link `DotIsland-vX.Y.apk` from Releases
 - **APK File:** `DotIsland-vX.Y.apk`
 - **APK SHA-256:** `<paste-sha256-here>`
 - **Signing Cert SHA-256:** `<paste-cert-sha256-here>`

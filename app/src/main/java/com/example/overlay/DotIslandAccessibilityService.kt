@@ -37,10 +37,17 @@ class DotIslandAccessibilityService : AccessibilityService() {
         ) {
             return
         }
+        val app = application as? DotIslandApplication ?: return
         if (pkg != lastForegroundPackage) {
             lastForegroundPackage = pkg
-            (application as? DotIslandApplication)?.eventManager?.updateForegroundPackage(pkg)
+            app.eventManager.updateForegroundPackage(pkg)
         }
+        val className = event.className?.toString()?.lowercase().orEmpty()
+        val looksFullscreenOrPip = event.isFullScreen ||
+            className.contains("pip") ||
+            className.contains("pictureinpicture") ||
+            className.contains("gameactivity")
+        app.eventManager.setFullscreenMediaOrGame(looksFullscreenOrPip)
     }
 
     override fun onInterrupt() = Unit

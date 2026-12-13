@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FlashlightOn
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.system.InternalTimerEngine
@@ -170,12 +172,14 @@ fun CompactSplitCapsuleContent(
                 )
                 Text(
                     text = compactSplitPrimaryMetric(primary, islandStrings),
+                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFontFamily,
                         color = NothingWhite,
                         fontSize = 9.sp,
                     ),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -215,12 +219,14 @@ fun CompactSplitCapsuleContent(
                 ) {
                     Text(
                         text = compactSplitSecondaryMetric(secondary, islandStrings),
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             color = NothingGrayLight,
                             fontSize = 9.sp,
                         ),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     SplitEventGlyph(
                         event = secondary,
@@ -377,7 +383,11 @@ private fun compactSplitPrimaryMetric(event: IslandEvent, strings: IslandStrings
     is IslandEvent.BluetoothEvent -> event.batteryPercent?.let { "$it%" } ?: "BT"
     is IslandEvent.NotificationEvent -> event.appName.take(5).uppercase()
     is IslandEvent.LiveActivityEvent -> event.primaryMetric.take(6)
-    is IslandEvent.SystemExtraEvent -> if (event.kind == SystemExtraKind.NETWORK_SPEED) "NET" else "SYS"
+    is IslandEvent.SystemExtraEvent -> when (event.kind) {
+        SystemExtraKind.NETWORK_SPEED -> "NET"
+        SystemExtraKind.SHELF -> "PIN"
+        else -> "SYS"
+    }
 }
 
 private fun compactSplitSecondaryMetric(event: IslandEvent, strings: IslandStrings): String = when (event) {
@@ -390,7 +400,11 @@ private fun compactSplitSecondaryMetric(event: IslandEvent, strings: IslandStrin
     is IslandEvent.BluetoothEvent -> event.batteryPercent?.let { "$it%" } ?: "BT"
     is IslandEvent.NotificationEvent -> event.appName.take(4).uppercase()
     is IslandEvent.LiveActivityEvent -> event.primaryMetric.take(5)
-    is IslandEvent.SystemExtraEvent -> if (event.kind == SystemExtraKind.NETWORK_SPEED) "↓" else "SYS"
+    is IslandEvent.SystemExtraEvent -> when (event.kind) {
+        SystemExtraKind.NETWORK_SPEED -> "↓"
+        SystemExtraKind.SHELF -> "PIN"
+        else -> "SYS"
+    }
 }
 
 private fun splitBluetoothIcon(kind: BluetoothDeviceKind): ImageVector = when (kind) {
@@ -406,5 +420,6 @@ private fun splitSystemExtraIcon(kind: SystemExtraKind): ImageVector = when (kin
     SystemExtraKind.RINGER_MODE -> Icons.Rounded.NotificationsOff
     SystemExtraKind.FLASHLIGHT -> Icons.Rounded.FlashlightOn
     SystemExtraKind.NETWORK_SPEED -> Icons.Rounded.Speed
+    SystemExtraKind.SHELF -> Icons.Rounded.Bookmark
     else -> Icons.Rounded.Bolt
 }

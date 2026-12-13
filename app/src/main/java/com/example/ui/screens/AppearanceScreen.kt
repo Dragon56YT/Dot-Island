@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,12 +28,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
@@ -43,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +69,8 @@ import com.example.data.prefs.AppearanceQuickBundle
 import com.example.data.prefs.CapsuleDensity
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.NothingThemePreset
+import com.example.data.prefs.VisualizerStyle
+import kotlinx.coroutines.flow.StateFlow
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import com.example.ui.components.LiveIslandPhoneBezelPreview
@@ -71,6 +82,10 @@ import com.example.ui.components.NothingSwitchRow
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppearanceStrings
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.island.ClassicAudioVisualizerBars
+import com.example.ui.island.DotIslandMotion
+import com.example.ui.island.DotMatrixEqualizer
+import com.example.ui.island.DotMatrixLedPulse
 import com.example.ui.island.IslandActionCallbacks
 import com.example.ui.theme.DotoFontFamily
 import com.example.ui.theme.IslandAccentPreset
@@ -82,6 +97,7 @@ import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -116,12 +132,21 @@ fun AppearanceScreen(
     onEnableAodBurnInShiftChange: (Boolean) -> Unit = {},
     onApplyQuickBundle: (AppearanceQuickBundle) -> Unit = {},
     isExpandedLayout: Boolean = false,
+    visualizerBandsFlow: StateFlow<List<Float>>? = null,
+    onVisualizerStyleChange: (VisualizerStyle) -> Unit = {},
+    onEnableEdgeVipGlowChange: (Boolean) -> Unit = {},
+    canUndoGeometry: Boolean = false,
+    onUndoAdjustment: () -> Unit = {},
+    onEnableOutdoorHighContrastChange: (Boolean) -> Unit = {},
 ) {
     val accent = LocalIslandAccent.current
     val appStrings = LocalAppStrings.current
     val lang = appStrings.language
     val strings = appStrings.appearance
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var previewExpanded by remember { mutableStateOf(true) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -151,9 +176,15 @@ fun AppearanceScreen(
                         strings = strings,
                         accent = accent,
                         previewExpanded = previewExpanded,
+                        canUndoGeometry = canUndoGeometry,
+                        onUndoAdjustment = onUndoAdjustment,
                         onTogglePreview = { previewExpanded = !previewExpanded },
                     )
-                    AnimatedVisibility(visible = previewExpanded) {
+                    AnimatedVisibility(
+                        visible = previewExpanded,
+                        enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                        exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                    ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -165,8 +196,17 @@ fun AppearanceScreen(
                                 callbacks = callbacks,
                                 onSelectStage = onSelectStage,
                                 previewStage = previewStage,
+                                visualizerBandsFlow = visualizerBandsFlow,
                             )
                         }
+                    }
+                    if (!previewExpanded) {
+                        AppearanceCollapsedStageBar(
+                            strings = strings,
+                            previewStage = previewStage,
+                            accent = accent,
+                            onSelectStage = onSelectStage,
+                        )
                     }
                     CalibratorShortcutCard(
                         strings = strings,
@@ -176,15 +216,31 @@ fun AppearanceScreen(
                     ResetAppearanceButton(strings = strings, onReset = onReset)
                 }
 
-                LazyColumn(
+                Column(
                     modifier = Modifier
                         .weight(0.58f)
                         .fillMaxHeight(),
-                    contentPadding = PaddingValues(
-                        bottom = contentPadding.calculateBottomPadding() + 24.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    AppearanceSectionJumpBar(
+                        strings = strings,
+                        accent = accent,
+                        baseOffset = 0,
+                        onJumpToIndex = { idx ->
+                            scope.launch { listState.animateScrollToItem(idx) }
+                        },
+                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("appearance_lazy_column"),
+                        contentPadding = PaddingValues(
+                            bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
                     appearanceControlsItems(
                         prefs = prefs,
                         lang = lang,
@@ -193,6 +249,7 @@ fun AppearanceScreen(
                         bounceDesc = appStrings.lab.bounceDesc,
                         accent = accent,
                         includeCalibratorAndReset = false,
+                        reducedMotion = reducedMotion,
                         onOpenCalibrator = onOpenCalibrator,
                         onApplyQuickBundle = onApplyQuickBundle,
                         onApplyThemePreset = onApplyThemePreset,
@@ -214,8 +271,12 @@ fun AppearanceScreen(
                         onEnableBounceFeedbackChange = onEnableBounceFeedbackChange,
                         onEnableAodMinimalModeChange = onEnableAodMinimalModeChange,
                         onEnableAodBurnInShiftChange = onEnableAodBurnInShiftChange,
+                        onVisualizerStyleChange = onVisualizerStyleChange,
+                        onEnableEdgeVipGlowChange = onEnableEdgeVipGlowChange,
+                        onEnableOutdoorHighContrastChange = onEnableOutdoorHighContrastChange,
                         onReset = onReset,
                     )
+                    }
                 }
             }
         } else {
@@ -230,19 +291,25 @@ fun AppearanceScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     AppearanceHeaderRow(
                         strings = strings,
                         accent = accent,
                         previewExpanded = previewExpanded,
+                        canUndoGeometry = canUndoGeometry,
+                        onUndoAdjustment = onUndoAdjustment,
                         onTogglePreview = { previewExpanded = !previewExpanded },
                     )
-                    AnimatedVisibility(visible = previewExpanded) {
+                    AnimatedVisibility(
+                        visible = previewExpanded,
+                        enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                        exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                    ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 8.dp)
+                                .padding(bottom = 4.dp)
                                 .testTag("appearance_sticky_preview"),
                         ) {
                             LiveIslandPhoneBezelPreview(
@@ -251,15 +318,34 @@ fun AppearanceScreen(
                                 callbacks = callbacks,
                                 onSelectStage = onSelectStage,
                                 previewStage = previewStage,
+                                visualizerBandsFlow = visualizerBandsFlow,
                             )
                         }
                     }
+                    if (!previewExpanded) {
+                        AppearanceCollapsedStageBar(
+                            strings = strings,
+                            previewStage = previewStage,
+                            accent = accent,
+                            onSelectStage = onSelectStage,
+                        )
+                    }
+                    AppearanceSectionJumpBar(
+                        strings = strings,
+                        accent = accent,
+                        baseOffset = 1,
+                        onJumpToIndex = { idx ->
+                            scope.launch { listState.animateScrollToItem(idx) }
+                        },
+                    )
                 }
 
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .testTag("appearance_lazy_column"),
                     contentPadding = PaddingValues(
                         top = 8.dp,
                         bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -276,6 +362,7 @@ fun AppearanceScreen(
                         bounceDesc = appStrings.lab.bounceDesc,
                         accent = accent,
                         includeCalibratorAndReset = true,
+                        reducedMotion = reducedMotion,
                         onOpenCalibrator = onOpenCalibrator,
                         onApplyQuickBundle = onApplyQuickBundle,
                         onApplyThemePreset = onApplyThemePreset,
@@ -297,7 +384,115 @@ fun AppearanceScreen(
                         onEnableBounceFeedbackChange = onEnableBounceFeedbackChange,
                         onEnableAodMinimalModeChange = onEnableAodMinimalModeChange,
                         onEnableAodBurnInShiftChange = onEnableAodBurnInShiftChange,
+                        onVisualizerStyleChange = onVisualizerStyleChange,
+                        onEnableEdgeVipGlowChange = onEnableEdgeVipGlowChange,
+                        onEnableOutdoorHighContrastChange = onEnableOutdoorHighContrastChange,
                         onReset = onReset,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSectionJumpBar(
+    strings: AppearanceStrings,
+    accent: Color,
+    baseOffset: Int,
+    onJumpToIndex: (Int) -> Unit,
+) {
+    val sections = remember(strings, baseOffset) {
+        listOf(
+            strings.jumpBundles to baseOffset + 0,
+            strings.jumpPresets to baseOffset + 2,
+            strings.jumpGeometry to baseOffset + 4,
+            strings.jumpGlass to baseOffset + 6,
+            strings.jumpEffects to baseOffset + 8,
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("appearance_section_jump_bar"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        sections.forEachIndexed { idx, (label, itemIdx) ->
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onJumpToIndex(itemIdx) }
+                    .testTag("appearance_jump_$idx"),
+                shape = RoundedCornerShape(50),
+                color = NothingCharcoal,
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = NothingWhite,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceCollapsedStageBar(
+    strings: AppearanceStrings,
+    previewStage: IslandStage,
+    accent: Color,
+    onSelectStage: (IslandStage) -> Unit,
+) {
+    val stages = remember(strings) {
+        listOf(
+            IslandStage.COMPACT to strings.previewCompactBtn,
+            IslandStage.AUTO_EXPANDED to strings.previewAutoBtn,
+            IslandStage.INTERACTIVE_EXPANDED to strings.previewControlsBtn,
+            IslandStage.FULL_PANEL to strings.previewPanelBtn,
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("appearance_collapsed_stage_bar"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        stages.forEach { (stage, label) ->
+            val selected = previewStage == stage
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onSelectStage(stage) },
+                shape = RoundedCornerShape(50),
+                color = if (selected) accent else NothingSurfaceElevated,
+                border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = if (selected && accent == NothingWhite) NothingObsidian else NothingWhite,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        maxLines = 1,
                     )
                 }
             }
@@ -313,6 +508,7 @@ private fun LazyListScope.appearanceControlsItems(
     bounceDesc: String,
     accent: Color,
     includeCalibratorAndReset: Boolean,
+    reducedMotion: Boolean = false,
     onOpenCalibrator: () -> Unit,
     onApplyQuickBundle: (AppearanceQuickBundle) -> Unit,
     onApplyThemePreset: (NothingThemePreset) -> Unit,
@@ -334,6 +530,9 @@ private fun LazyListScope.appearanceControlsItems(
     onEnableBounceFeedbackChange: (Boolean) -> Unit,
     onEnableAodMinimalModeChange: (Boolean) -> Unit,
     onEnableAodBurnInShiftChange: (Boolean) -> Unit,
+    onVisualizerStyleChange: (VisualizerStyle) -> Unit,
+    onEnableEdgeVipGlowChange: (Boolean) -> Unit,
+    onEnableOutdoorHighContrastChange: (Boolean) -> Unit,
     onReset: () -> Unit,
 ) {
     if (includeCalibratorAndReset) {
@@ -630,6 +829,177 @@ private fun LazyListScope.appearanceControlsItems(
                 onCheckedChange = onEnableRealAudioVisualizerChange,
                 testTag = "switch_real_visualizer",
             )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = strings.visualizerStyleTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NothingWhite,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VisualizerStyle.entries.forEach { style ->
+                        val selected = prefs.visualizerStyle == style
+                        val textColor = if (selected && accent == NothingWhite) NothingObsidian else NothingWhite
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onVisualizerStyleChange(style) }
+                                .testTag("visualizer_style_${style.name.lowercase()}"),
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) accent else NothingSurfaceElevated,
+                            border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = style.label(lang),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = textColor,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = prefs.visualizerStyle.description(lang),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NothingGrayLight,
+                )
+                // Interactive Equalizer Style Comparator
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("appearance_visualizer_comparator"),
+                    shape = RoundedCornerShape(16.dp),
+                    color = NothingSurfaceElevated.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, NothingBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = strings.visualizerComparatorTitle,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = accent,
+                            ),
+                        )
+                        Text(
+                            text = strings.visualizerComparatorSub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NothingGrayLight,
+                        )
+                        val demoBands = remember { listOf(0.38f, 0.75f, 0.92f, 0.54f, 0.81f, 0.44f) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            VisualizerStyle.entries.forEach { style ->
+                                val selected = prefs.visualizerStyle == style
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 68.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onVisualizerStyleChange(style) }
+                                        .testTag("comparator_tile_${style.name.lowercase()}"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) accent.copy(alpha = 0.14f) else NothingCharcoal,
+                                    border = BorderStroke(
+                                        width = if (selected) 1.4.dp else 0.8.dp,
+                                        color = if (selected) accent else NothingBorder,
+                                    ),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(width = 44.dp, height = 22.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            when (style) {
+                                                VisualizerStyle.CLASSIC_FFT -> ClassicAudioVisualizerBars(
+                                                    isPlaying = true,
+                                                    accentColor = accent,
+                                                    enableAnimation = !reducedMotion,
+                                                    spectrumBands = demoBands,
+                                                    modifier = Modifier.size(width = 36.dp, height = 18.dp),
+                                                )
+                                                VisualizerStyle.DOT_MATRIX_EQ -> DotMatrixEqualizer(
+                                                    isPlaying = true,
+                                                    accentColor = accent,
+                                                    enableAnimation = !reducedMotion,
+                                                    spectrumBands = demoBands,
+                                                    modifier = Modifier.size(width = 36.dp, height = 18.dp),
+                                                )
+                                                VisualizerStyle.CAPSULE_PULSE_GLOW -> Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    DotMatrixLedPulse(
+                                                        color = accent,
+                                                        isPulsing = true,
+                                                        showHalo = true,
+                                                        modifier = Modifier.size(12.dp),
+                                                    )
+                                                    DotMatrixEqualizer(
+                                                        isPlaying = true,
+                                                        accentColor = accent,
+                                                        enableAnimation = !reducedMotion,
+                                                        spectrumBands = demoBands,
+                                                        modifier = Modifier.size(width = 22.dp, height = 14.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = style.label(lang),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.5.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) NothingWhite else NothingGrayLight,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    item {
+        NothingCard {
+            NothingSwitchRow(
+                title = strings.edgeVipGlowLabel,
+                subtitle = strings.edgeVipGlowDesc,
+                checked = prefs.enableEdgeVipGlow,
+                onCheckedChange = onEnableEdgeVipGlowChange,
+                testTag = "switch_edge_vip_glow",
+            )
+            NothingSwitchRow(
+                title = strings.outdoorContrastLabel,
+                subtitle = strings.outdoorContrastDesc,
+                checked = prefs.enableOutdoorHighContrast,
+                onCheckedChange = onEnableOutdoorHighContrastChange,
+                testTag = "switch_outdoor_high_contrast",
+            )
             NothingSwitchRow(
                 title = strings.albumTintLabel,
                 subtitle = strings.albumTintDesc,
@@ -655,7 +1025,11 @@ private fun LazyListScope.appearanceControlsItems(
                 onCheckedChange = onEnableAodMinimalModeChange,
                 testTag = "switch_aod_minimal_mode",
             )
-            AnimatedVisibility(visible = prefs.enableAodMinimalMode) {
+            AnimatedVisibility(
+                visible = prefs.enableAodMinimalMode,
+                enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+            ) {
                 NothingSwitchRow(
                     title = strings.aodBurnInLabel,
                     subtitle = strings.aodBurnInDesc,
@@ -679,11 +1053,13 @@ private fun AppearanceHeaderRow(
     strings: AppearanceStrings,
     accent: Color,
     previewExpanded: Boolean,
+    canUndoGeometry: Boolean,
+    onUndoAdjustment: () -> Unit,
     onTogglePreview: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -698,6 +1074,34 @@ private fun AppearanceHeaderRow(
                 text = strings.screenSubtitle,
                 style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
             )
+        }
+        Surface(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable(enabled = canUndoGeometry, onClick = onUndoAdjustment)
+                .testTag("appearance_undo_button"),
+            shape = RoundedCornerShape(50),
+            color = NothingCharcoal,
+            border = BorderStroke(1.dp, if (canUndoGeometry) accent.copy(alpha = 0.7f) else NothingBorder.copy(alpha = 0.5f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = strings.undoAdjustmentBtn,
+                    tint = if (canUndoGeometry) accent else NothingGrayLight.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = strings.undoAdjustmentBtn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (canUndoGeometry) NothingWhite else NothingGrayLight.copy(alpha = 0.4f),
+                )
+            }
         }
         Surface(
             modifier = Modifier

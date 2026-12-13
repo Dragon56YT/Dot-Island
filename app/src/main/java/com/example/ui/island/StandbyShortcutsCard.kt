@@ -112,8 +112,8 @@ fun StandbyTelemetryCard(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -122,14 +122,15 @@ fun StandbyTelemetryCard(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Text(
                         text = timeText,
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = DotoFontFamily,
                             color = NothingWhite,
-                            fontSize = 34.sp,
+                            fontSize = 30.sp,
+                            lineHeight = 32.sp,
                         ),
                     )
                     Text(
@@ -175,7 +176,7 @@ fun StandbyTelemetryCard(
                     DotMatrixCircularRing(
                         progress = state.batteryLevel / 100f,
                         accentColor = if (state.isCharging) NothingEmerald else accentColor,
-                        modifier = Modifier.size(54.dp),
+                        modifier = Modifier.size(44.dp),
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (state.isCharging) {
@@ -327,7 +328,7 @@ internal fun StandbyPinnedShortcutsRow(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .height(44.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onExecuteShortcut(shortcutId) }
                         .testTag("standby_shortcut_$shortcutId"),
@@ -346,13 +347,13 @@ internal fun StandbyPinnedShortcutsRow(
                             imageVector = shortcutIcon(shortcutId),
                             contentDescription = label,
                             tint = if (isFlashActive) contentColor else accentColor,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.sp,
+                                fontSize = 9.sp,
                                 color = contentColor,
                                 fontWeight = FontWeight.Medium,
                             ),
@@ -379,7 +380,7 @@ private fun AudioProfileChip(
     val contentColor = if (selected) accentColor else NothingGrayLight
     Surface(
         modifier = modifier
-            .height(26.dp)
+            .height(28.dp)
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
@@ -395,14 +396,14 @@ private fun AudioProfileChip(
                 imageVector = icon,
                 contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(13.dp),
             )
             Spacer(modifier = Modifier.size(3.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 8.sp,
+                    fontSize = 9.sp,
                     color = if (selected) NothingWhite else NothingGrayLight,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 ),

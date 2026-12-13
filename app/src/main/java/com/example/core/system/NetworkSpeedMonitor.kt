@@ -44,10 +44,14 @@ class NetworkSpeedMonitor(
         if (watcherJob?.isActive == true) return
         watcherJob = scope.launch {
             combine(
-                eventManager.preferences.map { it.islandEnabled && it.enableNetworkSpeedMonitor }.distinctUntilChanged(),
-                eventManager.state.map { it.isScreenInteractive }.distinctUntilChanged(),
-            ) { enabled, interactive ->
-                enabled && interactive
+                eventManager.preferences.map {
+                    Triple(it.islandEnabled && it.enableNetworkSpeedMonitor, it.hideOnLockscreen, Unit)
+                }.distinctUntilChanged(),
+                eventManager.state.map {
+                    Triple(it.isScreenInteractive, it.isCapsulePaused, it.isDeviceLocked)
+                }.distinctUntilChanged(),
+            ) { (enabled, hideLock, _), (interactive, paused, locked) ->
+                enabled && interactive && !paused && !(hideLock && locked)
             }
                 .distinctUntilChanged()
                 .collect { shouldSample ->

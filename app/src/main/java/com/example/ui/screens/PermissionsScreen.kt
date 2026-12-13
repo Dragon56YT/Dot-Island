@@ -10,6 +10,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -105,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.OverlayHostStatus
 import com.example.core.system.GitHubUpdateChecker
+import com.example.core.system.NothingDevicePreset
 import com.example.core.system.OtaDownloadState
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
@@ -115,6 +122,7 @@ import com.example.ui.components.NothingCard
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSwitchRow
 import com.example.ui.components.PermissionWizardCard
+import com.example.ui.components.UnifiedSearchFilterBar
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
@@ -134,6 +142,20 @@ import com.example.ui.theme.NothingWhite
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
+
+private enum class SystemQuickFilter {
+    ALL,
+    PENDING,
+    GRANTED,
+    TOOLS;
+
+    fun label(strings: SystemStrings): String = when (this) {
+        ALL -> strings.filterAll
+        PENDING -> strings.filterPending
+        GRANTED -> strings.filterGranted
+        TOOLS -> strings.filterTools
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -174,8 +196,10 @@ fun PermissionsScreen(
     val accent = LocalIslandAccent.current
     val appStrings = LocalAppStrings.current
     val strings = appStrings.system
+    val reducedMotion = com.example.ui.island.DotIslandMotion.rememberReducedMotion()
     var restartConfirmed by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var quickFilter by remember { mutableStateOf(SystemQuickFilter.ALL) }
     var showRestrictedSteps by remember(permissions.corePermissionsReady) {
         mutableStateOf(!permissions.corePermissionsReady)
     }
@@ -255,32 +279,56 @@ fun PermissionsScreen(
 
     val q = searchQuery.trim()
     val isSearching = q.isNotEmpty()
+    val isFilterActive = isSearching || quickFilter != SystemQuickFilter.ALL
     fun matchesQuery(vararg texts: String): Boolean =
         !isSearching || texts.any { it.contains(q, ignoreCase = true) }
 
-    val showLanguage = matchesQuery(
-        strings.languageTitle,
-        strings.languageSubtitle,
-        AppLanguage.entries.joinToString(" ") { "${it.nativeLabel} ${it.code}" },
-        "language", "idioma",
-    )
-    val showWizard = matchesQuery(
-        strings.wizardTitle,
-        strings.wizardSubtitle,
-        strings.wizardStep1Title,
-        strings.wizardStep2Title,
-        strings.wizardStep3Title,
-        strings.wizardStep4Title,
-        "wizard", "asistente", "guia",
-    )
-    val showStatus = matchesQuery(
+    val hasPendingOptional = !permissions.dndPolicyGranted ||
+        !permissions.writeSettingsGranted ||
+        !permissions.recordAudioGranted ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.postNotificationsGranted) ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !permissions.bluetoothConnectGranted)
+    val hasGrantedOptional = permissions.dndPolicyGranted ||
+        permissions.writeSettingsGranted ||
+        permissions.recordAudioGranted ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && permissions.postNotificationsGranted) ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && permissions.bluetoothConnectGranted)
+
+    val showLanguage = (quickFilter == SystemQuickFilter.ALL || quickFilter == SystemQuickFilter.TOOLS) &&
+        matchesQuery(
+            strings.languageTitle,
+            strings.languageSubtitle,
+            AppLanguage.entries.joinToString(" ") { "${it.nativeLabel} ${it.code}" },
+            "language", "idioma",
+        )
+    val showWizard = (quickFilter == SystemQuickFilter.ALL || (quickFilter == SystemQuickFilter.PENDING && !permissions.corePermissionsReady)) &&
+        matchesQuery(
+            strings.wizardTitle,
+            strings.wizardSubtitle,
+            strings.wizardStep1Title,
+            strings.wizardStep2Title,
+            strings.wizardStep3Title,
+            strings.wizardStep4Title,
+            "wizard", "asistente", "guia",
+        )
+    val showStatus = when (quickFilter) {
+        SystemQuickFilter.ALL -> true
+        SystemQuickFilter.PENDING -> !permissions.corePermissionsReady
+        SystemQuickFilter.GRANTED -> permissions.corePermissionsReady
+        SystemQuickFilter.TOOLS -> false
+    } && matchesQuery(
         strings.statusReady,
         strings.statusPending,
         strings.statusDescA11y,
         strings.statusDescOverlay,
         "status", "estado",
     )
-    val showCorePerms = matchesQuery(
+    val showCorePerms = when (quickFilter) {
+        SystemQuickFilter.ALL -> true
+        SystemQuickFilter.PENDING -> !permissions.corePermissionsReady
+        SystemQuickFilter.GRANTED -> permissions.accessibilityGranted || permissions.overlayGranted || permissions.notificationListenerGranted
+        SystemQuickFilter.TOOLS -> false
+    } && matchesQuery(
         strings.corePermsTitle,
         strings.restrictedTitle,
         strings.permA11yTitle,
@@ -288,7 +336,12 @@ fun PermissionsScreen(
         strings.permNotifTitle,
         "restricted", "accessibility", "overlay", "notifications",
     )
-    val showOptionalPerms = matchesQuery(
+    val showOptionalPerms = when (quickFilter) {
+        SystemQuickFilter.ALL -> true
+        SystemQuickFilter.PENDING -> hasPendingOptional
+        SystemQuickFilter.GRANTED -> hasGrantedOptional
+        SystemQuickFilter.TOOLS -> false
+    } && matchesQuery(
         strings.optionalPermsTitle,
         strings.permDndTitle,
         strings.permPostNotifTitle,
@@ -297,33 +350,45 @@ fun PermissionsScreen(
         strings.permAudioTitle,
         "dnd", "bluetooth", "mic", "audio", "brightness",
     )
-    val showBackupOta = matchesQuery(
-        strings.backupSectionTitle,
-        strings.backupTitle,
-        strings.otaTitle,
-        strings.repoSlugLabel,
-        strings.exportBtn,
-        strings.importBtn,
-        "ota", "github", "json", "backup", "update",
-    )
-    val showDiagnostics = matchesQuery(
-        strings.diagnosticsTitle,
-        strings.diagnosticsSubtitle,
-        strings.exportDiagnosticsTitle,
-        strings.exportDiagnosticsSub,
-        "diagnostics", "sha", "cutout", "log", "issue",
-    )
-    val showCredits = matchesQuery(
-        strings.creditsHeader,
-        strings.creditAuthorValue,
-        strings.contactCommunityTitle,
-        strings.openRepoBtn,
-        strings.reportBugBtn,
-        strings.suggestFeatureBtn,
-        "dot island", "dragon56yt", "credits", "version", "github", "repo", "issues", "bug", "contact", "contacto", "propuestas",
-    )
-    val hasAnyMatch = showLanguage || showWizard || showStatus || showCorePerms ||
-        showOptionalPerms || showBackupOta || showDiagnostics || showCredits
+    val showBackupOta = (quickFilter == SystemQuickFilter.ALL || quickFilter == SystemQuickFilter.TOOLS) &&
+        matchesQuery(
+            strings.backupSectionTitle,
+            strings.backupTitle,
+            strings.otaTitle,
+            strings.repoSlugLabel,
+            strings.exportBtn,
+            strings.importBtn,
+            "ota", "github", "json", "backup", "update",
+        )
+    val showDiagnostics = (quickFilter == SystemQuickFilter.ALL || quickFilter == SystemQuickFilter.TOOLS) &&
+        matchesQuery(
+            strings.diagnosticsTitle,
+            strings.diagnosticsSubtitle,
+            strings.exportDiagnosticsTitle,
+            strings.exportDiagnosticsSub,
+            "diagnostics", "sha", "cutout", "log", "issue",
+        )
+    val showCredits = (quickFilter == SystemQuickFilter.ALL || quickFilter == SystemQuickFilter.TOOLS) &&
+        matchesQuery(
+            strings.creditsHeader,
+            strings.creditAuthorValue,
+            strings.contactCommunityTitle,
+            strings.openRepoBtn,
+            strings.reportBugBtn,
+            strings.suggestFeatureBtn,
+            "dot island", "dragon56yt", "credits", "version", "github", "repo", "issues", "bug", "contact", "contacto", "propuestas",
+        )
+    val visibleSectionCount = listOf(
+        showLanguage,
+        showWizard,
+        showStatus,
+        showCorePerms,
+        showOptionalPerms,
+        showBackupOta,
+        showDiagnostics,
+        showCredits,
+    ).count { it }
+    val hasAnyMatch = visibleSectionCount > 0
 
     val copyDiagnosticsAction: () -> Unit = {
         val report = onBuildDiagnosticsReport()
@@ -371,10 +436,21 @@ fun PermissionsScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                SystemHeaderBlock(strings, searchQuery, appStrings.apps.clearSearchCd, accent) { searchQuery = it }
+                SystemHeaderBlock(
+                    strings = strings,
+                    searchQuery = searchQuery,
+                    clearSearchCd = appStrings.apps.clearSearchCd,
+                    visibleSectionCount = visibleSectionCount,
+                    quickFilter = quickFilter,
+                    onSearchChange = { searchQuery = it },
+                    onQuickFilterSelect = { quickFilter = it },
+                )
 
-                if (isSearching && !hasAnyMatch) {
-                    EmptySearchBanner(strings.searchEmptyState(searchQuery), "system_search_empty")
+                if (isFilterActive && !hasAnyMatch) {
+                    EmptySearchBanner(
+                        message = if (isSearching) strings.searchEmptyState(searchQuery) else strings.searchEmptyState(quickFilter.label(strings)),
+                        tag = "system_search_empty",
+                    )
                 } else {
                     Row(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -395,6 +471,7 @@ fun PermissionsScreen(
                                 showStatus = showStatus,
                                 showCorePerms = showCorePerms,
                                 showRestrictedSteps = showRestrictedSteps,
+                                reducedMotion = reducedMotion,
                                 onToggleRestrictedSteps = { showRestrictedSteps = !showRestrictedSteps },
                                 onLanguageChange = onLanguageChange,
                                 onActivateIsland = onActivateIsland,
@@ -468,6 +545,7 @@ fun PermissionsScreen(
                                 onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                                 context = context,
                                 focusManager = focusManager,
+                                reducedMotion = reducedMotion,
                             )
                         }
                     }
@@ -488,11 +566,24 @@ fun PermissionsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item {
-                    SystemHeaderBlock(strings, searchQuery, appStrings.apps.clearSearchCd, accent) { searchQuery = it }
+                    SystemHeaderBlock(
+                        strings = strings,
+                        searchQuery = searchQuery,
+                        clearSearchCd = appStrings.apps.clearSearchCd,
+                        visibleSectionCount = visibleSectionCount,
+                        quickFilter = quickFilter,
+                        onSearchChange = { searchQuery = it },
+                        onQuickFilterSelect = { quickFilter = it },
+                    )
                 }
 
-                if (isSearching && !hasAnyMatch) {
-                    item { EmptySearchBanner(strings.searchEmptyState(searchQuery), "system_search_empty") }
+                if (isFilterActive && !hasAnyMatch) {
+                    item {
+                        EmptySearchBanner(
+                            message = if (isSearching) strings.searchEmptyState(searchQuery) else strings.searchEmptyState(quickFilter.label(strings)),
+                            tag = "system_search_empty",
+                        )
+                    }
                 } else {
                     leftPaneSystemItems(
                         prefs = prefs,
@@ -504,6 +595,7 @@ fun PermissionsScreen(
                         showStatus = showStatus,
                         showCorePerms = showCorePerms,
                         showRestrictedSteps = showRestrictedSteps,
+                        reducedMotion = reducedMotion,
                         onToggleRestrictedSteps = { showRestrictedSteps = !showRestrictedSteps },
                         onLanguageChange = onLanguageChange,
                         onActivateIsland = onActivateIsland,
@@ -571,6 +663,7 @@ fun PermissionsScreen(
                         onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                         context = context,
                         focusManager = focusManager,
+                        reducedMotion = reducedMotion,
                     )
                 }
             }
@@ -583,8 +676,10 @@ private fun SystemHeaderBlock(
     strings: SystemStrings,
     searchQuery: String,
     clearSearchCd: String,
-    accent: Color,
+    visibleSectionCount: Int,
+    quickFilter: SystemQuickFilter,
     onSearchChange: (String) -> Unit,
+    onQuickFilterSelect: (SystemQuickFilter) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column {
@@ -600,32 +695,18 @@ private fun SystemHeaderBlock(
                 style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
             )
         }
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("system_search_input"),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            placeholder = { Text(strings.searchPlaceholder, color = NothingGrayLight) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = clearSearchCd, tint = NothingGrayLight)
-                    }
-                }
-            },
-            shape = RoundedCornerShape(50),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = accent,
-                unfocusedBorderColor = NothingBorder,
-                focusedContainerColor = NothingCharcoal,
-                unfocusedContainerColor = NothingCharcoal,
-                focusedTextColor = NothingWhite,
-                unfocusedTextColor = NothingWhite,
-            ),
+        UnifiedSearchFilterBar(
+            query = searchQuery,
+            onQueryChange = onSearchChange,
+            placeholder = strings.searchPlaceholder,
+            clearCd = clearSearchCd,
+            matchesCountText = strings.searchMatchesCount(visibleSectionCount),
+            searchTestTag = "system_search_input",
+            matchesCountTestTag = "system_search_matches_count",
+            filters = SystemQuickFilter.entries.map { it to it.label(strings) },
+            selectedFilter = quickFilter,
+            onSelectFilter = onQuickFilterSelect,
+            chipTagOf = { "system_filter_${it.name.lowercase()}" },
         )
     }
 }
@@ -660,6 +741,7 @@ private fun LazyListScope.leftPaneSystemItems(
     showStatus: Boolean,
     showCorePerms: Boolean,
     showRestrictedSteps: Boolean,
+    reducedMotion: Boolean = false,
     onToggleRestrictedSteps: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onActivateIsland: () -> Unit,
@@ -838,9 +920,10 @@ private fun LazyListScope.leftPaneSystemItems(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onToggleRestrictedSteps() }
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -875,7 +958,11 @@ private fun LazyListScope.leftPaneSystemItems(
                         tint = NothingGrayLight,
                     )
                 }
-                AnimatedVisibility(visible = showRestrictedSteps) {
+                AnimatedVisibility(
+                    visible = showRestrictedSteps,
+                    enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                    exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = strings.restrictedIntro,
@@ -988,6 +1075,7 @@ private fun LazyListScope.rightPaneSystemItems(
     onRequestMic: () -> Unit,
     context: Context,
     focusManager: androidx.compose.ui.focus.FocusManager,
+    reducedMotion: Boolean = false,
 ) {
     if (showOptionalPerms) {
         item { NothingSectionHeader(title = strings.optionalPermsTitle) }
@@ -1145,12 +1233,7 @@ private fun LazyListScope.rightPaneSystemItems(
 
                 OutlinedTextField(
                     value = repoSlugDraft,
-                    onValueChange = {
-                        onRepoSlugDraftChange(it)
-                        if (it.isNotBlank()) {
-                            onUpdateRepoSlug(it)
-                        }
-                    },
+                    onValueChange = onRepoSlugDraftChange,
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { state ->
@@ -1185,9 +1268,10 @@ private fun LazyListScope.rightPaneSystemItems(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onTogglePrivateTokenField() }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -1210,14 +1294,15 @@ private fun LazyListScope.rightPaneSystemItems(
                     )
                 }
 
-                AnimatedVisibility(visible = showPrivateTokenField) {
+                AnimatedVisibility(
+                    visible = showPrivateTokenField,
+                    enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                    exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = tokenDraft,
-                            onValueChange = {
-                                onTokenDraftChange(it)
-                                onUpdateGithubToken(it)
-                            },
+                            onValueChange = onTokenDraftChange,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onFocusChanged { state ->
@@ -1371,7 +1456,10 @@ private fun LazyListScope.rightPaneSystemItems(
                                         )
                                         Button(
                                             onClick = { GitHubUpdateChecker.openUnknownSourcesSettings(context) },
-                                            modifier = Modifier.fillMaxWidth().testTag("btn_grant_install_unknown"),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_grant_install_unknown"),
                                             shape = RoundedCornerShape(50),
                                             colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                         ) {
@@ -1382,7 +1470,10 @@ private fun LazyListScope.rightPaneSystemItems(
                                     is OtaDownloadState.ReadyToInstall -> {
                                         Button(
                                             onClick = { onRetryInstallApk(dl.apkFile) },
-                                            modifier = Modifier.fillMaxWidth().testTag("btn_launch_apk_installer"),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_launch_apk_installer"),
                                             shape = RoundedCornerShape(50),
                                             colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                         ) {
@@ -1430,6 +1521,7 @@ private fun LazyListScope.rightPaneSystemItems(
                                                             onClick = { onForceInstallApk(apkFile) },
                                                             modifier = Modifier
                                                                 .weight(1f)
+                                                                .heightIn(min = 48.dp)
                                                                 .testTag("btn_force_install_apk"),
                                                             shape = RoundedCornerShape(50),
                                                             border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.7f)),
@@ -1440,6 +1532,7 @@ private fun LazyListScope.rightPaneSystemItems(
                                                             onClick = { onShareDownloadedApk(apkFile, dl.versionName) },
                                                             modifier = Modifier
                                                                 .weight(1f)
+                                                                .heightIn(min = 48.dp)
                                                                 .testTag("btn_share_downloaded_apk"),
                                                             shape = RoundedCornerShape(50),
                                                             border = BorderStroke(1.dp, NothingBorder),
@@ -1450,7 +1543,9 @@ private fun LazyListScope.rightPaneSystemItems(
                                                 }
                                                 OutlinedButton(
                                                     onClick = onLaunchExportJson,
-                                                    modifier = Modifier.fillMaxWidth(),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 48.dp),
                                                     shape = RoundedCornerShape(50),
                                                     border = BorderStroke(1.dp, NothingWhite.copy(alpha = 0.5f)),
                                                 ) {
@@ -1468,7 +1563,10 @@ private fun LazyListScope.rightPaneSystemItems(
                                         )
                                         Button(
                                             onClick = { onStartOtaInstall(updateCheckResult) },
-                                            modifier = Modifier.fillMaxWidth().testTag("btn_install_ota_update"),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_install_ota_update"),
                                             shape = RoundedCornerShape(50),
                                             colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                         ) {
@@ -1481,7 +1579,10 @@ private fun LazyListScope.rightPaneSystemItems(
                                     OtaDownloadState.Idle -> {
                                         Button(
                                             onClick = { onStartOtaInstall(updateCheckResult) },
-                                            modifier = Modifier.fillMaxWidth().testTag("btn_install_ota_update"),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_install_ota_update"),
                                             shape = RoundedCornerShape(50),
                                             colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                                         ) {
@@ -1497,7 +1598,9 @@ private fun LazyListScope.rightPaneSystemItems(
                                         val targetUrl = updateCheckResult.directApkUrl ?: updateCheckResult.releaseUrl
                                         GitHubUpdateChecker.openReleaseInBrowser(context, targetUrl)
                                     },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(50),
                                     border = BorderStroke(1.dp, NothingBorder),
                                 ) {
@@ -1581,6 +1684,56 @@ private fun LazyListScope.rightPaneSystemItems(
                     ) {
                         Text(strings.diagAppInfoBtn, color = NothingWhite)
                     }
+                }
+            }
+        }
+
+        item {
+            val deviceLabel = (NothingDevicePreset.fromId(prefs.deviceProfileId)
+                ?: NothingDevicePreset.detectHardwareModel()).displayName
+            val permsValue = if (permissions.corePermissionsReady) strings.diagSummaryReadyVal else strings.diagSummaryPendingVal
+            NothingCard(
+                modifier = Modifier.testTag("system_diag_summary_card"),
+                borderColor = accent.copy(alpha = 0.45f),
+            ) {
+                Text(
+                    text = strings.diagSummaryCardTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NothingWhite,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DiagnosticMetricPill(
+                        label = strings.diagSummaryVersionLabel,
+                        value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        valueColor = accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DiagnosticMetricPill(
+                        label = strings.diagSummaryPermsLabel,
+                        value = permsValue,
+                        valueColor = if (permissions.corePermissionsReady) NothingEmerald else NothingRed,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DiagnosticMetricPill(
+                        label = strings.diagSummaryCutoutLabel,
+                        value = deviceLabel,
+                        valueColor = NothingWhite,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DiagnosticMetricPill(
+                        label = strings.diagSummaryCertLabel,
+                        value = "$installedCertShort…",
+                        valueColor = NothingWhite,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -1769,6 +1922,43 @@ private fun CreditRow(label: String, value: String) {
                 color = NothingWhite,
             ),
         )
+    }
+}
+
+@Composable
+private fun DiagnosticMetricPill(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = NothingSurfaceElevated,
+        border = BorderStroke(1.dp, NothingBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = valueColor,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

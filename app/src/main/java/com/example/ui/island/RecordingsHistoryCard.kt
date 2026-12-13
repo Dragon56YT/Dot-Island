@@ -65,6 +65,7 @@ fun RecordingsHistoryCard(
     modifier: Modifier = Modifier,
     maxVisibleItems: Int = 4,
     compactHeader: Boolean = false,
+    showRecordAction: Boolean = true,
 ) {
     val appStrings = LocalAppStrings.current
     val islandStrings = appStrings.island
@@ -102,63 +103,65 @@ fun RecordingsHistoryCard(
                 )
             }
 
-            if (snapshot.isRecording) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = NothingRed,
-                    onClick = onStopRecord,
-                    modifier = Modifier.testTag("recs_stop_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            if (showRecordAction) {
+                if (snapshot.isRecording) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = NothingRed,
+                        onClick = onStopRecord,
+                        modifier = Modifier.testTag("recs_stop_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Stop,
-                            contentDescription = islandStrings.recsStopBtn,
-                            tint = NothingWhite,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = "${islandStrings.recsStopBtn} ${InternalTimerEngine.formatDuration(snapshot.elapsedMs)}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 9.sp,
-                                color = NothingWhite,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = islandStrings.recsStopBtn,
+                                tint = NothingWhite,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "${islandStrings.recsStopBtn} ${InternalTimerEngine.formatDuration(snapshot.elapsedMs)}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 9.sp,
+                                    color = NothingWhite,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                        }
                     }
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = accentColor.copy(alpha = 0.2f),
-                    border = BorderStroke(0.8.dp, accentColor.copy(alpha = 0.6f)),
-                    onClick = onToggleRecord,
-                    modifier = Modifier.testTag("recs_record_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = accentColor.copy(alpha = 0.2f),
+                        border = BorderStroke(0.8.dp, accentColor.copy(alpha = 0.6f)),
+                        onClick = onToggleRecord,
+                        modifier = Modifier.testTag("recs_record_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = islandStrings.recsRecordBtn,
-                            tint = accentColor,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = islandStrings.recsRecordBtn,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 9.sp,
-                                color = accentColor,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = islandStrings.recsRecordBtn,
+                                tint = accentColor,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = islandStrings.recsRecordBtn,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 9.sp,
+                                    color = accentColor,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -180,7 +183,9 @@ fun RecordingsHistoryCard(
                 shape = RoundedCornerShape(12.dp),
                 color = NothingSurfaceElevated.copy(alpha = 0.65f),
                 border = BorderStroke(1.dp, NothingBorder),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("recordings_history_empty"),
             ) {
                 Text(
                     text = islandStrings.recsEmpty,

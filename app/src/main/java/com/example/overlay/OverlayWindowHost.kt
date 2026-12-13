@@ -7,6 +7,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -39,6 +40,7 @@ import com.example.data.prefs.AppCapsuleProfile
 import com.example.data.prefs.CapsuleDensity
 import com.example.data.prefs.LandscapeBehavior
 import com.example.data.prefs.OverlayRenderMode
+import com.example.domain.model.CutoutDockSide
 import com.example.domain.model.CutoutTelemetry
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
@@ -74,6 +76,8 @@ private data class OverlayLayoutConfig(
     val foregroundCapsuleProfile: AppCapsuleProfile,
     val primaryIsCall: Boolean,
     val isCapsulePaused: Boolean,
+    val enableSmartFullscreenSuppression: Boolean,
+    val isFullscreenMediaOrGame: Boolean,
 )
 
 private data class AppliedWindowSignature(
@@ -118,6 +122,7 @@ class OverlayWindowHost(
     private var lastAppliedSignature: AppliedWindowSignature? = null
     private var lastBlurCheckKey: Triple<Boolean, Boolean, Float>? = null
     private var cachedBlurEnabled: Boolean = false
+    private var attachFailed: Boolean = false
 
     var lastAttachError: String? = null
         private set
@@ -139,6 +144,7 @@ class OverlayWindowHost(
 
     fun attach() {
         if (isDestroyed) return
+        attachFailed = false
         startObservingLayout()
 
         val prefs = app.eventManager.preferences.value
@@ -156,7 +162,9 @@ class OverlayWindowHost(
             app.refreshOverlayHostStatus()
             return
         }
-        attachWindowOnly()
+        if (!attachFailed) {
+            attachWindowOnly()
+        }
     }
 
     private fun attachWindowOnly() {
@@ -287,12 +295,14 @@ class OverlayWindowHost(
 
         overlayView = container
         lastAttachError = null
+        attachFailed = false
         val added = runCatching {
             windowManager.addView(container, params)
             true
         }.getOrElse { err ->
             android.util.Log.e("OverlayWindowHost", "Failed to add overlay view (type=$windowType)", err)
             lastAttachError = err.message ?: err::class.java.simpleName
+            attachFailed = true
             overlayView = null
             layoutParams = null
             false
@@ -338,6 +348,7 @@ class OverlayWindowHost(
         }
         overlayView = null
         layoutParams = null
+        attachFailed = false
         if (!isDestroyed) {
             if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
@@ -408,6 +419,8 @@ class OverlayWindowHost(
                     foregroundCapsuleProfile = prefs.capsuleProfileFor(state.foregroundPackage),
                     primaryIsCall = state.primaryEvent?.category == IslandEventCategory.CALL,
                     isCapsulePaused = state.isCapsulePaused,
+                    enableSmartFullscreenSuppression = prefs.enableSmartFullscreenSuppression,
+                    isFullscreenMediaOrGame = state.isFullscreenMediaOrGame,
                 )
             }
                 .distinctUntilChanged()
@@ -442,6 +455,8 @@ class OverlayWindowHost(
                 foregroundCapsuleProfile = p.capsuleProfileFor(s.foregroundPackage),
                 primaryIsCall = s.primaryEvent?.category == IslandEventCategory.CALL,
                 isCapsulePaused = s.isCapsulePaused,
+                enableSmartFullscreenSuppression = p.enableSmartFullscreenSuppression,
+                isFullscreenMediaOrGame = s.isFullscreenMediaOrGame,
             ),
         )
     }
@@ -457,7 +472,7 @@ class OverlayWindowHost(
             }
             return
         }
-        if (overlayView == null && !isDestroyed) {
+        if (overlayView == null && !attachFailed && !isDestroyed) {
             attachWindowOnly()
         }
         val view = overlayView ?: return
@@ -472,7 +487,10 @@ class OverlayWindowHost(
             !cfg.primaryIsCall
         val hideForPause = cfg.isCapsulePaused && !cfg.primaryIsCall
         val hideForStatusBar = cfg.hideWhenStatusBarHidden && statusBarHiddenByInsets
-        val hideImmediate = hideForLockOrLandscape || hideForStatusBar || hideForAppProfile || hideForPause
+        val hideForSmartFullscreen = cfg.enableSmartFullscreenSuppression &&
+            cfg.isFullscreenMediaOrGame &&
+            !cfg.primaryIsCall
+        val hideImmediate = hideForLockOrLandscape || hideForStatusBar || hideForSmartFullscreen || hideForAppProfile || hideForPause
         val isSleeping = !cfg.isScreenInteractive
 
         if (hideImmediate) {
@@ -493,6 +511,7 @@ class OverlayWindowHost(
                     val currentParams = layoutParams ?: return@launch
                     if (!isDestroyed && !app.eventManager.state.value.isScreenInteractive) {
                         currentView.visibility = View.GONE
+                        lastAppliedSignature = lastAppliedSignature?.copy(visibility = View.GONE)
                         if (currentView.isAttachedToWindow) {
                             runCatching { windowManager.updateViewLayout(currentView, currentParams) }
                         }
@@ -651,6 +670,15 @@ class OverlayWindowHost(
         var statusBarTop = 0
         var navBarBottom = 0
 
+        val displayRotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { serviceContext.display?.rotation }.getOrNull() ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { windowManager.defaultDisplay?.rotation }.getOrNull() ?: Surface.ROTATION_0
+        }
+
+        var cutoutDockSide = CutoutDockSide.CENTER
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = windowManager.currentWindowMetrics
             displayWidthPx = metrics.bounds.width()
@@ -682,6 +710,14 @@ class OverlayWindowHost(
             statusBarTop = statusInsets.top
             navBarBottom = navInsets.bottom
 
+            cutoutDockSide = when {
+                cutoutRightWidth > cutoutLeftWidth -> CutoutDockSide.RIGHT
+                cutoutLeftWidth > cutoutRightWidth -> CutoutDockSide.LEFT
+                isLandscape && displayRotation == Surface.ROTATION_270 -> CutoutDockSide.RIGHT
+                isLandscape && displayRotation == Surface.ROTATION_90 -> CutoutDockSide.LEFT
+                else -> CutoutDockSide.CENTER
+            }
+
             val primaryCutoutRect = when {
                 topRect != null && !topRect.isEmpty -> topRect
                 leftRect != null && !leftRect.isEmpty -> leftRect
@@ -699,12 +735,19 @@ class OverlayWindowHost(
                     cutoutWidthPx = primaryCutoutRect?.width() ?: 0,
                     cutoutHeightPx = primaryCutoutRect?.height() ?: 0,
                     safeTopInsetPx = safeInsetTop,
+                    displayRotation = displayRotation,
+                    cutoutSide = cutoutDockSide,
                 ),
             )
         } else {
             val resId = serviceContext.resources.getIdentifier("status_bar_height", "dimen", "android")
             if (resId > 0) {
                 statusBarTop = serviceContext.resources.getDimensionPixelSize(resId)
+            }
+            cutoutDockSide = when {
+                isLandscape && displayRotation == Surface.ROTATION_270 -> CutoutDockSide.RIGHT
+                isLandscape && displayRotation == Surface.ROTATION_90 -> CutoutDockSide.LEFT
+                else -> CutoutDockSide.CENTER
             }
         }
 
@@ -730,6 +773,8 @@ class OverlayWindowHost(
             cutoutLeftWidth = cutoutLeftWidth,
             cutoutRightWidth = cutoutRightWidth,
             cutoutSideCenterY = cutoutSideCenterY,
+            displayRotation = displayRotation,
+            cutoutDockSide = cutoutDockSide,
         )
     }
 }

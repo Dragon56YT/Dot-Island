@@ -1,6 +1,10 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -38,6 +42,7 @@ import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.prefs.QueueBehaviorMode
 import com.example.data.prefs.StandbyShortcutCatalog
+import com.example.data.prefs.VisualizerStyle
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
@@ -67,6 +72,53 @@ data class UiSnackbarEvent(
     val onAction: (() -> Unit)? = null,
 )
 
+data class IslandGeometrySnapshot(
+    val capsuleDensity: CapsuleDensity,
+    val compactWidthDp: Float,
+    val compactHeightDp: Float,
+    val verticalOffsetDp: Float,
+    val horizontalOffsetDp: Float,
+    val cornerRadiusDp: Float,
+    val transparencyAlpha: Float,
+    val accentColorId: String,
+    val showCameraCutoutHole: Boolean,
+    val expandBelowCamera: Boolean,
+    val enableLiquidMetaball: Boolean,
+    val deviceProfileId: String,
+) {
+    companion object {
+        fun fromPrefs(prefs: IslandPreferences): IslandGeometrySnapshot = IslandGeometrySnapshot(
+            capsuleDensity = prefs.capsuleDensity,
+            compactWidthDp = prefs.compactWidthDp,
+            compactHeightDp = prefs.compactHeightDp,
+            verticalOffsetDp = prefs.verticalOffsetDp,
+            horizontalOffsetDp = prefs.horizontalOffsetDp,
+            cornerRadiusDp = prefs.cornerRadiusDp,
+            transparencyAlpha = prefs.transparencyAlpha,
+            accentColorId = prefs.accentColorId,
+            showCameraCutoutHole = prefs.showCameraCutoutHole,
+            expandBelowCamera = prefs.expandBelowCamera,
+            enableLiquidMetaball = prefs.enableLiquidMetaball,
+            deviceProfileId = prefs.deviceProfileId,
+        )
+    }
+
+    fun applyTo(prefs: IslandPreferences): IslandPreferences = prefs.copy(
+        capsuleDensity = capsuleDensity,
+        compactWidthDp = compactWidthDp,
+        compactHeightDp = compactHeightDp,
+        verticalOffsetDp = verticalOffsetDp,
+        horizontalOffsetDp = horizontalOffsetDp,
+        cornerRadiusDp = cornerRadiusDp,
+        transparencyAlpha = transparencyAlpha,
+        accentColorId = accentColorId,
+        showCameraCutoutHole = showCameraCutoutHole,
+        expandBelowCamera = expandBelowCamera,
+        enableLiquidMetaball = enableLiquidMetaball,
+        deviceProfileId = deviceProfileId,
+    )
+}
+
 class DotIslandViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as DotIslandApplication
@@ -92,6 +144,8 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     val islandState: StateFlow<IslandState> = eventManager.state
         .stateIn(viewModelScope, SharingStarted.Eagerly, IslandState())
+
+    val audioVisualizerBandsFlow: StateFlow<List<Float>> = eventManager.audioVisualizerBandsFlow
 
     // Isolated live preview stage inside the app UI — never hijacks the real system overlay
     private val _previewStage = MutableStateFlow(IslandStage.COMPACT)
@@ -146,6 +200,14 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     private val _showStartupOtaPrompt = MutableStateFlow(false)
     val showStartupOtaPrompt: StateFlow<Boolean> = _showStartupOtaPrompt.asStateFlow()
 
+    private val _showPostUpdateFeedbackDialog = MutableStateFlow(false)
+    val showPostUpdateFeedbackDialog: StateFlow<Boolean> = _showPostUpdateFeedbackDialog.asStateFlow()
+
+    private val geometryUndoStack = ArrayDeque<IslandGeometrySnapshot>()
+    private val _canUndoGeometry = MutableStateFlow(false)
+    val canUndoGeometry: StateFlow<Boolean> = _canUndoGeometry.asStateFlow()
+    private var lastSliderSnapshotAtMs: Long = 0L
+
     private val _configTransferStatus = MutableStateFlow<String?>(null)
     val configTransferStatus: StateFlow<String?> = _configTransferStatus.asStateFlow()
 
@@ -160,6 +222,22 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         refreshApps()
         viewModelScope.launch {
             val loaded = prefsRepo.preferencesFlow.first()
+            val isUpdatedInstall = loaded.onboardingCompleted &&
+                loaded.lastFeedbackPromptVersionCode < BuildConfig.VERSION_CODE &&
+                shouldShowPostUpdateFeedback(app, loaded, BuildConfig.VERSION_CODE)
+            if (isUpdatedInstall) {
+                _showPostUpdateFeedbackDialog.value = true
+            } else if (loaded.onboardingCompleted &&
+                (loaded.lastSeenAppVersionCode < BuildConfig.VERSION_CODE ||
+                    loaded.lastFeedbackPromptVersionCode < BuildConfig.VERSION_CODE)
+            ) {
+                prefsRepo.update { current ->
+                    current.copy(
+                        lastSeenAppVersionCode = maxOf(current.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
+                        lastFeedbackPromptVersionCode = maxOf(current.lastFeedbackPromptVersionCode, BuildConfig.VERSION_CODE),
+                    )
+                }
+            }
             if (!startupOtaChecked && loaded.onboardingCompleted && loaded.autoCheckUpdates) {
                 startupOtaChecked = true
                 checkForAppUpdate(isAutoStartup = true)
@@ -216,9 +294,21 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                 it.copy(
                     onboardingCompleted = true,
                     islandEnabled = active,
+                    lastSeenAppVersionCode = maxOf(it.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
+                    lastFeedbackPromptVersionCode = maxOf(it.lastFeedbackPromptVersionCode, BuildConfig.VERSION_CODE),
                 )
             }
             app.syncOverlayService(active)
+        }
+    }
+
+    fun dismissPostUpdateFeedbackDialog() {
+        _showPostUpdateFeedbackDialog.value = false
+        updatePrefs {
+            it.copy(
+                lastSeenAppVersionCode = maxOf(it.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
+                lastFeedbackPromptVersionCode = maxOf(it.lastFeedbackPromptVersionCode, BuildConfig.VERSION_CODE),
+            )
         }
     }
 
@@ -273,16 +363,25 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     // --- Appearance & Visual Personalization ---
-    fun updateCapsuleDensity(density: CapsuleDensity) = updatePrefs { it.copy(capsuleDensity = density) }
-    fun updateCompactWidth(dp: Float) = updateSliderPref { it.copy(compactWidthDp = dp) }
-    fun updateCompactHeight(dp: Float) = updateSliderPref { it.copy(compactHeightDp = dp) }
-    fun updateVerticalOffset(dp: Float) = updateSliderPref { it.copy(verticalOffsetDp = dp) }
-    fun updateHorizontalOffset(dp: Float) = updateSliderPref { it.copy(horizontalOffsetDp = dp) }
-    fun updateCornerRadius(dp: Float) = updateSliderPref { it.copy(cornerRadiusDp = dp) }
-    fun updateTransparency(alpha: Float) = updateSliderPref { it.copy(transparencyAlpha = alpha) }
+    fun updateCapsuleDensity(density: CapsuleDensity) {
+        pushGeometrySnapshotIfChanged(preferences.value)
+        updatePrefs { it.copy(capsuleDensity = density) }
+    }
+    fun updateCompactWidth(dp: Float) = updateGeometrySliderPref { it.copy(compactWidthDp = dp) }
+    fun updateCompactHeight(dp: Float) = updateGeometrySliderPref { it.copy(compactHeightDp = dp) }
+    fun updateVerticalOffset(dp: Float) = updateGeometrySliderPref { it.copy(verticalOffsetDp = dp) }
+    fun updateHorizontalOffset(dp: Float) = updateGeometrySliderPref { it.copy(horizontalOffsetDp = dp) }
+    fun updateCornerRadius(dp: Float) = updateGeometrySliderPref { it.copy(cornerRadiusDp = dp) }
+    fun updateTransparency(alpha: Float) = updateGeometrySliderPref { it.copy(transparencyAlpha = alpha) }
     fun updateAccentColor(id: String) = updatePrefs { it.copy(accentColorId = id) }
-    fun setShowCameraCutout(show: Boolean) = updatePrefs { it.copy(showCameraCutoutHole = show) }
-    fun setExpandBelowCamera(expand: Boolean) = updatePrefs { it.copy(expandBelowCamera = expand) }
+    fun setShowCameraCutout(show: Boolean) {
+        pushGeometrySnapshotIfChanged(preferences.value)
+        updatePrefs { it.copy(showCameraCutoutHole = show) }
+    }
+    fun setExpandBelowCamera(expand: Boolean) {
+        pushGeometrySnapshotIfChanged(preferences.value)
+        updatePrefs { it.copy(expandBelowCamera = expand) }
+    }
     fun setEnableSplitPill(enabled: Boolean) = updatePrefs { it.copy(enableSplitPill = enabled) }
     fun setEnableLiquidMetaball(enabled: Boolean) = updatePrefs { it.copy(enableLiquidMetaball = enabled) }
     fun setEnableRealAudioVisualizer(enabled: Boolean) = updatePrefs { it.copy(enableRealAudioVisualizer = enabled) }
@@ -291,20 +390,27 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setEnableBounceFeedback(enabled: Boolean) = updatePrefs { it.copy(enableBounceFeedback = enabled) }
     fun setEnableAodMinimalMode(enabled: Boolean) = updatePrefs { it.copy(enableAodMinimalMode = enabled) }
     fun setEnableAodBurnInShift(enabled: Boolean) = updatePrefs { it.copy(enableAodBurnInShift = enabled) }
+    fun setVisualizerStyle(style: VisualizerStyle) = updatePrefs { it.copy(visualizerStyle = style) }
+    fun setEnableEdgeVipGlow(enabled: Boolean) = updatePrefs { it.copy(enableEdgeVipGlow = enabled) }
+    fun setEnableOutdoorHighContrast(enabled: Boolean) = updatePrefs { it.copy(enableOutdoorHighContrast = enabled) }
 
-    fun applyDevicePreset(preset: NothingDevicePreset) = updatePrefs { prefs ->
-        prefs.copy(
-            deviceProfileId = preset.id,
-            compactWidthDp = preset.defaultWidthDp,
-            compactHeightDp = preset.defaultHeightDp,
-            verticalOffsetDp = preset.defaultVerticalOffsetDp,
-            horizontalOffsetDp = preset.defaultHorizontalOffsetDp,
-            cornerRadiusDp = preset.defaultCornerRadiusDp,
-            showCameraCutoutHole = preset.showCutoutGap,
-        )
+    fun applyDevicePreset(preset: NothingDevicePreset) {
+        pushGeometrySnapshotIfChanged(preferences.value)
+        updatePrefs { prefs ->
+            prefs.copy(
+                deviceProfileId = preset.id,
+                compactWidthDp = preset.defaultWidthDp,
+                compactHeightDp = preset.defaultHeightDp,
+                verticalOffsetDp = preset.defaultVerticalOffsetDp,
+                horizontalOffsetDp = preset.defaultHorizontalOffsetDp,
+                cornerRadiusDp = preset.defaultCornerRadiusDp,
+                showCameraCutoutHole = preset.showCutoutGap,
+            )
+        }
     }
 
     fun autoCalibrateCutoutFromHardware(): Boolean {
+        pushGeometrySnapshotIfChanged(preferences.value)
         val suggestion = DeviceCutoutCalibrator.suggestCalibration(
             cutout = islandState.value.cutoutTelemetry,
             requestedPresetId = "auto",
@@ -325,18 +431,21 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         return suggestion.measuredFromHardware
     }
 
-    fun applyThemePreset(preset: NothingThemePreset) = updatePrefs { prefs ->
-        prefs.copy(
-            capsuleDensity = preset.density,
-            compactWidthDp = 136f,
-            compactHeightDp = 36f,
-            cornerRadiusDp = preset.cornerRadiusDp,
-            transparencyAlpha = preset.transparencyAlpha,
-            accentColorId = preset.accentColorId,
-            showCameraCutoutHole = preset.showCameraCutoutHole,
-            expandBelowCamera = true,
-            enableLiquidMetaball = preset.enableLiquidMetaball,
-        )
+    fun applyThemePreset(preset: NothingThemePreset) {
+        pushGeometrySnapshotIfChanged(preferences.value)
+        updatePrefs { prefs ->
+            prefs.copy(
+                capsuleDensity = preset.density,
+                compactWidthDp = 136f,
+                compactHeightDp = 36f,
+                cornerRadiusDp = preset.cornerRadiusDp,
+                transparencyAlpha = preset.transparencyAlpha,
+                accentColorId = preset.accentColorId,
+                showCameraCutoutHole = preset.showCameraCutoutHole,
+                expandBelowCamera = true,
+                enableLiquidMetaball = preset.enableLiquidMetaball,
+            )
+        }
     }
 
     fun applyAppearancePreset(presetId: String) {
@@ -344,6 +453,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun applyAppearanceQuickBundle(bundle: AppearanceQuickBundle) {
+        pushGeometrySnapshotIfChanged(preferences.value)
         val lang = preferences.value.appLanguage
         updatePrefs { it.withQuickBundle(bundle) }
         val strings = AppStringsCatalog.forLanguage(lang)
@@ -351,7 +461,9 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun resetAppearance() {
-        val lang = preferences.value.appLanguage
+        val current = _optimisticPrefs.value ?: preferences.value
+        pushGeometrySnapshotIfChanged(current)
+        val lang = current.appLanguage
         sliderCommitJob?.cancel()
         pendingSliderApplier = null
         val gen = ++optimisticVersion
@@ -365,6 +477,36 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         emitSnackbar(AppStringsCatalog.forLanguage(lang).appearance.resetFeedback)
+    }
+
+    fun undoLastGeometryAdjustment(): Boolean {
+        val previous = geometryUndoStack.removeLastOrNull() ?: return false
+        _canUndoGeometry.value = geometryUndoStack.isNotEmpty()
+        lastSliderSnapshotAtMs = 0L
+        updatePrefs { previous.applyTo(it) }
+        val strings = AppStringsCatalog.forLanguage(preferences.value.appLanguage)
+        emitSnackbar(strings.appearance.undoAppliedFeedback)
+        return true
+    }
+
+    private fun pushGeometrySnapshotIfChanged(sourcePrefs: IslandPreferences) {
+        val snap = IslandGeometrySnapshot.fromPrefs(sourcePrefs)
+        if (geometryUndoStack.lastOrNull() == snap) return
+        if (geometryUndoStack.size >= 15) {
+            geometryUndoStack.removeFirst()
+        }
+        geometryUndoStack.addLast(snap)
+        _canUndoGeometry.value = true
+    }
+
+    private fun updateGeometrySliderPref(transform: (IslandPreferences) -> IslandPreferences) {
+        val now = SystemClock.elapsedRealtime()
+        val current = _optimisticPrefs.value ?: preferences.value
+        if (pendingSliderApplier == null && (lastSliderSnapshotAtMs == 0L || (now - lastSliderSnapshotAtMs) > 600L)) {
+            pushGeometrySnapshotIfChanged(current)
+        }
+        lastSliderSnapshotAtMs = now
+        updateSliderPref(transform)
     }
 
     // --- Animation Updates ---
@@ -540,6 +682,9 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setTimersModuleEnabled(enabled: Boolean) = updatePrefs { it.copy(enableTimersModule = enabled) }
     fun setAudioRecorderModuleEnabled(enabled: Boolean) = updatePrefs { it.copy(enableAudioRecorderModule = enabled) }
     fun setBatteryBluetoothModuleEnabled(enabled: Boolean) = updatePrefs { it.copy(enableBatteryBluetoothModule = enabled) }
+    fun setEnableContextSmartGestures(enabled: Boolean) = updatePrefs { it.copy(enableContextSmartGestures = enabled) }
+    fun setEnableSmartFullscreenSuppression(enabled: Boolean) = updatePrefs { it.copy(enableSmartFullscreenSuppression = enabled) }
+    fun setEnableShareShelf(enabled: Boolean) = updatePrefs { it.copy(enableShareShelf = enabled) }
 
     // --- OTA Update Controls ---
     fun updateRepoSlug(slug: String) = updatePrefs { it.copy(updateRepoSlug = slug.trim().ifBlank { "Dragon56YT/Dot-Island" }) }
@@ -755,11 +900,14 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun retryInstallDownloadedApk(apkFile: File) {
+        val expectedSha = (_updateCheckResult.value as? UpdateCheckResult.UpdateAvailable)?.expectedApkSha256
+            ?: (_otaDownloadState.value as? OtaDownloadState.PermissionRequired)?.apkFileSha256
         val verified = GitHubUpdateChecker.verifyDownloadedApk(
             context = app,
             apkFile = apkFile,
             fallbackVersionName = BuildConfig.VERSION_NAME,
             language = preferences.value.appLanguage,
+            expectedFileSha256 = expectedSha,
         )
         _otaDownloadState.value = verified
         if (verified is OtaDownloadState.ReadyToInstall) {
@@ -775,6 +923,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     // --- Tools, Pomodoro & Demo Mode ---
     fun startCountdown(seconds: Long, label: String) = app.timerEngine.startCountdown(seconds, label)
+    fun repeatLastTimer(): Boolean = app.timerEngine.repeatLastCountdown()
     fun startStopwatch() = app.timerEngine.startStopwatch()
     fun startPomodoro(focusMin: Int = 25, breakMin: Int = 5, cycles: Int = 4) {
         app.timerEngine.startPomodoro(
@@ -913,6 +1062,30 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                     _optimisticPrefs.value = null
                 }
             }
+        }
+    }
+
+    companion object {
+        fun shouldShowPostUpdateFeedback(
+            context: Context,
+            prefs: IslandPreferences,
+            currentVersionCode: Int,
+        ): Boolean {
+            if (!prefs.onboardingCompleted) return false
+            if (prefs.lastFeedbackPromptVersionCode >= currentVersionCode) return false
+            if (prefs.lastSeenAppVersionCode in 1 until currentVersionCode) return true
+            val pkgInfo = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(
+                        context.packageName,
+                        PackageManager.PackageInfoFlags.of(0L),
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
+            }.getOrNull() ?: return false
+            return pkgInfo.firstInstallTime > 0L && pkgInfo.lastUpdateTime > pkgInfo.firstInstallTime + 60_000L
         }
     }
 }

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,13 +16,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesomeMotion
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PauseCircleOutline
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -77,6 +82,7 @@ import com.example.ui.theme.NothingRed
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun HomeScreen(
@@ -95,6 +101,11 @@ fun HomeScreen(
     previewStage: IslandStage = islandState.stage,
     isExpandedLayout: Boolean = false,
     onResumeCapsule: () -> Unit = {},
+    visualizerBandsFlow: StateFlow<List<Float>>? = null,
+    onNavigateAppearance: () -> Unit = {},
+    onNavigateBehavior: () -> Unit = {},
+    onQuickPauseCapsule15m: () -> Unit = {},
+    onTriggerQuickDemo: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
@@ -131,6 +142,7 @@ fun HomeScreen(
                             callbacks = callbacks,
                             onSelectStage = onSelectStage,
                             previewStage = previewStage,
+                            visualizerBandsFlow = visualizerBandsFlow,
                         )
                     }
                     item {
@@ -139,6 +151,17 @@ fun HomeScreen(
                             accent = accent,
                             onNavigateCalibrator = onNavigateCalibrator,
                             onNavigateLab = onNavigateLab,
+                        )
+                    }
+                    item {
+                        HomeQuickControlsRow(
+                            strings = strings,
+                            islandState = islandState,
+                            accent = accent,
+                            onNavigateAppearance = onNavigateAppearance,
+                            onQuickPause15m = onQuickPauseCapsule15m,
+                            onResumeCapsule = onResumeCapsule,
+                            onTriggerDemo = onTriggerQuickDemo,
                         )
                     }
                     item {
@@ -178,6 +201,7 @@ fun HomeScreen(
                             onToggleMaster = onToggleMaster,
                             onNavigatePermissions = onNavigatePermissions,
                             onNavigateCalibrator = onNavigateCalibrator,
+                            onNavigateBehavior = onNavigateBehavior,
                         )
                     }
                     if (!permissions.corePermissionsReady) {
@@ -204,6 +228,7 @@ fun HomeScreen(
                             accent = accent,
                             callbacks = callbacks,
                             onNavigateLab = onNavigateLab,
+                            onTriggerDemo = onTriggerQuickDemo,
                         )
                     }
                 }
@@ -249,6 +274,7 @@ fun HomeScreen(
                         onToggleMaster = onToggleMaster,
                         onNavigatePermissions = onNavigatePermissions,
                         onNavigateCalibrator = onNavigateCalibrator,
+                        onNavigateBehavior = onNavigateBehavior,
                     )
                 }
 
@@ -269,6 +295,7 @@ fun HomeScreen(
                         callbacks = callbacks,
                         onSelectStage = onSelectStage,
                         previewStage = previewStage,
+                        visualizerBandsFlow = visualizerBandsFlow,
                     )
                 }
 
@@ -278,6 +305,18 @@ fun HomeScreen(
                         accent = accent,
                         onNavigateCalibrator = onNavigateCalibrator,
                         onNavigateLab = onNavigateLab,
+                    )
+                }
+
+                item {
+                    HomeQuickControlsRow(
+                        strings = strings,
+                        islandState = islandState,
+                        accent = accent,
+                        onNavigateAppearance = onNavigateAppearance,
+                        onQuickPause15m = onQuickPauseCapsule15m,
+                        onResumeCapsule = onResumeCapsule,
+                        onTriggerDemo = onTriggerQuickDemo,
                     )
                 }
 
@@ -295,6 +334,7 @@ fun HomeScreen(
                         accent = accent,
                         callbacks = callbacks,
                         onNavigateLab = onNavigateLab,
+                        onTriggerDemo = onTriggerQuickDemo,
                     )
                 }
 
@@ -486,6 +526,7 @@ private fun MasterPowerCard(
     onToggleMaster: (Boolean) -> Unit,
     onNavigatePermissions: () -> Unit,
     onNavigateCalibrator: () -> Unit,
+    onNavigateBehavior: () -> Unit = {},
 ) {
     val activeModulesCount = listOf(
         prefs.enableCallsModule,
@@ -571,7 +612,11 @@ private fun MasterPowerCard(
                 }
             }
             Surface(
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onNavigateBehavior)
+                    .testTag("home_modules_badge"),
                 shape = RoundedCornerShape(50),
                 color = if (prefs.enableAodMinimalMode) accent.copy(alpha = 0.14f) else NothingSurfaceElevated,
                 border = BorderStroke(1.dp, if (prefs.enableAodMinimalMode) accent.copy(alpha = 0.5f) else NothingBorder),
@@ -742,33 +787,163 @@ private fun CockpitShortcutsRow(
 }
 
 @Composable
+private fun HomeQuickControlsRow(
+    strings: HomeStrings,
+    islandState: IslandState,
+    accent: Color,
+    onNavigateAppearance: () -> Unit,
+    onQuickPause15m: () -> Unit,
+    onResumeCapsule: () -> Unit,
+    onTriggerDemo: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("home_quick_controls_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onNavigateAppearance)
+                .testTag("home_appearance_shortcut"),
+            shape = RoundedCornerShape(50),
+            color = NothingSurfaceElevated,
+            border = BorderStroke(1.dp, NothingBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.Palette, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Text(
+                    text = strings.quickDesignChip,
+                    style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        val paused = islandState.isCapsulePaused
+        Surface(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable { if (paused) onResumeCapsule() else onQuickPause15m() }
+                .testTag("home_quick_pause_chip"),
+            shape = RoundedCornerShape(50),
+            color = if (paused) accent.copy(alpha = 0.2f) else NothingSurfaceElevated,
+            border = BorderStroke(1.dp, if (paused) accent else NothingBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsOff,
+                    contentDescription = null,
+                    tint = if (paused) accent else NothingGrayLight,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = if (paused) strings.resumeCapsuleBtn else strings.quickPause15mChip,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = if (paused) accent else NothingWhite,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onTriggerDemo)
+                .testTag("home_quick_demo_chip"),
+            shape = RoundedCornerShape(50),
+            color = NothingSurfaceElevated,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                Text(
+                    text = strings.quickDemoChip,
+                    style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActiveQueueCard(
     islandState: IslandState,
     strings: HomeStrings,
     accent: Color,
     callbacks: IslandActionCallbacks,
     onNavigateLab: () -> Unit,
+    onTriggerDemo: () -> Unit = {},
 ) {
     NothingCard {
         if (islandState.activeEvents.isEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = strings.activeQueueEmpty,
                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onNavigateLab),
-                    contentAlignment = Alignment.CenterStart,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = strings.openLabLink,
-                        style = MaterialTheme.typography.labelMedium.copy(color = accent, fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                    )
+                    OutlinedButton(
+                        onClick = onTriggerDemo,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_empty_try_demo"),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = NothingWhite),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = strings.tryDemoBtn,
+                            modifier = Modifier.padding(start = 6.dp),
+                            maxLines = 1,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onNavigateLab),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            text = strings.openLabLink,
+                            style = MaterialTheme.typography.labelMedium.copy(color = accent, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         } else {

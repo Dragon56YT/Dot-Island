@@ -4,17 +4,22 @@ import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import com.example.DotIslandApplication
 import com.example.core.system.DotNotificationListenerService
+import com.example.core.system.LyricsParser
 import com.example.data.prefs.CompactDoubleTapAction
 import com.example.data.prefs.CompactSwipeAction
 import com.example.data.prefs.DismissSwipeBehavior
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.AdjustmentHudKind
+import com.example.domain.model.CallState
 import com.example.domain.model.ClipVaultItem
 import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandStage
+import com.example.domain.model.SystemExtraKind
 import com.example.ui.i18n.AppStringsCatalog
 import com.example.ui.island.IslandActionCallbacks
 import java.io.File
@@ -42,6 +47,23 @@ class IslandActionDispatcher(
     override fun onDoubleTap() {
         val state = app.eventManager.state.value
         val prefs = app.eventManager.preferences.value
+        val primary = state.primaryEvent
+        if (prefs.enableContextSmartGestures) {
+            when {
+                primary is IslandEvent.CallEvent && primary.callState == CallState.ACTIVE -> {
+                    onToggleCallSpeaker()
+                    return
+                }
+                primary is IslandEvent.TimerEvent && primary.isFinishedAlert -> {
+                    onSnoozeFinishedTimer(primary.id, 300L)
+                    return
+                }
+                primary is IslandEvent.SystemExtraEvent && primary.kind == SystemExtraKind.ALARM -> {
+                    onDismissEvent(primary.id)
+                    return
+                }
+            }
+        }
         when (prefs.compactDoubleTapAction) {
             CompactDoubleTapAction.OFF -> Unit
             CompactDoubleTapAction.MEDIA_PLAY_PAUSE -> app.mediaSessionMonitor.togglePlayPause()
@@ -93,6 +115,23 @@ class IslandActionDispatcher(
     override fun onHorizontalSwipe(direction: Int) {
         val state = app.eventManager.state.value
         val prefs = app.eventManager.preferences.value
+        val primary = state.primaryEvent
+        if (prefs.enableContextSmartGestures) {
+            when {
+                primary is IslandEvent.TimerEvent && primary.isFinishedAlert -> {
+                    if (direction > 0) {
+                        onSnoozeFinishedTimer(primary.id, 300L)
+                    } else {
+                        onSilenceFinishedTimer(primary.id)
+                    }
+                    return
+                }
+                primary is IslandEvent.SystemExtraEvent && primary.kind == SystemExtraKind.ALARM -> {
+                    onDismissEvent(primary.id)
+                    return
+                }
+            }
+        }
         when (prefs.compactHorizontalSwipeAction) {
             CompactSwipeAction.OFF -> Unit
             CompactSwipeAction.CYCLE_EVENTS_ONLY -> {
@@ -104,7 +143,6 @@ class IslandActionDispatcher(
                 app.mediaSessionMonitor.skipRelative(direction)
             }
             CompactSwipeAction.AUTO_CYCLE_OR_MEDIA -> {
-                val primary = state.primaryEvent
                 if (primary is IslandEvent.MediaEvent && (state.activeEvents.size <= 1 || state.stage == IslandStage.COMPACT)) {
                     app.mediaSessionMonitor.skipRelative(direction)
                 } else if (state.activeEvents.size > 1) {
@@ -144,15 +182,28 @@ class IslandActionDispatcher(
 
     override fun onOpenEventApp(event: IslandEvent) = app.eventManager.launchEventIntent(event)
 
-    override fun onMediaPlayPause() = app.mediaSessionMonitor.togglePlayPause()
+    override fun onMediaPlayPause() {
+        app.eventManager.notifyUserInteraction()
+        app.mediaSessionMonitor.togglePlayPause()
+    }
 
-    override fun onMediaNext() = app.mediaSessionMonitor.skipNext()
+    override fun onMediaNext() {
+        app.eventManager.notifyUserInteraction()
+        app.mediaSessionMonitor.skipNext()
+    }
 
-    override fun onMediaPrevious() = app.mediaSessionMonitor.skipPrevious()
+    override fun onMediaPrevious() {
+        app.eventManager.notifyUserInteraction()
+        app.mediaSessionMonitor.skipPrevious()
+    }
 
-    override fun onMediaSeekFraction(fraction: Float) = app.mediaSessionMonitor.seekToFraction(fraction)
+    override fun onMediaSeekFraction(fraction: Float) {
+        app.eventManager.notifyUserInteraction()
+        app.mediaSessionMonitor.seekToFraction(fraction)
+    }
 
     override fun onMediaToggleFavorite() {
+        app.eventManager.notifyUserInteraction()
         val primary = app.eventManager.state.value.primaryEvent as? IslandEvent.MediaEvent
         if (primary?.isDemo == true) {
             app.eventManager.toggleDemoMediaFavorite()
@@ -294,6 +345,7 @@ class IslandActionDispatcher(
     }
 
     override fun onTimerToggle(event: IslandEvent.TimerEvent) {
+        app.eventManager.notifyUserInteraction()
         when {
             event.isDemo -> {
                 app.eventManager.upsertEvent(
@@ -320,6 +372,7 @@ class IslandActionDispatcher(
     }
 
     override fun onTimerAddMinute(event: IslandEvent.TimerEvent) {
+        app.eventManager.notifyUserInteraction()
         when {
             event.isDemo -> app.eventManager.addTimeToDemoTimer(60L)
             !event.isExternal && !event.isStopwatch -> app.timerEngine.addTimeSeconds(60L, event.id)
@@ -525,6 +578,112 @@ class IslandActionDispatcher(
 
     override fun onResumeCapsule() {
         app.eventManager.resumeCapsulePause()
+    }
+
+    override fun onRenameTimer(timerId: String, newLabel: String) {
+        val clean = newLabel.trim()
+        if (clean.isEmpty()) return
+        app.timerEngine.renameTimer(timerId, clean)
+    }
+
+    override fun onSnoozeFinishedTimer(timerId: String, extraSeconds: Long) {
+        val strings = islandStrings()
+        app.timerEngine.snoozeFinishedTimer(timerId, extraSeconds, strings.timerFallbackLabel)
+        app.eventManager.showAdjustmentHud(
+            kind = AdjustmentHudKind.VOLUME,
+            levelPercent = 100,
+            label = strings.timerSnoozedHud,
+        )
+    }
+
+    override fun onSilenceFinishedTimer(timerId: String) {
+        app.timerEngine.silenceFinishedTimer(timerId)
+    }
+
+    override fun onSearchLyrics(title: String, artist: String) {
+        val url = LyricsParser.buildLyricsSearchUrl(title, artist)
+        onOpenUrl(url)
+    }
+
+    override fun onToggleCallMute() {
+        app.eventManager.notifyUserInteraction()
+        val muted = app.systemHardwareController.toggleCallMicrophoneMute()
+        val strings = islandStrings()
+        app.eventManager.state.value.activeEvents
+            .filterIsInstance<IslandEvent.CallEvent>()
+            .forEach { call ->
+                app.eventManager.upsertEvent(call.copy(isMicMuted = muted), autoExpandIfAllowed = false)
+            }
+        app.eventManager.showAdjustmentHud(
+            kind = AdjustmentHudKind.VOLUME,
+            levelPercent = if (muted) 0 else 100,
+            label = if (muted) strings.callMutedHud else strings.callUnmutedHud,
+        )
+    }
+
+    override fun onToggleCallSpeaker() {
+        app.eventManager.notifyUserInteraction()
+        val speakerOn = app.systemHardwareController.toggleCallSpeakerphone()
+        val strings = islandStrings()
+        app.eventManager.state.value.activeEvents
+            .filterIsInstance<IslandEvent.CallEvent>()
+            .forEach { call ->
+                app.eventManager.upsertEvent(call.copy(isSpeakerOn = speakerOn), autoExpandIfAllowed = false)
+            }
+        app.eventManager.showAdjustmentHud(
+            kind = AdjustmentHudKind.VOLUME,
+            levelPercent = if (speakerOn) 100 else 50,
+            label = if (speakerOn) strings.callSpeakerOnHud else strings.callSpeakerOffHud,
+        )
+    }
+
+    override fun onSetAutoCollapseHold(reason: String, held: Boolean) {
+        app.eventManager.setAutoCollapseHold(reason, held)
+    }
+
+    override fun onToggleExpandedPinned() {
+        app.eventManager.setExpandedPinned(!app.eventManager.state.value.isExpandedPinned)
+    }
+
+    override fun onNotifyUserInteraction() {
+        app.eventManager.notifyUserInteraction()
+    }
+
+    override fun onRepeatLastTimer() {
+        app.eventManager.notifyUserInteraction()
+        app.timerEngine.repeatLastCountdown()
+    }
+
+    override fun onOpenUrl(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        val parsedUri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return
+        val scheme = parsedUri.scheme?.lowercase()
+        if ((scheme != "http" && scheme != "https") || parsedUri.host.isNullOrBlank()) return
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, parsedUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(intent)
+        }
+        app.eventManager.collapseToCompact()
+    }
+
+    override fun onCopyText(text: String, sourceLabel: String) {
+        if (text.isBlank()) return
+        val strings = islandStrings()
+        val copied = app.systemHardwareController.copyToClipboard(
+            label = sourceLabel.ifBlank { strings.hudQuickNoteLabel },
+            text = text,
+            recordInVault = false,
+        )
+        if (copied) {
+            app.eventManager.showAdjustmentHud(
+                kind = AdjustmentHudKind.VOLUME,
+                levelPercent = 100,
+                label = strings.hudClipCopied,
+            )
+        }
     }
 
     private fun sendPendingIntentSafely(intent: PendingIntent): Boolean {

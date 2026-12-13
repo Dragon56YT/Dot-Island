@@ -100,6 +100,42 @@ enum class NothingDevicePreset(
         showCutoutGap = true,
         modelMatchers = listOf("A015", "CMF", "TETRIS"),
     ),
+    GOOGLE_PIXEL_9_8(
+        id = "pixel_8_9",
+        displayName = "Google Pixel 8 / 9",
+        cameraPlacement = "Center Punch-Hole",
+        defaultWidthDp = 138f,
+        defaultHeightDp = 37f,
+        defaultVerticalOffsetDp = 1f,
+        defaultHorizontalOffsetDp = 0f,
+        defaultCornerRadiusDp = 24f,
+        showCutoutGap = true,
+        modelMatchers = listOf("PIXEL 8", "PIXEL 9", "SHIBA", "HUSKY", "TOKAY", "CAIMAN", "KOMODO"),
+    ),
+    SAMSUNG_GALAXY_S24_S25(
+        id = "galaxy_s24_s25",
+        displayName = "Galaxy S24 / S25",
+        cameraPlacement = "Compact Center Punch-Hole",
+        defaultWidthDp = 130f,
+        defaultHeightDp = 34f,
+        defaultVerticalOffsetDp = 0f,
+        defaultHorizontalOffsetDp = 0f,
+        defaultCornerRadiusDp = 22f,
+        showCutoutGap = true,
+        modelMatchers = listOf("SM-S92", "SM-S93", "GALAXY S24", "GALAXY S25"),
+    ),
+    ONEPLUS_12_13(
+        id = "oneplus_12_13",
+        displayName = "OnePlus 12 / 13",
+        cameraPlacement = "Center Punch-Hole",
+        defaultWidthDp = 134f,
+        defaultHeightDp = 35f,
+        defaultVerticalOffsetDp = 1f,
+        defaultHorizontalOffsetDp = 0f,
+        defaultCornerRadiusDp = 23f,
+        showCutoutGap = true,
+        modelMatchers = listOf("ONEPLUS", "CPH258", "CPH265", "PJZ110"),
+    ),
     GENERIC_CENTER(
         id = "generic_center",
         displayName = "Standard Center Cutout",
@@ -117,26 +153,31 @@ enum class NothingDevicePreset(
         AppLanguage.ENGLISH -> cameraPlacement
         AppLanguage.SPANISH -> when (this) {
             NOTHING_PHONE_1 -> "Cámara sup. izquierda"
+            SAMSUNG_GALAXY_S24_S25 -> "Recorte central compacto"
             GENERIC_CENTER -> "Centrada estándar"
             else -> "Cámara frontal centrada"
         }
         AppLanguage.PORTUGUESE_BR -> when (this) {
             NOTHING_PHONE_1 -> "Câmera sup. esquerda"
+            SAMSUNG_GALAXY_S24_S25 -> "Recorte central compacto"
             GENERIC_CENTER -> "Centralizada padrão"
             else -> "Câmera frontal central"
         }
         AppLanguage.FRENCH -> when (this) {
             NOTHING_PHONE_1 -> "Caméra haut gauche"
+            SAMSUNG_GALAXY_S24_S25 -> "Poinçon central compact"
             GENERIC_CENTER -> "Centrée standard"
             else -> "Caméra frontale centrée"
         }
         AppLanguage.GERMAN -> when (this) {
             NOTHING_PHONE_1 -> "Kamera oben links"
+            SAMSUNG_GALAXY_S24_S25 -> "Kompakt-Lochkamera mittig"
             GENERIC_CENTER -> "Zentriert Standard"
             else -> "Zentrale Frontkamera"
         }
         AppLanguage.ITALIAN -> when (this) {
             NOTHING_PHONE_1 -> "Fotocamera sup. sinistra"
+            SAMSUNG_GALAXY_S24_S25 -> "Foro centrale compatto"
             GENERIC_CENTER -> "Centrata standard"
             else -> "Fotocamera frontale centrale"
         }
@@ -152,9 +193,12 @@ enum class NothingDevicePreset(
             manufacturer: String = Build.MANUFACTURER.orEmpty(),
         ): NothingDevicePreset {
             val combined = "$manufacturer $model $device".uppercase()
-            return entries.firstOrNull { preset ->
-                preset.modelMatchers.any { matcher -> combined.contains(matcher) }
-            } ?: NOTHING_PHONE_3A
+            return entries
+                .flatMap { preset -> preset.modelMatchers.map { matcher -> preset to matcher } }
+                .filter { (_, matcher) -> combined.contains(matcher) }
+                .maxByOrNull { (_, matcher) -> matcher.length }
+                ?.first
+                ?: NOTHING_PHONE_3A
         }
     }
 }

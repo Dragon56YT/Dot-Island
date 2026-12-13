@@ -58,6 +58,7 @@ sealed interface OtaDownloadState {
     data class PermissionRequired(
         val apkFile: File,
         val versionName: String,
+        val apkFileSha256: String = "",
     ) : OtaDownloadState
     data class SignatureMismatch(
         val apkCertSha256: String,
@@ -349,6 +350,7 @@ object GitHubUpdateChecker {
             OtaDownloadState.PermissionRequired(
                 apkFile = apkFile,
                 versionName = versionName,
+                apkFileSha256 = actualFileSha256,
             )
         }
     }

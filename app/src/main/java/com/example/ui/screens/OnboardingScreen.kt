@@ -298,7 +298,9 @@ fun OnboardingScreen(
                                 )
                                 OutlinedButton(
                                     onClick = { context.startActivity(PermissionsChecker.appDetailsSettingsIntent(context)) },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(50),
                                     border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
                                 ) {
@@ -442,7 +444,7 @@ private fun FeatureBullet(index: String, title: String, body: String) {
             text = index,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontFamily = DotoFontFamily,
-                color = NothingRed,
+                color = LocalIslandAccent.current,
             ),
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -497,7 +499,9 @@ private fun OnboardingPermissionTile(
         if (!granted) {
             OutlinedButton(
                 onClick = onClick,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, NothingWhite.copy(alpha = 0.35f)),
             ) {

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
@@ -219,10 +220,10 @@ class InternalAudioRecorder(
     private fun startMeterLoop() {
         meterJob?.cancel()
         meterJob = scope.launch {
-            var lastTick = System.currentTimeMillis()
+            var lastTick = SystemClock.elapsedRealtime()
             while (isActive) {
                 delay(120L)
-                val now = System.currentTimeMillis()
+                val now = SystemClock.elapsedRealtime()
                 val delta = (now - lastTick).coerceAtLeast(0L)
                 lastTick = now
 

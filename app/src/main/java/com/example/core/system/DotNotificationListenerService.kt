@@ -230,7 +230,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                 label.contains("decline") || label.contains("reject") || label.contains("rechaz") ||
                     label.contains("colgar") || label.contains("hang") || label.contains("end") ||
                     label.contains("finalizar") || label.contains("dismiss")
-            } ?: actions.lastOrNull()
+            } ?: actions.lastOrNull { it !== answerAction }
 
             val callState = if (answerAction != null) CallState.RINGING else CallState.ACTIVE
             val callEventId = "call_${sbn.key}"
@@ -357,16 +357,11 @@ class DotNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        val maxProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
-        val curProgress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
-        val progressFraction = if (maxProgress > 0 && curProgress in 0..maxProgress) {
-            curProgress.toFloat() / maxProgress.toFloat()
-        } else {
-            null
-        }
+        val progressInfo = ProgressNotificationExtractor.extract(notification, extras, context = this)
+        val progressFraction = progressInfo.progress
         val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
 
-        // 4.5 Live Activities (Sports scores, Deliveries, Flights)
+        // 4.5 Live Activities (Sports scores, Deliveries, Flights, Android 16 ProgressStyle updates)
         if (prefs.enableLiveActivities) {
             val subTextForLive = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
             val liveEvent = LiveActivityParser.parse(
@@ -376,6 +371,9 @@ class DotNotificationListenerService : NotificationListenerService() {
                 body = text,
                 subText = subTextForLive,
                 progressFraction = progressFraction,
+                progressSegments = progressInfo.progressSegments,
+                progressPoints = progressInfo.progressPoints,
+                isIndeterminateProgress = progressInfo.isIndeterminate,
                 isOngoing = isOngoing,
                 contentIntent = notification.contentIntent,
                 sbnKey = sbn.key,
@@ -392,17 +390,22 @@ class DotNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        if (progressFraction != null) {
+        if (progressInfo.hasAnyProgress) {
             clearAllEventsForKey(sbn.key, exceptPrefix = "sys_")
+            val pctText = progressFraction?.let { "${(it * 100f).toInt()}%" } ?: "..."
+            val isComplete = progressFraction != null && progressFraction >= 0.999f
             eventManager.upsertEvent(
                 IslandEvent.SystemExtraEvent(
                     id = "sys_${sbn.key}",
                     kind = SystemExtraKind.DOWNLOAD,
                     title = title.ifBlank { appName },
-                    subtitle = text.ifBlank { "${(progressFraction * 100f).toInt()}%" },
+                    subtitle = text.ifBlank { pctText },
                     progress = progressFraction,
+                    progressSegments = progressInfo.progressSegments,
+                    progressPoints = progressInfo.progressPoints,
+                    isIndeterminateProgress = progressInfo.isIndeterminate,
                     contentIntent = notification.contentIntent,
-                    isPersistent = curProgress < maxProgress,
+                    isPersistent = isOngoing || !isComplete,
                 ),
                 autoExpandIfAllowed = autoExpand,
             )
@@ -592,7 +595,7 @@ class DotNotificationListenerService : NotificationListenerService() {
                 actions = quickActions,
                 replyAction = replyAction,
                 detectedOtpCode = otpCode,
-                groupedCount = maxOf(groupedCount, burstCount),
+                groupedCount = if (prefs.enableSmartNotifGrouping || isBurstSuppressed) maxOf(groupedCount, burstCount) else 1,
                 groupedMessages = groupedMessages,
                 sbnKey = sbn.key,
                 isLocallySuppressed = shouldSuppressSystemHeadsUp,

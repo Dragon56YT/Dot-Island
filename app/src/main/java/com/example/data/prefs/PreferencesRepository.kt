@@ -115,6 +115,15 @@ class PreferencesRepository(private val context: Context) {
         val DEVICE_PROFILE_ID = stringPreferencesKey("device_profile_id")
         val COMPACT_DOUBLE_TAP_ACTION = stringPreferencesKey("compact_double_tap_action")
         val COMPACT_HORIZONTAL_SWIPE_ACTION = stringPreferencesKey("compact_horizontal_swipe_action")
+
+        val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
+        val ENABLE_EDGE_VIP_GLOW = booleanPreferencesKey("enable_edge_vip_glow")
+        val ENABLE_CONTEXT_SMART_GESTURES = booleanPreferencesKey("enable_context_smart_gestures")
+        val ENABLE_SMART_FULLSCREEN_SUPPRESSION = booleanPreferencesKey("enable_smart_fullscreen_suppression")
+        val ENABLE_SHARE_SHELF = booleanPreferencesKey("enable_share_shelf")
+        val ENABLE_OUTDOOR_HIGH_CONTRAST = booleanPreferencesKey("enable_outdoor_high_contrast")
+        val LAST_SEEN_APP_VERSION_CODE = intPreferencesKey("last_seen_app_version_code")
+        val LAST_FEEDBACK_PROMPT_VERSION_CODE = intPreferencesKey("last_feedback_prompt_version_code")
     }
 
     val preferencesFlow: Flow<IslandPreferences> = context.dataStore.data
@@ -196,8 +205,8 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.MICRO_INTERACTIONS] = updated.enableMicroInteractions
             prefs[Keys.HAPTICS_ENABLED] = updated.enableHaptics
             prefs[Keys.AUTO_EXPAND] = updated.autoExpandOnEvent
-            prefs[Keys.NOTIFICATION_DURATION_SEC] = updated.notificationDurationSec
-            prefs[Keys.AUTO_COLLAPSE_SEC] = updated.autoCollapseSec
+            prefs[Keys.NOTIFICATION_DURATION_SEC] = updated.notificationDurationSec.coerceIn(2, 20)
+            prefs[Keys.AUTO_COLLAPSE_SEC] = updated.autoCollapseSec.coerceIn(3, 25)
             prefs[Keys.TAP_ACTION] = updated.tapAction.name
             prefs[Keys.LONG_PRESS_ACTION] = updated.longPressAction.name
             prefs[Keys.DISMISS_SWIPE_BEHAVIOR] = updated.dismissSwipeBehavior.name
@@ -253,6 +262,15 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.DEVICE_PROFILE_ID] = updated.deviceProfileId.trim().ifBlank { "auto" }
             prefs[Keys.COMPACT_DOUBLE_TAP_ACTION] = updated.compactDoubleTapAction.name
             prefs[Keys.COMPACT_HORIZONTAL_SWIPE_ACTION] = updated.compactHorizontalSwipeAction.name
+
+            prefs[Keys.VISUALIZER_STYLE] = updated.visualizerStyle.name
+            prefs[Keys.ENABLE_EDGE_VIP_GLOW] = updated.enableEdgeVipGlow
+            prefs[Keys.ENABLE_CONTEXT_SMART_GESTURES] = updated.enableContextSmartGestures
+            prefs[Keys.ENABLE_SMART_FULLSCREEN_SUPPRESSION] = updated.enableSmartFullscreenSuppression
+            prefs[Keys.ENABLE_SHARE_SHELF] = updated.enableShareShelf
+            prefs[Keys.ENABLE_OUTDOOR_HIGH_CONTRAST] = updated.enableOutdoorHighContrast
+            prefs[Keys.LAST_SEEN_APP_VERSION_CODE] = updated.lastSeenAppVersionCode
+            prefs[Keys.LAST_FEEDBACK_PROMPT_VERSION_CODE] = updated.lastFeedbackPromptVersionCode
 
             prefs[Keys.BLOCKED_PACKAGES] = syncedBlocked
             prefs[Keys.APP_NOTIFICATION_RULES] = encodeAppRules(syncedRules)
@@ -369,8 +387,8 @@ class PreferencesRepository(private val context: Context) {
             enableHaptics = prefs[Keys.HAPTICS_ENABLED] ?: true,
             enableBounceFeedback = prefs[Keys.ENABLE_BOUNCE_FEEDBACK] ?: true,
             autoExpandOnEvent = prefs[Keys.AUTO_EXPAND] ?: true,
-            notificationDurationSec = prefs[Keys.NOTIFICATION_DURATION_SEC] ?: 5,
-            autoCollapseSec = prefs[Keys.AUTO_COLLAPSE_SEC] ?: 6,
+            notificationDurationSec = (prefs[Keys.NOTIFICATION_DURATION_SEC] ?: 5).coerceIn(2, 20),
+            autoCollapseSec = (prefs[Keys.AUTO_COLLAPSE_SEC] ?: 6).coerceIn(3, 25),
             tapAction = prefs[Keys.TAP_ACTION]?.let { name ->
                 IslandTapAction.entries.firstOrNull { it.name == name }
             } ?: IslandTapAction.EXPAND_INTERACTIVE,
@@ -447,6 +465,16 @@ class PreferencesRepository(private val context: Context) {
             compactHorizontalSwipeAction = prefs[Keys.COMPACT_HORIZONTAL_SWIPE_ACTION]?.let { name ->
                 CompactSwipeAction.entries.firstOrNull { it.name == name }
             } ?: CompactSwipeAction.AUTO_CYCLE_OR_MEDIA,
+            visualizerStyle = prefs[Keys.VISUALIZER_STYLE]?.let { name ->
+                VisualizerStyle.entries.firstOrNull { it.name == name }
+            } ?: VisualizerStyle.DOT_MATRIX_EQ,
+            enableEdgeVipGlow = prefs[Keys.ENABLE_EDGE_VIP_GLOW] ?: true,
+            enableContextSmartGestures = prefs[Keys.ENABLE_CONTEXT_SMART_GESTURES] ?: true,
+            enableSmartFullscreenSuppression = prefs[Keys.ENABLE_SMART_FULLSCREEN_SUPPRESSION] ?: true,
+            enableShareShelf = prefs[Keys.ENABLE_SHARE_SHELF] ?: true,
+            enableOutdoorHighContrast = prefs[Keys.ENABLE_OUTDOOR_HIGH_CONTRAST] ?: false,
+            lastSeenAppVersionCode = prefs[Keys.LAST_SEEN_APP_VERSION_CODE] ?: 0,
+            lastFeedbackPromptVersionCode = prefs[Keys.LAST_FEEDBACK_PROMPT_VERSION_CODE] ?: 0,
             blockedNotificationPackages = blocked,
             appNotificationRules = decodedRules,
             appCapsuleProfiles = decodeAppCapsuleProfiles(prefs[Keys.APP_CAPSULE_PROFILES]),
@@ -538,7 +566,7 @@ class PreferencesRepository(private val context: Context) {
 
         fun exportConfigJson(prefs: IslandPreferences): String {
             val root = JSONObject().apply {
-                put("schemaVersion", 5)
+                put("schemaVersion", 6)
                 put("appLanguage", prefs.appLanguage.code)
                 put("overlayRenderMode", prefs.overlayRenderMode.name)
                 put("capsuleDensity", prefs.capsuleDensity.name)
@@ -616,6 +644,12 @@ class PreferencesRepository(private val context: Context) {
                 put("deviceProfileId", prefs.deviceProfileId)
                 put("compactDoubleTapAction", prefs.compactDoubleTapAction.name)
                 put("compactHorizontalSwipeAction", prefs.compactHorizontalSwipeAction.name)
+                put("visualizerStyle", prefs.visualizerStyle.name)
+                put("enableEdgeVipGlow", prefs.enableEdgeVipGlow)
+                put("enableContextSmartGestures", prefs.enableContextSmartGestures)
+                put("enableSmartFullscreenSuppression", prefs.enableSmartFullscreenSuppression)
+                put("enableShareShelf", prefs.enableShareShelf)
+                put("enableOutdoorHighContrast", prefs.enableOutdoorHighContrast)
                 put("appCapsuleProfiles", JSONObject().apply {
                     prefs.appCapsuleProfiles.forEach { (pkg, profile) -> put(pkg, profile.name) }
                 })
@@ -632,18 +666,24 @@ class PreferencesRepository(private val context: Context) {
                 return@runCatching null
             }
 
-            fun readSafeString(key: String, fallback: String): String {
+            fun readSafeString(key: String, fallback: String, maxLen: Int = 128): String {
                 if (!obj.has(key) || obj.isNull(key)) return fallback
-                return obj.optString(key).trim().ifBlank { fallback }
+                return obj.optString(key).trim().take(maxLen).ifBlank { fallback }
             }
 
-            fun readStringList(key: String, fallback: List<String>): List<String> {
+            fun readStringList(
+                key: String,
+                fallback: List<String>,
+                maxItems: Int = 200,
+                maxItemLength: Int = 128,
+            ): List<String> {
                 val arr = obj.optJSONArray(key) ?: return fallback
-                val result = (0 until arr.length()).mapNotNull { idx ->
+                val limit = arr.length().coerceAtMost(maxItems)
+                val result = (0 until limit).mapNotNull { idx ->
                     if (arr.isNull(idx)) {
                         null
                     } else {
-                        arr.optString(idx).trim().takeIf { it.isNotBlank() }
+                        arr.optString(idx).trim().take(maxItemLength).takeIf { it.isNotBlank() }
                     }
                 }
                 return if (result.isEmpty() && fallback.isNotEmpty()) fallback else result
@@ -652,6 +692,8 @@ class PreferencesRepository(private val context: Context) {
             val parsedPriority = readStringList(
                 "priorityOrder",
                 current.priorityOrder.map { it.name },
+                maxItems = 16,
+                maxItemLength = 48,
             ).mapNotNull { name -> IslandEventCategory.entries.firstOrNull { it.name == name } }
             val normalizedPriority = (parsedPriority + IslandEventCategory.DEFAULT_PRIORITY).distinct()
 
@@ -659,12 +701,14 @@ class PreferencesRepository(private val context: Context) {
             val parsedRules = if (hasRulesKey) mutableMapOf<String, AppNotificationRule>() else current.appNotificationRules.toMutableMap()
             obj.optJSONObject("appNotificationRules")?.let { rulesObj ->
                 val keys = rulesObj.keys()
-                while (keys.hasNext()) {
-                    val pkg = keys.next()
+                var count = 0
+                while (keys.hasNext() && count < 500) {
+                    val pkg = keys.next().trim().take(160)
                     val ruleName = rulesObj.optString(pkg)
                     val rule = AppNotificationRule.entries.firstOrNull { it.name == ruleName }
                     if (pkg.isNotBlank() && rule != null) {
                         parsedRules[pkg] = rule
+                        count++
                     }
                 }
             }
@@ -686,12 +730,14 @@ class PreferencesRepository(private val context: Context) {
                 }
                 obj.optJSONObject("appCapsuleProfiles")?.let { profObj ->
                     val keys = profObj.keys()
-                    while (keys.hasNext()) {
-                        val pkg = keys.next()
+                    var count = 0
+                    while (keys.hasNext() && count < 500) {
+                        val pkg = keys.next().trim().take(160)
                         val profName = profObj.optString(pkg)
                         val profile = AppCapsuleProfile.entries.firstOrNull { it.name == profName }
                         if (pkg.isNotBlank() && profile != null) {
                             parsedCapsuleProfiles[pkg] = profile
+                            count++
                         }
                     }
                 }
@@ -773,12 +819,14 @@ class PreferencesRepository(private val context: Context) {
                     enableGlyphSync = obj.optBoolean("enableGlyphSync", current.enableGlyphSync),
                     enableGlyphProgressBar = obj.optBoolean("enableGlyphProgressBar", current.enableGlyphProgressBar),
                     essentialPackages = if (obj.has("essentialPackages")) {
-                        readStringList("essentialPackages", emptyList()).toSet()
+                        readStringList("essentialPackages", emptyList(), maxItems = 200, maxItemLength = 160).toSet()
                     } else {
                         current.essentialPackages
                     },
                     essentialSenders = if (obj.has("essentialSenders")) {
-                        readStringList("essentialSenders", emptyList())
+                        readStringList("essentialSenders", emptyList(), maxItems = 64, maxItemLength = 48)
+                            .distinctBy { it.lowercase() }
+                            .take(8)
                     } else {
                         current.essentialSenders
                     },
@@ -788,11 +836,11 @@ class PreferencesRepository(private val context: Context) {
                     enableBurstAntiSpam = obj.optBoolean("enableBurstAntiSpam", current.enableBurstAntiSpam),
                     enableLiveActivities = obj.optBoolean("enableLiveActivities", current.enableLiveActivities),
                     enableNetworkSpeedMonitor = obj.optBoolean("enableNetworkSpeedMonitor", current.enableNetworkSpeedMonitor),
-                    updateRepoSlug = readSafeString("updateRepoSlug", current.updateRepoSlug),
+                    updateRepoSlug = readSafeString("updateRepoSlug", current.updateRepoSlug, maxLen = 128),
                     autoCheckUpdates = obj.optBoolean("autoCheckUpdates", current.autoCheckUpdates),
                     priorityOrder = normalizedPriority,
-                    quickReplyPresets = readStringList("quickReplyPresets", current.quickReplyPresets).take(3),
-                    standbyShortcuts = readStringList("standbyShortcuts", current.standbyShortcuts).take(4),
+                    quickReplyPresets = readStringList("quickReplyPresets", current.quickReplyPresets, maxItems = 8, maxItemLength = 40).take(3),
+                    standbyShortcuts = readStringList("standbyShortcuts", current.standbyShortcuts, maxItems = 8, maxItemLength = 48).take(4),
                     enableAodMinimalMode = obj.optBoolean("enableAodMinimalMode", current.enableAodMinimalMode),
                     enableAodBurnInShift = obj.optBoolean("enableAodBurnInShift", current.enableAodBurnInShift),
                     enableCallsModule = obj.optBoolean("enableCallsModule", current.enableCallsModule),
@@ -801,17 +849,26 @@ class PreferencesRepository(private val context: Context) {
                     enableTimersModule = obj.optBoolean("enableTimersModule", current.enableTimersModule),
                     enableAudioRecorderModule = obj.optBoolean("enableAudioRecorderModule", current.enableAudioRecorderModule),
                     enableBatteryBluetoothModule = obj.optBoolean("enableBatteryBluetoothModule", current.enableBatteryBluetoothModule),
-                    deviceProfileId = readSafeString("deviceProfileId", current.deviceProfileId),
+                    deviceProfileId = readSafeString("deviceProfileId", current.deviceProfileId, maxLen = 48),
                     compactDoubleTapAction = CompactDoubleTapAction.entries.firstOrNull {
                         it.name == obj.optString("compactDoubleTapAction")
                     } ?: current.compactDoubleTapAction,
                     compactHorizontalSwipeAction = CompactSwipeAction.entries.firstOrNull {
                         it.name == obj.optString("compactHorizontalSwipeAction")
                     } ?: current.compactHorizontalSwipeAction,
+                    visualizerStyle = VisualizerStyle.entries.firstOrNull {
+                        it.name == obj.optString("visualizerStyle")
+                    } ?: current.visualizerStyle,
+                    enableEdgeVipGlow = obj.optBoolean("enableEdgeVipGlow", current.enableEdgeVipGlow),
+                    enableContextSmartGestures = obj.optBoolean("enableContextSmartGestures", current.enableContextSmartGestures),
+                    enableSmartFullscreenSuppression = obj.optBoolean("enableSmartFullscreenSuppression", current.enableSmartFullscreenSuppression),
+                    enableShareShelf = obj.optBoolean("enableShareShelf", current.enableShareShelf),
+                    enableOutdoorHighContrast = obj.optBoolean("enableOutdoorHighContrast", current.enableOutdoorHighContrast),
                     notificationKeywordFilters = if (obj.has("notificationKeywordFilters")) {
-                        readStringList("notificationKeywordFilters", emptyList())
+                        readStringList("notificationKeywordFilters", emptyList(), maxItems = 64, maxItemLength = 48)
                             .map { it.lowercase() }
                             .distinct()
+                            .take(20)
                     } else {
                         current.notificationKeywordFilters
                     },

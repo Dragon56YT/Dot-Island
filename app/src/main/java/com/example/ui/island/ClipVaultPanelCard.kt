@@ -91,9 +91,9 @@ fun ClipVaultPanelCard(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(12.dp)
+            .padding(8.dp)
             .testTag("clip_vault_panel"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -238,7 +238,7 @@ fun ClipVaultPanelCard(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag("clip_vault_note_input"),
                 )
             }
@@ -421,7 +421,7 @@ fun ClipVaultPanelCard(
                             )
                             IconButton(
                                 onClick = { callbacks.onDeleteClipItem(item.id) },
-                                modifier = Modifier.size(48.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,

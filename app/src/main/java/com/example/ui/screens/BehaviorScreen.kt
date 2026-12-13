@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -102,6 +105,7 @@ import com.example.ui.components.NothingOptionChips
 import com.example.ui.components.NothingSectionHeader
 import com.example.ui.components.NothingSliderRow
 import com.example.ui.components.NothingSwitchRow
+import com.example.ui.components.UnifiedSearchFilterBar
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.BehaviorStrings
 import com.example.ui.i18n.LocalAppStrings
@@ -116,7 +120,18 @@ import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+private enum class BehaviorQuickFilter {
+    ALL,
+    MODIFIED;
+
+    fun label(strings: BehaviorStrings): String = when (this) {
+        ALL -> strings.filterAllCategories
+        MODIFIED -> strings.filterModifiedOnly
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -178,6 +193,9 @@ fun BehaviorScreen(
     onTimersModuleChange: (Boolean) -> Unit = {},
     onAudioRecorderModuleChange: (Boolean) -> Unit = {},
     onBatteryBluetoothModuleChange: (Boolean) -> Unit = {},
+    onContextSmartGesturesChange: (Boolean) -> Unit = {},
+    onSmartFullscreenSuppressionChange: (Boolean) -> Unit = {},
+    onShareShelfChange: (Boolean) -> Unit = {},
 ) {
     val accent = LocalIslandAccent.current
     val context = LocalContext.current
@@ -188,8 +206,12 @@ fun BehaviorScreen(
     var editingShortcutSlot by remember { mutableStateOf<Int?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
+    var quickFilter by remember { mutableStateOf(BehaviorQuickFilter.ALL) }
     var essentialSenderDraft by remember { mutableStateOf("") }
     var glyphPulseSent by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val defPrefs = remember { IslandPreferences() }
 
     val behaviorTabs = remember(strings) {
         listOf(
@@ -247,7 +269,9 @@ fun BehaviorScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val focusManager = LocalFocusManager.current
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
@@ -276,43 +300,132 @@ fun BehaviorScreen(
                 }
             }
 
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("behavior_search_input"),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    placeholder = { Text(strings.searchPlaceholder, color = NothingGrayLight) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = appStrings.apps.clearSearchCd, tint = NothingGrayLight)
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accent,
-                        unfocusedBorderColor = NothingBorder,
-                        focusedContainerColor = NothingCharcoal,
-                        unfocusedContainerColor = NothingCharcoal,
-                        focusedTextColor = NothingWhite,
-                        unfocusedTextColor = NothingWhite,
-                    ),
-                )
-            }
-
             val q = searchQuery.trim()
             val isSearching = q.isNotEmpty()
+            val isModifiedOnly = quickFilter == BehaviorQuickFilter.MODIFIED
+            val isFilteredMode = isSearching || isModifiedOnly
             fun matchesQuery(vararg texts: String): Boolean =
                 !isSearching || texts.any { it.contains(q, ignoreCase = true) }
 
-            // 4-tab clean category bar (hidden while cross-tab search is active)
-            if (!isSearching) {
+            val showTab0 = isFilteredMode || selectedTab == 0
+            val showTab1 = isFilteredMode || selectedTab == 1
+            val showTab2 = isFilteredMode || selectedTab == 2
+            val showTab3 = isFilteredMode || selectedTab == 3
+
+            val showAppsCard = showTab0 &&
+                (!isModifiedOnly || customRulesCount > 0 || prefs.notificationKeywordFilters.isNotEmpty()) &&
+                matchesQuery(strings.appsCardTitle, strings.appsCardGlobalMode, strings.appRulesTitle, "apps", "filter", "reglas")
+            val showIntel = showTab0 &&
+                (!isModifiedOnly ||
+                    prefs.enableOtpDetector != defPrefs.enableOtpDetector ||
+                    prefs.enableSmartNotifGrouping != defPrefs.enableSmartNotifGrouping ||
+                    prefs.enableBurstAntiSpam != defPrefs.enableBurstAntiSpam ||
+                    prefs.enableLiveActivities != defPrefs.enableLiveActivities ||
+                    prefs.enableClipVault != defPrefs.enableClipVault ||
+                    prefs.enableShareShelf != defPrefs.enableShareShelf ||
+                    prefs.autoExpandOnEvent != defPrefs.autoExpandOnEvent ||
+                    prefs.notificationDurationSec != defPrefs.notificationDurationSec) &&
+                matchesQuery(strings.intelligenceTitle, strings.otpLabel, strings.otpDesc, strings.groupingLabel, strings.burstAntiSpamLabel, strings.liveActivitiesLabel, strings.clipVaultLabel, strings.shareShelfLabel, strings.shareShelfDesc, strings.autoExpandLabel, strings.durationLabel, "otp", "clip", "shelf", "share")
+            val showVip = showTab0 &&
+                (!isModifiedOnly || prefs.essentialSenders.isNotEmpty() || prefs.essentialPackages.isNotEmpty()) &&
+                matchesQuery(strings.vipSectionTitle, strings.vipCardTitle, strings.vipCardSub, strings.vipSendersTitle, "vip", "essential")
+            val showQueue = showTab0 &&
+                (!isModifiedOnly || prefs.queueBehaviorMode != defPrefs.queueBehaviorMode || prefs.priorityOrder != defPrefs.priorityOrder) &&
+                matchesQuery(strings.queueSectionTitle, strings.priorityTitle, QueueBehaviorMode.entries.joinToString { it.label(lang) }, IslandEventCategory.entries.joinToString { it.displayName(lang) })
+            val showSuppression = showTab0 &&
+                (!isModifiedOnly || prefs.notificationSuppressionMode != defPrefs.notificationSuppressionMode) &&
+                matchesQuery(strings.suppressionTitle, NotificationSuppressionMode.entries.joinToString { it.label(lang) + " " + it.description(lang) })
+
+            val showGestures = showTab1 &&
+                (!isModifiedOnly ||
+                    prefs.tapAction != defPrefs.tapAction ||
+                    prefs.longPressAction != defPrefs.longPressAction ||
+                    prefs.compactDoubleTapAction != defPrefs.compactDoubleTapAction ||
+                    prefs.compactHorizontalSwipeAction != defPrefs.compactHorizontalSwipeAction ||
+                    prefs.dismissSwipeBehavior != defPrefs.dismissSwipeBehavior ||
+                    prefs.multiEventMode != defPrefs.multiEventMode ||
+                    prefs.enableContextSmartGestures != defPrefs.enableContextSmartGestures) &&
+                matchesQuery(strings.gesturesSectionTitle, strings.tapActionTitle, strings.longPressTitle, strings.doubleTapTitle, strings.horizontalSwipeTitle, strings.dismissSwipeTitle, strings.multiEventTitle, strings.contextSmartGesturesLabel, strings.contextSmartGesturesDesc, CompactDoubleTapAction.entries.joinToString { it.label(lang) }, CompactSwipeAction.entries.joinToString { it.label(lang) }, "smart", "call", "timer")
+            val showPresets = showTab1 &&
+                (!isModifiedOnly ||
+                    prefs.enableQuickReplies != defPrefs.enableQuickReplies ||
+                    prefs.enableVoiceQuickReply != defPrefs.enableVoiceQuickReply ||
+                    prefs.quickReplyPresets != StandbyShortcutCatalog.defaultQuickReplies(lang)) &&
+                matchesQuery(strings.presetsSectionTitle, strings.quickRepliesEnableLabel, strings.voiceReplyLabel, strings.editPresetsBtn, prefs.quickReplyPresets.joinToString())
+            val showEdge = showTab1 &&
+                (!isModifiedOnly || prefs.edgeSwipeControl != defPrefs.edgeSwipeControl) &&
+                matchesQuery(strings.edgeSectionTitle, strings.edgeSwipeTitle, EdgeSwipeControlMode.entries.joinToString { it.label(lang) + " " + it.description(lang) })
+
+            val showPomodoro = showTab2 &&
+                (!isModifiedOnly || prefs.autoDndOnPomodoro != defPrefs.autoDndOnPomodoro || prefs.showBluetoothAudioBattery != defPrefs.showBluetoothAudioBattery) &&
+                matchesQuery(strings.pomodoroAudioHeader, strings.autoDndLabel, strings.autoDndDesc, strings.btBatteryLabel, strings.btBatteryDesc, "dnd", "bluetooth")
+            val showStandby = showTab2 &&
+                (!isModifiedOnly || prefs.standbyShortcuts != defPrefs.standbyShortcuts) &&
+                matchesQuery(strings.standbySlotsHeader, strings.standbySubtitle, "standby", "shortcuts", "atajos")
+            val showGlyph = showTab2 &&
+                (!isModifiedOnly ||
+                    prefs.enableGlyphSync != defPrefs.enableGlyphSync ||
+                    prefs.enableGlyphProgressBar != defPrefs.enableGlyphProgressBar ||
+                    prefs.enableNetworkSpeedMonitor != defPrefs.enableNetworkSpeedMonitor) &&
+                matchesQuery(strings.glyphSectionHeader, strings.glyphEnableLabel, strings.glyphProgressLabel, strings.networkSpeedLabel, "glyph", "led")
+            val showCharge = showTab2 &&
+                (!isModifiedOnly || prefs.enableOptimalChargeAlarm != defPrefs.enableOptimalChargeAlarm || prefs.optimalChargeTargetPercent != defPrefs.optimalChargeTargetPercent) &&
+                matchesQuery(strings.chargeAlarmHeader, strings.chargeCardHeader, strings.chargeAlarmLabel, strings.chargeAlarmDesc, "charge", "bateria", "battery")
+            val showPlugins = showTab2 &&
+                (!isModifiedOnly ||
+                    prefs.enableCallsModule != defPrefs.enableCallsModule ||
+                    prefs.enableNavigationModule != defPrefs.enableNavigationModule ||
+                    prefs.enableMediaModule != defPrefs.enableMediaModule ||
+                    prefs.enableTimersModule != defPrefs.enableTimersModule ||
+                    prefs.enableAudioRecorderModule != defPrefs.enableAudioRecorderModule ||
+                    prefs.enableBatteryBluetoothModule != defPrefs.enableBatteryBluetoothModule) &&
+                matchesQuery(strings.pluginPacksTitle, strings.pluginPacksSubtitle, strings.moduleCallsLabel, strings.moduleNavLabel, strings.moduleMediaLabel, strings.moduleTimersLabel, strings.moduleRecorderLabel, strings.moduleBatteryBtLabel, "plugin", "module")
+
+            val showLandscape = showTab3 &&
+                (!isModifiedOnly ||
+                    prefs.effectiveLandscapeBehavior() != defPrefs.effectiveLandscapeBehavior() ||
+                    prefs.hideWhenStatusBarHidden != defPrefs.hideWhenStatusBarHidden ||
+                    prefs.enableSmartFullscreenSuppression != defPrefs.enableSmartFullscreenSuppression) &&
+                matchesQuery(strings.landscapeSectionTitle, strings.landscapeTitle, strings.hideStatusBarLabel, strings.smartFullscreenLabel, strings.smartFullscreenDesc, LandscapeBehavior.entries.joinToString { it.label(lang) }, "fullscreen", "game", "pip", "cutout")
+            val showPrivacy = showTab3 &&
+                (!isModifiedOnly ||
+                    prefs.privacyMaskNotifications != defPrefs.privacyMaskNotifications ||
+                    prefs.privacyMaskOnLockscreen != defPrefs.privacyMaskOnLockscreen ||
+                    prefs.hideOnLockscreen != defPrefs.hideOnLockscreen ||
+                    prefs.showSystemModeAlerts != defPrefs.showSystemModeAlerts ||
+                    prefs.autoCollapseSec != defPrefs.autoCollapseSec ||
+                    prefs.hideWhenIdle != defPrefs.hideWhenIdle) &&
+                matchesQuery(strings.privacyTitle, strings.maskNotifsLabel, strings.maskLockscreenLabel, strings.hideLockscreenLabel, strings.systemAlertsLabel, strings.autoCollapseLabel, strings.hideIdleLabel, "privacy", "lockscreen")
+            val showOverlayLayer = showTab3 &&
+                (!isModifiedOnly || prefs.overlayRenderMode != defPrefs.overlayRenderMode) &&
+                matchesQuery(strings.overlayLayerHeader, strings.overlayRenderTitle, OverlayRenderMode.entries.joinToString { it.label(lang) }, "overlay", "accessibility")
+
+            val visibleSectionCount = listOf(
+                showAppsCard, showIntel, showVip, showQueue, showSuppression,
+                showGestures, showPresets, showEdge,
+                showPomodoro, showStandby, showGlyph, showCharge, showPlugins,
+                showLandscape, showPrivacy, showOverlayLayer,
+            ).count { it }
+            val hasAnyMatch = visibleSectionCount > 0
+
+            item {
+                UnifiedSearchFilterBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = strings.searchPlaceholder,
+                    clearCd = appStrings.apps.clearSearchCd,
+                    matchesCountText = strings.searchMatchesCount(visibleSectionCount),
+                    searchTestTag = "behavior_search_input",
+                    matchesCountTestTag = "behavior_search_matches_count",
+                    filters = BehaviorQuickFilter.entries.map { it to it.label(strings) },
+                    selectedFilter = quickFilter,
+                    onSelectFilter = { quickFilter = it },
+                    chipTagOf = { "behavior_filter_${it.name.lowercase()}" },
+                )
+            }
+
+            // 4-tab clean category bar (hidden while cross-tab search or modified-only filter is active)
+            if (!isFilteredMode) {
                 item {
                     Row(
                         modifier = Modifier
@@ -350,37 +463,7 @@ fun BehaviorScreen(
                 }
             }
 
-            val showTab0 = isSearching || selectedTab == 0
-            val showTab1 = isSearching || selectedTab == 1
-            val showTab2 = isSearching || selectedTab == 2
-            val showTab3 = isSearching || selectedTab == 3
-
-            val showAppsCard = showTab0 && matchesQuery(strings.appsCardTitle, strings.appsCardGlobalMode, strings.appRulesTitle, "apps", "filter", "reglas")
-            val showIntel = showTab0 && matchesQuery(strings.intelligenceTitle, strings.otpLabel, strings.otpDesc, strings.groupingLabel, strings.burstAntiSpamLabel, strings.liveActivitiesLabel, strings.clipVaultLabel, strings.autoExpandLabel, strings.durationLabel, "otp", "clip")
-            val showVip = showTab0 && matchesQuery(strings.vipSectionTitle, strings.vipCardTitle, strings.vipCardSub, strings.vipSendersTitle, "vip", "essential")
-            val showQueue = showTab0 && matchesQuery(strings.queueSectionTitle, strings.priorityTitle, QueueBehaviorMode.entries.joinToString { it.label(lang) }, IslandEventCategory.entries.joinToString { it.displayName(lang) })
-            val showSuppression = showTab0 && matchesQuery(strings.suppressionTitle, NotificationSuppressionMode.entries.joinToString { it.label(lang) + " " + it.description(lang) })
-
-            val showGestures = showTab1 && matchesQuery(strings.gesturesSectionTitle, strings.tapActionTitle, strings.longPressTitle, strings.doubleTapTitle, strings.horizontalSwipeTitle, strings.dismissSwipeTitle, strings.multiEventTitle, CompactDoubleTapAction.entries.joinToString { it.label(lang) }, CompactSwipeAction.entries.joinToString { it.label(lang) })
-            val showPresets = showTab1 && matchesQuery(strings.presetsSectionTitle, strings.quickRepliesEnableLabel, strings.voiceReplyLabel, strings.editPresetsBtn, prefs.quickReplyPresets.joinToString())
-            val showEdge = showTab1 && matchesQuery(strings.edgeSectionTitle, strings.edgeSwipeTitle, EdgeSwipeControlMode.entries.joinToString { it.label(lang) + " " + it.description(lang) })
-
-            val showPomodoro = showTab2 && matchesQuery(strings.pomodoroAudioHeader, strings.autoDndLabel, strings.autoDndDesc, strings.btBatteryLabel, strings.btBatteryDesc, "dnd", "bluetooth")
-            val showStandby = showTab2 && matchesQuery(strings.standbySlotsHeader, strings.standbySubtitle, "standby", "shortcuts", "atajos")
-            val showGlyph = showTab2 && matchesQuery(strings.glyphSectionHeader, strings.glyphEnableLabel, strings.glyphProgressLabel, strings.networkSpeedLabel, "glyph", "led")
-            val showCharge = showTab2 && matchesQuery(strings.chargeAlarmHeader, strings.chargeCardHeader, strings.chargeAlarmLabel, strings.chargeAlarmDesc, "charge", "bateria", "battery")
-            val showPlugins = showTab2 && matchesQuery(strings.pluginPacksTitle, strings.pluginPacksSubtitle, strings.moduleCallsLabel, strings.moduleNavLabel, strings.moduleMediaLabel, strings.moduleTimersLabel, strings.moduleRecorderLabel, strings.moduleBatteryBtLabel, "plugin", "module")
-
-            val showLandscape = showTab3 && matchesQuery(strings.landscapeSectionTitle, strings.landscapeTitle, strings.hideStatusBarLabel, LandscapeBehavior.entries.joinToString { it.label(lang) })
-            val showPrivacy = showTab3 && matchesQuery(strings.privacyTitle, strings.maskNotifsLabel, strings.maskLockscreenLabel, strings.hideLockscreenLabel, strings.systemAlertsLabel, strings.autoCollapseLabel, strings.hideIdleLabel, "privacy", "lockscreen")
-            val showOverlayLayer = showTab3 && matchesQuery(strings.overlayLayerHeader, strings.overlayRenderTitle, OverlayRenderMode.entries.joinToString { it.label(lang) }, "overlay", "accessibility")
-
-            val hasAnyMatch = showAppsCard || showIntel || showVip || showQueue || showSuppression ||
-                showGestures || showPresets || showEdge ||
-                showPomodoro || showStandby || showGlyph || showCharge || showPlugins ||
-                showLandscape || showPrivacy || showOverlayLayer
-
-            if (isSearching && !hasAnyMatch) {
+            if (isFilteredMode && !hasAnyMatch) {
                 item {
                     Surface(
                         modifier = Modifier
@@ -391,7 +474,7 @@ fun BehaviorScreen(
                         border = BorderStroke(1.dp, NothingBorder),
                     ) {
                         Text(
-                            text = strings.searchEmptyState(searchQuery),
+                            text = if (isSearching) strings.searchEmptyState(searchQuery) else strings.searchEmptyState(quickFilter.label(strings)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = NothingGrayLight,
                             modifier = Modifier.padding(18.dp),
@@ -490,6 +573,13 @@ fun BehaviorScreen(
                                 testTag = "switch_clip_vault",
                             )
                             NothingSwitchRow(
+                                title = strings.shareShelfLabel,
+                                subtitle = strings.shareShelfDesc,
+                                checked = prefs.enableShareShelf,
+                                onCheckedChange = onShareShelfChange,
+                                testTag = "switch_share_shelf",
+                            )
+                            NothingSwitchRow(
                                 title = strings.autoExpandLabel,
                                 subtitle = strings.autoExpandDesc,
                                 checked = prefs.autoExpandOnEvent,
@@ -545,6 +635,7 @@ fun BehaviorScreen(
                                                 onAddEssentialSender(essentialSenderDraft)
                                                 essentialSenderDraft = ""
                                             }
+                                            focusManager.clearFocus()
                                         },
                                     ),
                                     placeholder = { Text(strings.vipSenderPlaceholder, color = NothingGrayLight) },
@@ -567,6 +658,7 @@ fun BehaviorScreen(
                                             if (essentialSenderDraft.isNotBlank()) {
                                                 onAddEssentialSender(essentialSenderDraft)
                                                 essentialSenderDraft = ""
+                                                focusManager.clearFocus()
                                             }
                                         }
                                         .testTag("essential_sender_add_button"),
@@ -597,6 +689,7 @@ fun BehaviorScreen(
                                     prefs.essentialSenders.forEach { sender ->
                                         Surface(
                                             modifier = Modifier
+                                                .heightIn(min = 48.dp)
                                                 .clip(RoundedCornerShape(50))
                                                 .clickable { onRemoveEssentialSender(sender) }
                                                 .testTag("essential_sender_chip_$sender"),
@@ -605,7 +698,7 @@ fun BehaviorScreen(
                                             border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
@@ -620,6 +713,7 @@ fun BehaviorScreen(
                                 onClick = onOpenAppsFilter,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_open_vip_apps"),
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
@@ -865,6 +959,14 @@ fun BehaviorScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
                             )
+
+                            NothingSwitchRow(
+                                title = strings.contextSmartGesturesLabel,
+                                subtitle = strings.contextSmartGesturesDesc,
+                                checked = prefs.enableContextSmartGestures,
+                                onCheckedChange = onContextSmartGesturesChange,
+                                testTag = "switch_context_smart_gestures",
+                            )
                         }
                     }
                 }
@@ -909,6 +1011,7 @@ fun BehaviorScreen(
                                 onClick = { showPresetsEditor = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_edit_quick_replies"),
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
@@ -1012,6 +1115,7 @@ fun BehaviorScreen(
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(16.dp))
                                             .clickable { editingShortcutSlot = idx }
                                             .testTag("standby_slot_$idx"),
@@ -1107,6 +1211,7 @@ fun BehaviorScreen(
                                 onClick = onResetStandbyShortcuts,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_reset_standby_shortcuts"),
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(1.dp, NothingBorder),
@@ -1156,6 +1261,7 @@ fun BehaviorScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_test_glyph_pulse"),
                                 shape = RoundedCornerShape(50),
                                 border = BorderStroke(
@@ -1314,6 +1420,13 @@ fun BehaviorScreen(
                                 onCheckedChange = onHideWhenStatusBarHiddenChange,
                                 testTag = "switch_hide_status_bar_hidden",
                             )
+                            NothingSwitchRow(
+                                title = strings.smartFullscreenLabel,
+                                subtitle = strings.smartFullscreenDesc,
+                                checked = prefs.enableSmartFullscreenSuppression,
+                                onCheckedChange = onSmartFullscreenSuppressionChange,
+                                testTag = "switch_smart_fullscreen_suppression",
+                            )
                         }
                     }
                 }
@@ -1407,6 +1520,31 @@ fun BehaviorScreen(
                     }
                 }
             }
+
+            if (!isFilteredMode && selectedTab in 0..2) {
+                item {
+                    val nextIndex = selectedTab + 1
+                    OutlinedButton(
+                        onClick = {
+                            selectedTab = nextIndex
+                            scope.launch { listState.animateScrollToItem(0) }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("behavior_next_tab_button"),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = NothingWhite),
+                    ) {
+                        Text(
+                            text = strings.nextTabFmt(behaviorTabs[nextIndex]),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1464,7 +1602,9 @@ private fun PermissionHintBox(
             }
             OutlinedButton(
                 onClick = onAction,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
             ) {
@@ -1599,6 +1739,7 @@ private fun StandbyShortcutPickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val clearSearchCd = LocalAppStrings.current.apps.clearSearchCd
+                    val pickerFocusManager = LocalFocusManager.current
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -1607,6 +1748,7 @@ private fun StandbyShortcutPickerDialog(
                             .testTag("shortcut_picker_search"),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { pickerFocusManager.clearFocus() }),
                         placeholder = { Text(strings.pickerSearchPlaceholder, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NothingGrayLight) },
                         trailingIcon = {
@@ -1654,6 +1796,7 @@ private fun StandbyShortcutPickerDialog(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { onSelectShortcut(toolId) }
                                     .testTag("picker_option_${toolId.removePrefix("tool:")}"),
@@ -1713,6 +1856,7 @@ private fun StandbyShortcutPickerDialog(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { onSelectShortcut(id) }
                                     .testTag("picker_app_${appInfo.packageName}"),

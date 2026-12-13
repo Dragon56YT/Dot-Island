@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesomeMotion
+import androidx.compose.material.icons.rounded.Feedback
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
@@ -153,6 +156,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
     val updateCheckResult by viewModel.updateCheckResult.collectAsStateWithLifecycle()
     val otaDownloadState by viewModel.otaDownloadState.collectAsStateWithLifecycle()
     val showStartupOtaPrompt by viewModel.showStartupOtaPrompt.collectAsStateWithLifecycle()
+    val showPostUpdateFeedbackDialog by viewModel.showPostUpdateFeedbackDialog.collectAsStateWithLifecycle()
+    val canUndoGeometry by viewModel.canUndoGeometry.collectAsStateWithLifecycle()
     val configTransferStatus by viewModel.configTransferStatus.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -304,6 +309,11 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                                 previewStage = previewStage,
                                 isExpandedLayout = isExpandedLayout,
                                 onResumeCapsule = viewModel::resumeCapsule,
+                                visualizerBandsFlow = viewModel.audioVisualizerBandsFlow,
+                                onNavigateAppearance = { navigateTopTab(NavRoutes.APPEARANCE) },
+                                onNavigateBehavior = { navigateTopTab(NavRoutes.BEHAVIOR) },
+                                onQuickPauseCapsule15m = { viewModel.pauseCapsule(15) },
+                                onTriggerQuickDemo = viewModel::triggerMusicPlusNotifDemo,
                             )
                         }
 
@@ -338,6 +348,12 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                                 onEnableAodBurnInShiftChange = viewModel::setEnableAodBurnInShift,
                                 onApplyQuickBundle = viewModel::applyAppearanceQuickBundle,
                                 isExpandedLayout = isExpandedLayout,
+                                visualizerBandsFlow = viewModel.audioVisualizerBandsFlow,
+                                onVisualizerStyleChange = viewModel::setVisualizerStyle,
+                                onEnableEdgeVipGlowChange = viewModel::setEnableEdgeVipGlow,
+                                onEnableOutdoorHighContrastChange = viewModel::setEnableOutdoorHighContrast,
+                                canUndoGeometry = canUndoGeometry,
+                                onUndoAdjustment = { viewModel.undoLastGeometryAdjustment() },
                             )
                         }
 
@@ -356,6 +372,10 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             telemetry = islandState.cutoutTelemetry,
                             onSelectDevicePreset = viewModel::applyDevicePreset,
                             onAutoCalibrateCutout = viewModel::autoCalibrateCutoutFromHardware,
+                            isExpandedLayout = isExpandedLayout,
+                            canUndoGeometry = canUndoGeometry,
+                            onUndoAdjustment = { viewModel.undoLastGeometryAdjustment() },
+                            stateBatteryLevel = islandState.batteryLevel,
                         )
                     }
 
@@ -421,6 +441,9 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onTimersModuleChange = viewModel::setTimersModuleEnabled,
                             onAudioRecorderModuleChange = viewModel::setAudioRecorderModuleEnabled,
                             onBatteryBluetoothModuleChange = viewModel::setBatteryBluetoothModuleEnabled,
+                            onContextSmartGesturesChange = viewModel::setEnableContextSmartGestures,
+                            onSmartFullscreenSuppressionChange = viewModel::setEnableSmartFullscreenSuppression,
+                            onShareShelfChange = viewModel::setEnableShareShelf,
                         )
                     }
 
@@ -482,6 +505,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onBounceFeedbackChange = viewModel::setEnableBounceFeedback,
                             contentPadding = innerPadding,
                             onShareRecording = { file -> viewModel.shareRecording(file) },
+                            isExpandedLayout = isExpandedLayout,
+                            onNavigatePermissions = { navigateTopTab(NavRoutes.PERMISSIONS) },
                         )
                     }
 
@@ -524,7 +549,8 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
             }
 
             val availableUpdate = updateCheckResult as? UpdateCheckResult.UpdateAvailable
-            if (showStartupOtaPrompt && availableUpdate != null) {
+            val isOtaPromptVisible = showStartupOtaPrompt && availableUpdate != null
+            if (isOtaPromptVisible) {
                 OtaUpdatePromptDialog(
                     update = availableUpdate,
                     otaDownloadState = otaDownloadState,
@@ -539,9 +565,93 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                     onForceInstallApk = { apk -> viewModel.forceInstallDownloadedApk(apk) },
                     onShareApk = { apk, ver -> viewModel.shareDownloadedApk(apk, ver) },
                 )
+            } else if (showPostUpdateFeedbackDialog) {
+                PostUpdateCreatorFeedbackDialog(
+                    onSendFeedback = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/Dragon56YT/Dot-Island/issues/new"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                        viewModel.dismissPostUpdateFeedbackDialog()
+                    },
+                    onDismiss = viewModel::dismissPostUpdateFeedbackDialog,
+                )
             }
         }
     }
+}
+
+@Composable
+internal fun PostUpdateCreatorFeedbackDialog(
+    onSendFeedback: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accent = LocalIslandAccent.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("post_update_feedback_dialog"),
+        containerColor = NothingCharcoal,
+        titleContentColor = NothingWhite,
+        textContentColor = NothingGrayLight,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = accent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                ) {
+                    Text(
+                        text = "DOT ISLAND v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = accent,
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+                Text(
+                    text = "Hey! Thanks for updating Dot Island",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = DotoFontFamily,
+                        color = NothingWhite,
+                    ),
+                )
+            }
+        },
+        text = {
+            Text(
+                text = "As the solo creator behind Dot Island, I'd really love to hear your honest feedback on this update and any new feature ideas you'd like to see next. We only ask once per update and won't bother you again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NothingGrayLight,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onSendFeedback,
+                modifier = Modifier.testTag("btn_post_update_feedback_send"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
+                ),
+            ) {
+                Icon(Icons.Rounded.Feedback, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Share Feedback & Ideas")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("btn_post_update_feedback_dismiss"),
+            ) {
+                Text("Maybe Later", color = NothingGrayLight)
+            }
+        },
+    )
 }
 
 @Composable

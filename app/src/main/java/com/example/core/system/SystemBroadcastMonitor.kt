@@ -279,7 +279,7 @@ class SystemBroadcastMonitor(
                 id = "real_battery_state",
                 levelPercent = current.batteryLevel,
                 isCharging = connected,
-                isFastCharging = connected,
+                isFastCharging = false,
                 isFull = current.batteryLevel >= 100,
                 isPersistent = false,
             ),

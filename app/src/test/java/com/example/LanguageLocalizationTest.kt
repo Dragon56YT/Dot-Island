@@ -42,7 +42,7 @@ class LanguageLocalizationTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `defaults use American English, Dragon56YT credits, Dragon56YT repo slug, and v1_2`() {
+    fun `defaults use American English, Dragon56YT credits, Dragon56YT repo slug, and v1_3`() {
         val prefs = IslandPreferences()
         assertEquals(AppLanguage.ENGLISH, prefs.appLanguage)
         assertEquals("Dragon56YT/Dot-Island", prefs.updateRepoSlug)
@@ -53,10 +53,10 @@ class LanguageLocalizationTest {
         assertEquals("CC BY-NC 4.0", AppStringsEs.system.creditLicenseValue)
         assertTrue(AppStringsEn.system.repoSlugHint.contains("Dragon56YT/Dot-Island"))
         assertTrue(AppStringsEs.system.repoSlugHint.contains("Dragon56YT/Dot-Island"))
-        assertTrue(AppStringsEn.home.headerSubtitle.contains("v1.2"))
-        assertTrue(AppStringsEs.home.headerSubtitle.contains("v1.2"))
-        assertEquals("1.2", BuildConfig.VERSION_NAME.substringBefore("-"))
-        assertTrue(BuildConfig.VERSION_CODE >= 6)
+        assertTrue(AppStringsEn.home.headerSubtitle.contains("v1.3"))
+        assertTrue(AppStringsEs.home.headerSubtitle.contains("v1.3"))
+        assertEquals("1.3", BuildConfig.VERSION_NAME.substringBefore("-"))
+        assertTrue(BuildConfig.VERSION_CODE >= 7)
     }
 
     @Test

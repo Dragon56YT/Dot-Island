@@ -15,4 +15,5 @@
     <string name="accessibility_service_label">Dot Island (Over status bar)</string>
     <string name="accessibility_service_summary">Displays and lets you tap Dot Island above the status bar and front camera.</string>
     <string name="accessibility_service_description">Dot Island uses this service solely to draw the floating capsule above the status bar (TYPE_ACCESSIBILITY_OVERLAY) and receive taps over the front camera. It does not read your screen contents, passwords, or taps outside the island.</string>
+    <string name="share_to_vault_label">Send to Dot Island Vault</string>
 </resources>

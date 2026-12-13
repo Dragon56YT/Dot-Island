@@ -14,8 +14,9 @@
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Explicit User-Triggered Audio Recorder & Real Spectrum Visualizer -->
+    <!-- Explicit User-Triggered Audio Recorder, Real Spectrum Visualizer & Active Call Audio Controls -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Haptic Microinteractions & Do Not Disturb Policy Access (Pomodoro Auto-DND) -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -79,6 +80,25 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Android Share Sheet receiver to pin shared text/URLs onto the capsule Shelf & Clip Vault -->
+        <activity
+            android:name=".ShareToIslandActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/share_to_vault_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+        </activity>
 
         <!-- Real Floating Dynamic Island Overlay Service -->
         <service
