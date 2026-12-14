@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "App versionName (e.g. 1.3.1, 1.4)"
+        description: "App versionName (e.g. 1.3.2, 1.4)"
         required: true
-        default: "1.3.1"
+        default: "1.3.2"
         type: string
       version_code:
         description: "Optional integer versionCode override (leave blank for build.gradle.kts default)"
@@ -66,7 +66,7 @@ jobs:
             CLEAN_VER=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           fi
           if [ -z "$CLEAN_VER" ]; then
-            CLEAN_VER="1.3.1"
+            CLEAN_VER="1.3.2"
           fi
           sed -i -E "s|(versionName\s*=\s*\")[^\"]+(\")|\1${CLEAN_VER}\2|" app/build.gradle.kts
 
@@ -179,7 +179,7 @@ jobs:
         env:
           CUSTOM_NOTES: ${{ inputs.release_notes }}
         run: |
-          DEFAULT_NOTES="v1.3.1 Stability Hotfix: Eliminates app-launch capsule flickering and random disappearances (Accessibility/WindowInsets fixes), plus guided Save-to-Downloads & 1-tap Uninstall migration on OTA signature mismatch — on top of all v1.3 features (Android 16 ProgressStyle Live Updates, Glyph Progress, Share Shelf, 3-line synced lyrics & track history, 1-tap quick timers, smart gestures, Dot Matrix EQ, 90°/270° landscape docking, and 17 Bug Hunt fixes)."
+          DEFAULT_NOTES="v1.3.2 Performance, Battery, OTA Migration & Stability Update: Eliminates idle/background battery drain (NetworkCallback + adaptive polling, compact/screen-off media ticker pause, event-driven timers, early notification filtering, distinct overlay layout slices, zero-deadband audio band flow); upgrades GitHub OTA with full copyable SHA-256 cert detection, pre-download key-mismatch warnings, 1-tap Backup JSON + Save APK to Downloads, and Step-0 Onboarding JSON Restore; adds a localized one-time welcome feedback prompt across all 6 languages; and includes 10 stability/security hardening fixes (MediaPlayer leak/stop guard, horizontal swipe skip direction, Full Panel lyrics/history/rename controls, JSON backup share status, HTTPS/host-checked OTA & cancellation, zero-flash overlay attach & IDLE_HIDDEN sync, fast-charging preservation, early group/system/importance filtering, Tile Service race fix & error-banner styling)."
           NOTES_BODY="${CUSTOM_NOTES:-$DEFAULT_NOTES}"
           {
             printf '## Dot Island v%s (Build %s)\n\n' "$VERSION_NAME" "$VERSION_CODE"

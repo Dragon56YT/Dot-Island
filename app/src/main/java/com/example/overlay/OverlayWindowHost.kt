@@ -56,6 +56,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private data class OverlayLayoutConfig(
@@ -251,6 +252,7 @@ class OverlayWindowHost(
                             maxAvailableWidthDp = maxBounds.first,
                             maxAvailableHeightDp = maxBounds.second,
                             recorderSnapshot = recorderSnapshot,
+                            visualizerBandsFlow = app.eventManager.audioVisualizerBandsFlow,
                             densityOverride = if (appProfile == AppCapsuleProfile.MINI_CAPSULE) CapsuleDensity.MINI else null,
                             forceFullVisualizer = appProfile == AppCapsuleProfile.FULL_VISUALIZER,
                         )
@@ -263,7 +265,7 @@ class OverlayWindowHost(
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                     app.setInlineReplyFocused(false)
-                    if (visibility == View.VISIBLE && app.eventManager.state.value.stage != IslandStage.COMPACT) {
+                    if (app.eventManager.state.value.stage != IslandStage.COMPACT) {
                         app.eventManager.collapseToCompact()
                     }
                     return false
@@ -305,6 +307,31 @@ class OverlayWindowHost(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                 ),
             )
+        }
+
+        val initialHideForLockOrLandscape = (isLandscape && prefs.effectiveLandscapeBehavior() == LandscapeBehavior.HIDE) ||
+            (prefs.hideOnLockscreen && state.isDeviceLocked)
+        val initialAppProfile = prefs.capsuleProfileFor(state.foregroundPackage)
+        val initialPrimaryIsCall = state.primaryEvent?.category == IslandEventCategory.CALL
+        val initialHideForAppProfile = initialAppProfile == AppCapsuleProfile.HIDE_IN_APP &&
+            !state.isDeviceLocked &&
+            !initialPrimaryIsCall
+        val initialHideForPause = state.isCapsulePaused && !initialPrimaryIsCall
+        val initialHideForStatusBar = prefs.hideWhenStatusBarHidden && statusBarHiddenByInsets
+        val initialHideForSmartFullscreen = prefs.enableSmartFullscreenSuppression &&
+            state.isFullscreenMediaOrGame &&
+            !initialPrimaryIsCall
+        val initialHideImmediate = initialHideForLockOrLandscape ||
+            initialHideForStatusBar ||
+            initialHideForSmartFullscreen ||
+            initialHideForAppProfile ||
+            initialHideForPause
+        if (initialHideImmediate) {
+            container.visibility = if (initialHideForLockOrLandscape || initialHideForPause) View.GONE else View.INVISIBLE
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else if (!state.isScreenInteractive) {
+            container.visibility = View.GONE
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
 
         overlayView = container
@@ -409,36 +436,101 @@ class OverlayWindowHost(
         store.clear()
     }
 
+    private data class LayoutPrefsSlice(
+        val verticalOffsetDp: Float,
+        val horizontalOffsetDp: Float,
+        val compactHeightDp: Float,
+        val landscapeBehavior: LandscapeBehavior,
+        val hideWhenStatusBarHidden: Boolean,
+        val hideWhenIdle: Boolean,
+        val hideOnLockscreen: Boolean,
+        val transparencyAlpha: Float,
+        val renderMode: OverlayRenderMode,
+        val expandBelowCamera: Boolean,
+        val enableSmartFullscreenSuppression: Boolean,
+        val appCapsuleProfiles: Map<String, AppCapsuleProfile>,
+    )
+
+    private data class LayoutStateSlice(
+        val isIdle: Boolean,
+        val isScreenInteractive: Boolean,
+        val isDeviceLocked: Boolean,
+        val stage: IslandStage,
+        val foregroundPackage: String?,
+        val primaryIsCall: Boolean,
+        val isCapsulePaused: Boolean,
+        val isFullscreenMediaOrGame: Boolean,
+    )
+
     private fun startObservingLayout() {
         if (observerJob?.isActive == true) return
         observerJob = hostScope.launch {
+            val prefsSliceFlow = app.eventManager.preferences
+                .map { prefs ->
+                    LayoutPrefsSlice(
+                        verticalOffsetDp = prefs.verticalOffsetDp,
+                        horizontalOffsetDp = prefs.horizontalOffsetDp,
+                        compactHeightDp = prefs.scaledCompactHeightDp(),
+                        landscapeBehavior = prefs.effectiveLandscapeBehavior(),
+                        hideWhenStatusBarHidden = prefs.hideWhenStatusBarHidden,
+                        hideWhenIdle = prefs.hideWhenIdle,
+                        hideOnLockscreen = prefs.hideOnLockscreen,
+                        transparencyAlpha = prefs.transparencyAlpha,
+                        renderMode = prefs.overlayRenderMode,
+                        expandBelowCamera = prefs.expandBelowCamera,
+                        enableSmartFullscreenSuppression = prefs.enableSmartFullscreenSuppression,
+                        appCapsuleProfiles = prefs.appCapsuleProfiles,
+                    )
+                }
+                .distinctUntilChanged()
+
+            val stateSliceFlow = app.eventManager.state
+                .map { state ->
+                    LayoutStateSlice(
+                        isIdle = state.activeEvents.isEmpty() && state.stage == IslandStage.COMPACT,
+                        isScreenInteractive = state.isScreenInteractive,
+                        isDeviceLocked = state.isDeviceLocked,
+                        stage = state.stage,
+                        foregroundPackage = state.foregroundPackage,
+                        primaryIsCall = state.primaryEvent?.category == IslandEventCategory.CALL,
+                        isCapsulePaused = state.isCapsulePaused,
+                        isFullscreenMediaOrGame = state.isFullscreenMediaOrGame,
+                    )
+                }
+                .distinctUntilChanged()
+
             combine(
-                app.eventManager.preferences,
-                app.eventManager.state,
+                prefsSliceFlow,
+                stateSliceFlow,
                 app.inlineReplyFocused,
-            ) { prefs, state, inlineReplyFocused ->
-                val isIdle = state.activeEvents.isEmpty() && state.stage == IslandStage.COMPACT
+            ) { prefsSlice, stateSlice, inlineReplyFocused ->
+                val fgPkg = stateSlice.foregroundPackage?.trim().orEmpty()
+                val fgProfile = if (fgPkg.isBlank()) {
+                    AppCapsuleProfile.FOLLOW_GLOBAL
+                } else {
+                    prefsSlice.appCapsuleProfiles[fgPkg] ?: AppCapsuleProfile.FOLLOW_GLOBAL
+                }
                 OverlayLayoutConfig(
-                    verticalOffsetDp = prefs.verticalOffsetDp,
-                    horizontalOffsetDp = prefs.horizontalOffsetDp,
-                    compactHeightDp = prefs.scaledCompactHeightDp(),
-                    landscapeBehavior = prefs.effectiveLandscapeBehavior(),
-                    hideWhenStatusBarHidden = prefs.hideWhenStatusBarHidden,
-                    hideWhenIdle = prefs.hideWhenIdle,
-                    hideOnLockscreen = prefs.hideOnLockscreen,
-                    isIdle = isIdle,
-                    isScreenInteractive = state.isScreenInteractive,
-                    isDeviceLocked = state.isDeviceLocked,
-                    stage = state.stage,
-                    transparencyAlpha = prefs.transparencyAlpha,
-                    renderMode = prefs.overlayRenderMode,
-                    expandBelowCamera = prefs.expandBelowCamera,
+                    verticalOffsetDp = prefsSlice.verticalOffsetDp,
+                    horizontalOffsetDp = prefsSlice.horizontalOffsetDp,
+                    compactHeightDp = prefsSlice.compactHeightDp,
+                    landscapeBehavior = prefsSlice.landscapeBehavior,
+                    hideWhenStatusBarHidden = prefsSlice.hideWhenStatusBarHidden,
+                    hideWhenIdle = prefsSlice.hideWhenIdle,
+                    hideOnLockscreen = prefsSlice.hideOnLockscreen,
+                    isIdle = stateSlice.isIdle,
+                    isScreenInteractive = stateSlice.isScreenInteractive,
+                    isDeviceLocked = stateSlice.isDeviceLocked,
+                    stage = stateSlice.stage,
+                    transparencyAlpha = prefsSlice.transparencyAlpha,
+                    renderMode = prefsSlice.renderMode,
+                    expandBelowCamera = prefsSlice.expandBelowCamera,
                     inlineReplyFocused = inlineReplyFocused,
-                    foregroundCapsuleProfile = prefs.capsuleProfileFor(state.foregroundPackage),
-                    primaryIsCall = state.primaryEvent?.category == IslandEventCategory.CALL,
-                    isCapsulePaused = state.isCapsulePaused,
-                    enableSmartFullscreenSuppression = prefs.enableSmartFullscreenSuppression,
-                    isFullscreenMediaOrGame = state.isFullscreenMediaOrGame,
+                    foregroundCapsuleProfile = fgProfile,
+                    primaryIsCall = stateSlice.primaryIsCall,
+                    isCapsulePaused = stateSlice.isCapsulePaused,
+                    enableSmartFullscreenSuppression = prefsSlice.enableSmartFullscreenSuppression,
+                    isFullscreenMediaOrGame = stateSlice.isFullscreenMediaOrGame,
                 )
             }
                 .distinctUntilChanged()
@@ -487,6 +579,7 @@ class OverlayWindowHost(
         if (cfg.hideWhenIdle && cfg.isIdle) {
             if (overlayView != null) {
                 detachWindowOnly()
+                app.refreshOverlayHostStatus()
             }
             return
         }

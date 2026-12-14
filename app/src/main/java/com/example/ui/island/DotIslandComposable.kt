@@ -278,7 +278,7 @@ fun DotIslandCapsule(
     var mediaExpandMode by remember(primaryEvent?.id) { mutableIntStateOf(0) }
     var isRenamingTimer by remember(primaryEvent?.id) { mutableStateOf(false) }
 
-    val holdInteractiveSubpanel = state.stage == IslandStage.INTERACTIVE_EXPANDED &&
+    val holdInteractiveSubpanel = (state.stage == IslandStage.INTERACTIVE_EXPANDED || state.stage == IslandStage.FULL_PANEL) &&
         (mediaExpandMode != 0 || isRenamingTimer)
     DisposableEffect(holdInteractiveSubpanel, callbacks) {
         callbacks.onSetAutoCollapseHold("interactive_subpanel", holdInteractiveSubpanel)
@@ -864,6 +864,10 @@ fun DotIslandCapsule(
                         recorderSnapshot = recorderSnapshot,
                         forceFullVisualizer = forceFullVisualizer,
                         visualizerBandsFlow = visualizerBandsFlow,
+                        mediaExpandMode = mediaExpandMode,
+                        onChangeMediaExpandMode = { mediaExpandMode = it },
+                        isRenamingTimer = isRenamingTimer,
+                        onChangeRenamingTimer = { isRenamingTimer = it },
                     )
                 }
             }
@@ -3330,6 +3334,10 @@ private fun FullPanelContent(
     recorderSnapshot: RecorderSnapshot = RecorderSnapshot(),
     forceFullVisualizer: Boolean = false,
     visualizerBandsFlow: StateFlow<List<Float>>? = null,
+    mediaExpandMode: Int = 0,
+    onChangeMediaExpandMode: (Int) -> Unit = {},
+    isRenamingTimer: Boolean = false,
+    onChangeRenamingTimer: (Boolean) -> Unit = {},
 ) {
     var activeSubTab by remember { mutableStateOf(FullPanelSubTab.EVENT) }
     val redactLockscreen = state.isDeviceLocked && prefs.privacyMaskOnLockscreen
@@ -3663,6 +3671,10 @@ private fun FullPanelContent(
                                 callbacks = callbacks,
                                 forceFullVisualizer = forceFullVisualizer,
                                 visualizerBandsFlow = visualizerBandsFlow,
+                                mediaExpandMode = mediaExpandMode,
+                                onChangeMediaExpandMode = onChangeMediaExpandMode,
+                                isRenamingTimer = isRenamingTimer,
+                                onChangeRenamingTimer = onChangeRenamingTimer,
                                 allowInternalScroll = false,
                             )
                         }

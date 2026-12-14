@@ -115,6 +115,7 @@ import com.example.core.system.NothingDevicePreset
 import com.example.core.system.OtaDownloadState
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
+import com.example.core.system.SigningCertOrigin
 import com.example.core.system.UpdateCheckResult
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.OverlayRenderMode
@@ -185,6 +186,7 @@ fun PermissionsScreen(
     contentPadding: PaddingValues,
     onForceInstallApk: (File) -> Unit = {},
     onSaveApkToDownloads: (File, String) -> Unit = { _, _ -> },
+    onBackupAndSaveApk: (File, String) -> Unit = { _, _ -> },
     onShareDownloadedApk: (File, String) -> Unit = { _, _ -> },
     onUninstallCurrentApp: () -> Unit = {},
     onNotifyExportSaved: () -> Unit = {},
@@ -224,8 +226,25 @@ fun PermissionsScreen(
             tokenDraft = prefs.githubUpdateToken
         }
     }
-    val installedCertShort = remember(strings.notAvailableShort) {
-        GitHubUpdateChecker.getInstalledSigningCertSha256(context)?.take(12) ?: strings.notAvailableShort
+    val installedCertFull = remember {
+        GitHubUpdateChecker.getInstalledSigningCertSha256(context).orEmpty()
+    }
+    val installedCertShort = remember(installedCertFull, strings.notAvailableShort) {
+        installedCertFull.take(12).ifBlank { strings.notAvailableShort }
+    }
+    val installedCertColon = remember(installedCertFull, strings.notAvailableShort) {
+        if (installedCertFull.isBlank()) strings.notAvailableShort
+        else GitHubUpdateChecker.formatSha256Colon(installedCertFull)
+    }
+    val certOrigin = remember(installedCertFull) {
+        GitHubUpdateChecker.classifySigningCert(installedCertFull)
+    }
+    val copySigningCertAction: () -> Unit = {
+        if (installedCertFull.isNotBlank()) {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Dot Island Signing SHA-256", installedCertColon))
+            onSetConfigTransferStatus(strings.certCopiedMsg)
+        }
     }
 
     LaunchedEffect(restartConfirmed) {
@@ -496,6 +515,9 @@ fun PermissionsScreen(
                                 otaDownloadState = otaDownloadState,
                                 configTransferStatus = configTransferStatus,
                                 installedCertShort = installedCertShort,
+                                installedCertFull = installedCertFull,
+                                installedCertColon = installedCertColon,
+                                certOrigin = certOrigin,
                                 appStrings = appStrings,
                                 strings = strings,
                                 accent = accent,
@@ -525,8 +547,10 @@ fun PermissionsScreen(
                                 onRetryInstallApk = onRetryInstallApk,
                                 onForceInstallApk = onForceInstallApk,
                                 onSaveApkToDownloads = onSaveApkToDownloads,
+                                onBackupAndSaveApk = onBackupAndSaveApk,
                                 onShareDownloadedApk = onShareDownloadedApk,
                                 onUninstallCurrentApp = onUninstallCurrentApp,
+                                onCopySigningCert = copySigningCertAction,
                                 onRestartOverlay = {
                                     onRestartOverlay()
                                     restartConfirmed = true
@@ -616,6 +640,9 @@ fun PermissionsScreen(
                         otaDownloadState = otaDownloadState,
                         configTransferStatus = configTransferStatus,
                         installedCertShort = installedCertShort,
+                        installedCertFull = installedCertFull,
+                        installedCertColon = installedCertColon,
+                        certOrigin = certOrigin,
                         appStrings = appStrings,
                         strings = strings,
                         accent = accent,
@@ -645,8 +672,10 @@ fun PermissionsScreen(
                         onRetryInstallApk = onRetryInstallApk,
                         onForceInstallApk = onForceInstallApk,
                         onSaveApkToDownloads = onSaveApkToDownloads,
+                        onBackupAndSaveApk = onBackupAndSaveApk,
                         onShareDownloadedApk = onShareDownloadedApk,
                         onUninstallCurrentApp = onUninstallCurrentApp,
+                        onCopySigningCert = copySigningCertAction,
                         onRestartOverlay = {
                             onRestartOverlay()
                             restartConfirmed = true
@@ -1041,6 +1070,9 @@ private fun LazyListScope.rightPaneSystemItems(
     otaDownloadState: OtaDownloadState,
     configTransferStatus: String?,
     installedCertShort: String,
+    installedCertFull: String,
+    installedCertColon: String,
+    certOrigin: SigningCertOrigin,
     appStrings: AppStrings,
     strings: SystemStrings,
     accent: Color,
@@ -1070,8 +1102,10 @@ private fun LazyListScope.rightPaneSystemItems(
     onRetryInstallApk: (File) -> Unit,
     onForceInstallApk: (File) -> Unit,
     onSaveApkToDownloads: (File, String) -> Unit,
+    onBackupAndSaveApk: (File, String) -> Unit,
     onShareDownloadedApk: (File, String) -> Unit,
     onUninstallCurrentApp: () -> Unit,
+    onCopySigningCert: () -> Unit,
     onRestartOverlay: () -> Unit,
     onLaunchExportJson: () -> Unit,
     onLaunchImportJson: () -> Unit,
@@ -1170,6 +1204,70 @@ private fun LazyListScope.rightPaneSystemItems(
                             style = MaterialTheme.typography.bodySmall,
                             color = NothingGrayLight,
                         )
+                    }
+                }
+
+                val originBadgeText = when (certOrigin) {
+                    SigningCertOrigin.GITHUB_OTA_COMPATIBLE -> strings.certCompatGithubBadge
+                    SigningCertOrigin.EXTERNAL_KEY -> strings.certCompatExternalBadge
+                    SigningCertOrigin.UNKNOWN -> strings.certCompatUnknownBadge
+                }
+                val originColor = when (certOrigin) {
+                    SigningCertOrigin.GITHUB_OTA_COMPATIBLE -> NothingEmerald
+                    SigningCertOrigin.EXTERNAL_KEY -> NothingRed
+                    SigningCertOrigin.UNKNOWN -> NothingGrayLight
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = originColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, originColor.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().testTag("ota_cert_origin_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = originBadgeText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = originColor,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.certFullLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NothingGrayLight,
+                                )
+                                Text(
+                                    text = installedCertColon,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = NothingWhite,
+                                    ),
+                                )
+                            }
+                            if (installedCertFull.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = onCopySigningCert,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_copy_signing_cert"),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, NothingBorder),
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = NothingWhite, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.certCopyBtn, color = NothingWhite, maxLines = 1)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1418,6 +1516,32 @@ private fun LazyListScope.rightPaneSystemItems(
                                     )
                                 }
 
+                                val expectedRemoteCert = updateCheckResult.expectedSigningCertSha256
+                                val isEarlyKeyMismatch = !expectedRemoteCert.isNullOrBlank() &&
+                                    installedCertFull.isNotBlank() &&
+                                    !expectedRemoteCert.equals(installedCertFull, ignoreCase = true)
+                                if (isEarlyKeyMismatch) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = NothingRed.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.55f)),
+                                        modifier = Modifier.testTag("ota_pre_download_mismatch_banner"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NothingRed, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = appStrings.ota.preDownloadMismatchWarn(expectedRemoteCert.take(12), installedCertShort),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = NothingWhite,
+                                            )
+                                        }
+                                    }
+                                }
+
                                 when (val dl = otaDownloadState) {
                                     is OtaDownloadState.Downloading -> {
                                         val frac = if (dl.progressPercent >= 0) dl.progressPercent / 100f else 0f
@@ -1529,6 +1653,22 @@ private fun LazyListScope.rightPaneSystemItems(
                                                 }
                                                 val apkFile = dl.apkFile
                                                 if (apkFile != null && apkFile.exists()) {
+                                                    Button(
+                                                        onClick = { onBackupAndSaveApk(apkFile, dl.versionName) },
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("btn_backup_and_save_apk"),
+                                                        shape = RoundedCornerShape(50),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = NothingEmerald,
+                                                            contentColor = NothingObsidian,
+                                                        ),
+                                                    ) {
+                                                        Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(appStrings.ota.dialogBackupAndSaveBtn, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
                                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                         OutlinedButton(
                                                             onClick = { onSaveApkToDownloads(apkFile, dl.versionName) },
@@ -1768,7 +1908,11 @@ private fun LazyListScope.rightPaneSystemItems(
                     DiagnosticMetricPill(
                         label = strings.diagSummaryCertLabel,
                         value = "$installedCertShort…",
-                        valueColor = NothingWhite,
+                        valueColor = when (certOrigin) {
+                            SigningCertOrigin.GITHUB_OTA_COMPATIBLE -> NothingEmerald
+                            SigningCertOrigin.EXTERNAL_KEY -> NothingRed
+                            SigningCertOrigin.UNKNOWN -> NothingWhite
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1855,7 +1999,7 @@ private fun LazyListScope.rightPaneSystemItems(
                 CreditRow(label = strings.creditAuthorLabel, value = strings.creditAuthorValue)
                 CreditRow(label = strings.creditRepoLabel, value = "https://github.com/Dragon56YT/Dot-Island")
                 CreditRow(label = strings.creditVersionLabel, value = strings.creditBuildFmt(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
-                CreditRow(label = strings.creditCertLabel, value = "$installedCertShort…")
+                CreditRow(label = strings.creditCertLabel, value = installedCertColon)
                 CreditRow(label = strings.creditArchLabel, value = strings.creditArchValue)
                 CreditRow(label = strings.creditDesignLabel, value = strings.creditDesignValue)
             }

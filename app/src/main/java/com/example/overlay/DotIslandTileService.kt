@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DotIslandTileService : TileService() {
 
@@ -63,6 +64,9 @@ class DotIslandTileService : TileService() {
             val current = app.preferencesRepository.preferencesFlow.first()
             val nextEnabled = !current.islandEnabled
             app.preferencesRepository.update { it.copy(islandEnabled = nextEnabled) }
+            withTimeoutOrNull(1_500L) {
+                app.eventManager.preferences.first { it.islandEnabled == nextEnabled }
+            }
             app.syncOverlayService(nextEnabled)
             updateTileUi(active = nextEnabled, hasOverlay = true, language = current.appLanguage)
         }

@@ -162,8 +162,9 @@ class InternalAudioRecorder(
             _snapshot.value = _snapshot.value.copy(savedFiles = loadSavedRecordings())
             return
         }
+        var createdPlayer: MediaPlayer? = null
         runCatching {
-            val mp = MediaPlayer().apply {
+            val mp = MediaPlayer().also { createdPlayer = it }.apply {
                 setDataSource(file.absolutePath)
                 prepare()
                 setOnCompletionListener { stopPlayback() }
@@ -176,16 +177,18 @@ class InternalAudioRecorder(
             player = mp
             _snapshot.value = _snapshot.value.copy(playingFilePath = file.absolutePath)
         }.onFailure {
+            if (createdPlayer != null && createdPlayer !== player) {
+                runCatching { createdPlayer?.release() }
+            }
             stopPlayback()
         }
     }
 
     fun stopPlayback() {
-        runCatching {
-            player?.stop()
-            player?.release()
-        }
+        val current = player
         player = null
+        runCatching { current?.stop() }
+        runCatching { current?.release() }
         _snapshot.value = _snapshot.value.copy(playingFilePath = null)
     }
 

@@ -219,22 +219,21 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         app.glyphSyncController.isNothingGlyphRuntimeSupported()
 
     init {
-        refreshApps()
         viewModelScope.launch {
             val loaded = prefsRepo.preferencesFlow.first()
-            val isUpdatedInstall = loaded.onboardingCompleted &&
-                loaded.lastFeedbackPromptVersionCode < BuildConfig.VERSION_CODE &&
-                shouldShowPostUpdateFeedback(app, loaded, BuildConfig.VERSION_CODE)
-            if (isUpdatedInstall) {
+            val shouldShowWelcome = loaded.onboardingCompleted && (
+                !loaded.hasShownWelcomeFeedbackPrompt ||
+                    (loaded.lastFeedbackPromptVersionCode < BuildConfig.VERSION_CODE &&
+                        shouldShowPostUpdateFeedback(app, loaded, BuildConfig.VERSION_CODE))
+                )
+            if (shouldShowWelcome) {
                 _showPostUpdateFeedbackDialog.value = true
             } else if (loaded.onboardingCompleted &&
-                (loaded.lastSeenAppVersionCode < BuildConfig.VERSION_CODE ||
-                    loaded.lastFeedbackPromptVersionCode < BuildConfig.VERSION_CODE)
+                loaded.lastSeenAppVersionCode < BuildConfig.VERSION_CODE
             ) {
                 prefsRepo.update { current ->
                     current.copy(
                         lastSeenAppVersionCode = maxOf(current.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
-                        lastFeedbackPromptVersionCode = maxOf(current.lastFeedbackPromptVersionCode, BuildConfig.VERSION_CODE),
                     )
                 }
             }
@@ -242,6 +241,8 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
                 startupOtaChecked = true
                 checkForAppUpdate(isAutoStartup = true)
             }
+            delay(200L)
+            refreshApps()
         }
     }
 
@@ -290,13 +291,17 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
             val canOverlay = PermissionsChecker.snapshot(app).anyOverlayReady
             val active = enableIslandImmediately && canOverlay
             activateOnPermissionReady = false
+            var showWelcomeAfterOnboarding = false
             prefsRepo.update {
+                showWelcomeAfterOnboarding = !it.hasShownWelcomeFeedbackPrompt
                 it.copy(
                     onboardingCompleted = true,
                     islandEnabled = active,
                     lastSeenAppVersionCode = maxOf(it.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
-                    lastFeedbackPromptVersionCode = maxOf(it.lastFeedbackPromptVersionCode, BuildConfig.VERSION_CODE),
                 )
+            }
+            if (showWelcomeAfterOnboarding) {
+                _showPostUpdateFeedbackDialog.value = true
             }
             app.syncOverlayService(active)
         }
@@ -306,6 +311,7 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         _showPostUpdateFeedbackDialog.value = false
         updatePrefs {
             it.copy(
+                hasShownWelcomeFeedbackPrompt = true,
                 lastSeenAppVersionCode = maxOf(it.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
                 lastFeedbackPromptVersionCode = maxOf(it.lastFeedbackPromptVersionCode, BuildConfig.VERSION_CODE),
             )
@@ -925,6 +931,34 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
             emitSnackbar(strings.apkSavedToDownloadsMsg(savedName))
             true
         } else {
+            GitHubUpdateChecker.shareApkFile(app, apkFile, versionName)
+        }
+    }
+
+    fun backupJsonAndSaveApkToDownloads(apkFile: File, versionName: String): Boolean {
+        val lang = preferences.value.appLanguage
+        val otaStrings = AppStringsCatalog.forLanguage(lang).ota
+        val jsonName = GitHubUpdateChecker.saveJsonBackupToDownloads(
+            context = app,
+            jsonContent = buildExportConfigJson(),
+            versionName = BuildConfig.VERSION_NAME,
+        )
+        val apkName = GitHubUpdateChecker.saveApkToDownloads(app, apkFile, versionName)
+        return if (jsonName != null && apkName != null) {
+            val msg = otaStrings.backupAndApkSavedMsg(jsonName, apkName)
+            _configTransferStatus.value = msg
+            emitSnackbar(msg)
+            true
+        } else if (apkName != null) {
+            val msg = otaStrings.apkSavedToDownloadsMsg(apkName)
+            emitSnackbar(msg)
+            true
+        } else {
+            if (jsonName != null) {
+                val backupMsg = AppStringsCatalog.forLanguage(lang).system.backupSavedMsg
+                _configTransferStatus.value = backupMsg
+                emitSnackbar(backupMsg)
+            }
             GitHubUpdateChecker.shareApkFile(app, apkFile, versionName)
         }
     }

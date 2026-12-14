@@ -20,6 +20,7 @@ import com.example.domain.model.IslandEvent
 import com.example.domain.model.SystemExtraKind
 import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -239,7 +240,7 @@ class SystemHardwareController(
                 true to 160L, false to 900L,
             )
             var idx = 0
-            while (torchSosActive) {
+            while (isActive && torchSosActive) {
                 val (on, durationMs) = sequence[idx]
                 applyTorchHardwareState(cm, id, enabled = on, strength = torchStrengthLevel)
                 kotlinx.coroutines.delay(durationMs)

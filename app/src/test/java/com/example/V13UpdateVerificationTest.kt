@@ -589,16 +589,25 @@ class V13UpdateVerificationTest {
     }
 
     @Test
-    fun `u1 fresh onboarding marks lastFeedbackPromptVersionCode so new installs do not see update dialog`() {
+    fun `u1 fresh onboarding opens welcome feedback prompt once and clears after dismiss`() {
         val viewModel = DotIslandViewModel(app)
         composeRule.setContent { DotIslandTheme { } }
         viewModel.completeOnboarding(enableIslandImmediately = false)
         composeRule.waitUntil(timeoutMillis = 10_000L) {
             shadowOf(Looper.getMainLooper()).idle()
             viewModel.preferences.value.onboardingCompleted &&
-                viewModel.preferences.value.lastFeedbackPromptVersionCode >= BuildConfig.VERSION_CODE
+                viewModel.showPostUpdateFeedbackDialog.value
+        }
+        assertTrue(viewModel.showPostUpdateFeedbackDialog.value)
+
+        viewModel.dismissPostUpdateFeedbackDialog()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            viewModel.preferences.value.hasShownWelcomeFeedbackPrompt &&
+                !viewModel.showPostUpdateFeedbackDialog.value
         }
         assertFalse(viewModel.showPostUpdateFeedbackDialog.value)
+        assertTrue(viewModel.preferences.value.hasShownWelcomeFeedbackPrompt)
     }
 
     private fun emptyCallbacks(

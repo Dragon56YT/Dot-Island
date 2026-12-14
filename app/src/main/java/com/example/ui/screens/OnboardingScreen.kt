@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LockOpen
@@ -97,11 +99,15 @@ fun OnboardingScreen(
     onLanguageChange: (AppLanguage) -> Unit = {},
     onRefreshPermissions: () -> Unit,
     onComplete: (enableImmediately: Boolean) -> Unit,
+    onImportConfigJson: (String) -> Boolean = { false },
+    configTransferStatus: String? = null,
+    onSetConfigTransferStatus: (String?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
-    val strings = LocalAppStrings.current.onboarding
-    val backLabel = LocalAppStrings.current.island.backCd
+    val appStrings = LocalAppStrings.current
+    val strings = appStrings.onboarding
+    val backLabel = appStrings.island.backCd
     val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var step by remember { mutableIntStateOf(0) }
 
@@ -116,6 +122,20 @@ fun OnboardingScreen(
     val postNotifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { onRefreshPermissions() }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val raw = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+        if (raw.isNullOrBlank()) {
+            onSetConfigTransferStatus(appStrings.system.jsonReadFail)
+        } else {
+            onImportConfigJson(raw)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -260,6 +280,40 @@ fun OnboardingScreen(
                                 FeatureBullet("01", strings.card1Title, strings.card1Body)
                                 FeatureBullet("02", strings.card2Title, strings.card2Body)
                                 FeatureBullet("03", strings.card3Title, strings.card3Body)
+                            }
+
+                            NothingCard(
+                                containerColor = NothingSurfaceElevated,
+                                borderColor = NothingBorder,
+                            ) {
+                                Text(
+                                    text = strings.restoreJsonDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NothingGrayLight,
+                                )
+                                OutlinedButton(
+                                    onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_onboarding_restore_json"),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                                ) {
+                                    Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(strings.restoreJsonBtn, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (!configTransferStatus.isNullOrBlank()) {
+                                    val isErrorStatus = configTransferStatus == appStrings.system.jsonReadFail ||
+                                        configTransferStatus == appStrings.system.statusImportInvalid
+                                    Text(
+                                        text = configTransferStatus,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isErrorStatus) NothingRed else NothingEmerald,
+                                        modifier = Modifier.testTag("onboarding_restore_status"),
+                                    )
+                                }
                             }
                         }
                     } else {

@@ -84,6 +84,9 @@ class DotIslandApplication : Application() {
     private val _overlayHostError = MutableStateFlow<String?>(null)
     val overlayHostError: StateFlow<String?> = _overlayHostError.asStateFlow()
 
+    @Volatile
+    private var latestSyncedOverlayConfig: Pair<Boolean, OverlayRenderMode>? = null
+
     fun setInlineReplyFocused(focused: Boolean) {
         _inlineReplyFocused.value = focused
         eventManager.setAutoCollapseHold("inline_reply", focused)
@@ -193,7 +196,7 @@ class DotIslandApplication : Application() {
                         networkSpeedMonitor.start()
                     } else {
                         networkSpeedMonitor.stop()
-                        eventManager.removeEvent("sys_net_speed")
+                        eventManager.removeEvent(NetworkSpeedMonitor.LIVE_NETWORK_EVENT_ID)
                     }
                     if (!recEnabled && audioRecorder.snapshot.value.isRecording) {
                         audioRecorder.stopRecording()
@@ -252,13 +255,14 @@ class DotIslandApplication : Application() {
                         .firstOrNull { it.progress != null }
                     val activeLive = state.activeEvents.filterIsInstance<IslandEvent.LiveActivityEvent>()
                         .firstOrNull { it.progress != null }
-                    val progressFraction = when {
+                    val rawProgressFraction = when {
                         activeTimer != null -> (activeTimer.currentMs.toFloat() / activeTimer.totalMs.toFloat()).coerceIn(0f, 1f)
                         activeDownload?.progress != null -> activeDownload.progress.coerceIn(0f, 1f)
                         activeLive?.progress != null -> activeLive.progress.coerceIn(0f, 1f)
                         else -> null
                     }
-                    state.hasEssentialNotification to progressFraction
+                    val quantizedProgress = rawProgressFraction?.let { ((it * 64f).toInt() / 64f) }
+                    state.hasEssentialNotification to quantizedProgress
                 }.distinctUntilChanged(),
                 eventManager.preferences.map { prefs ->
                     Triple(prefs.islandEnabled, prefs.enableGlyphSync, prefs.enableGlyphProgressBar)
@@ -292,13 +296,17 @@ class DotIslandApplication : Application() {
 
     fun shouldRunStandardOverlayService(): Boolean {
         val prefs = eventManager.preferences.value
-        return prefs.islandEnabled && !shouldUseAccessibilityHost(prefs.islandEnabled, prefs.overlayRenderMode)
+        val synced = latestSyncedOverlayConfig
+        val enabled = synced?.first ?: prefs.islandEnabled
+        val mode = synced?.second ?: prefs.overlayRenderMode
+        return enabled && !shouldUseAccessibilityHost(enabled, mode)
     }
 
     fun syncOverlayHosts(
         enabled: Boolean = eventManager.preferences.value.islandEnabled,
         mode: OverlayRenderMode = eventManager.preferences.value.overlayRenderMode,
     ) {
+        latestSyncedOverlayConfig = enabled to mode
         val useAccessibility = shouldUseAccessibilityHost(enabled, mode)
         DotIslandAccessibilityService.instance?.setOverlayActive(useAccessibility)
 

@@ -618,12 +618,17 @@ class IslandEventManager(
     }
 
     fun updateNetworkSpeed(snapshot: NetworkSpeedSnapshot) {
+        if (_state.value.networkSpeed == snapshot) return
         _state.update { it.copy(networkSpeed = snapshot) }
     }
 
     fun updateAudioVisualizerBands(bands: List<Float>) {
-        _audioVisualizerBandsFlow.value = bands
-        _state.update { it.copy(audioVisualizerBands = bands) }
+        if (_audioVisualizerBandsFlow.value != bands) {
+            _audioVisualizerBandsFlow.value = bands
+        }
+        if (bands.isEmpty() && _state.value.audioVisualizerBands.isNotEmpty()) {
+            _state.update { it.copy(audioVisualizerBands = emptyList()) }
+        }
     }
 
     fun updateAudioProfileState(ringerMode: Int, isDndActive: Boolean) {

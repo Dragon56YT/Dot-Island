@@ -39,7 +39,7 @@ body:
     id: app_version
     attributes:
       label: Dot Island Version
-      placeholder: "e.g. v1.3.1 (Build 8)"
+      placeholder: "e.g. v1.3.2 (Build 9)"
     validations:
       required: true
 

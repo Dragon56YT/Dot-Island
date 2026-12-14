@@ -40,6 +40,7 @@ class SystemBroadcastMonitor(
     private var registered = false
     private var displayListenerRegistered = false
     private var lastChargingState: Boolean? = null
+    private var lastKnownFastCharging: Boolean = false
     private var lastReportedFullLevel: Boolean = false
     private var optimalTargetAlertedSession: Boolean = false
     private var lastAlertedTargetPercent: Int? = null
@@ -193,6 +194,7 @@ class SystemBroadcastMonitor(
 
         val wasCharging = lastChargingState
         lastChargingState = isCharging
+        lastKnownFastCharging = if (isCharging) isFast else false
 
         if (!isCharging) {
             optimalTargetAlertedSession = false
@@ -272,14 +274,20 @@ class SystemBroadcastMonitor(
     }
 
     private fun handlePowerTransition(connected: Boolean) {
+        if (!connected) {
+            lastKnownFastCharging = false
+        }
         if (!eventManager.preferences.value.enableBatteryBluetoothModule) return
         val current = eventManager.state.value
+        val existingFast = (current.activeEvents.firstOrNull { it.id == "real_battery_state" } as? IslandEvent.BatteryEvent)
+            ?.isFastCharging
+            ?: lastKnownFastCharging
         eventManager.upsertEvent(
             IslandEvent.BatteryEvent(
                 id = "real_battery_state",
                 levelPercent = current.batteryLevel,
                 isCharging = connected,
-                isFastCharging = false,
+                isFastCharging = if (connected) existingFast else false,
                 isFull = current.batteryLevel >= 100,
                 isPersistent = false,
             ),

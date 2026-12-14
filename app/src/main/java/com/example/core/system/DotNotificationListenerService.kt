@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.LruCache
@@ -25,6 +26,7 @@ import com.example.domain.model.IslandEvent
 import com.example.domain.model.NotificationReplyAction
 import com.example.domain.model.SystemExtraKind
 import com.example.domain.model.TurnDirection
+import com.example.overlay.DotIslandAccessibilityService
 import com.example.ui.i18n.AppStringsCatalog
 import com.example.ui.i18n.ServiceStrings
 import java.util.concurrent.ConcurrentHashMap
@@ -196,7 +198,6 @@ class DotNotificationListenerService : NotificationListenerService() {
         }
 
         val appName = resolveAppName(pkg)
-        val appIcon = resolveAppIcon(pkg)
         val extracted = extractContent(notification, extras)
         val title = extracted.senderOrTitle
         val text = extracted.body
@@ -357,6 +358,24 @@ class DotNotificationListenerService : NotificationListenerService() {
             return
         }
 
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        val isMessaging = notification.category == Notification.CATEGORY_MESSAGE ||
+            extras.containsKey(Notification.EXTRA_CONVERSATION_TITLE) ||
+            extracted.isMessagingStyle
+        if (notification.category in SILENT_NOISE_CATEGORIES) {
+            clearAllEventsForKey(sbn.key)
+            return
+        }
+        if (pkg in SYSTEM_NOISE_PACKAGES && !isMessaging) {
+            return
+        }
+        if (hasRanking && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            ranking.importance <= NotificationManager.IMPORTANCE_MIN
+        ) {
+            clearAllEventsForKey(sbn.key)
+            return
+        }
+
         val progressInfo = ProgressNotificationExtractor.extract(notification, extras, context = this)
         val progressFraction = progressInfo.progress
         val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
@@ -412,25 +431,8 @@ class DotNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        // 5. Noise & Silent Group / Background Service Filtering
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        val isMessaging = notification.category == Notification.CATEGORY_MESSAGE ||
-            extras.containsKey(Notification.EXTRA_CONVERSATION_TITLE) ||
-            extracted.isMessagingStyle
-        if (!isMessaging && (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) {
-            clearAllEventsForKey(sbn.key)
-            return
-        }
-        if (notification.category in SILENT_NOISE_CATEGORIES) {
-            clearAllEventsForKey(sbn.key)
-            return
-        }
-        if (pkg in SYSTEM_NOISE_PACKAGES && !isMessaging) {
-            return
-        }
-        if (hasRanking && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            ranking.importance <= NotificationManager.IMPORTANCE_MIN
-        ) {
+        // 5. Ongoing background notifications (not messaging, not Live Activity/Download)
+        if (!isMessaging && isOngoing) {
             clearAllEventsForKey(sbn.key)
             return
         }
@@ -582,6 +584,7 @@ class DotNotificationListenerService : NotificationListenerService() {
 
         clearAllEventsForKey(sbn.key, exceptPrefix = "notif_")
         duplicateGroupEventIdToRemove?.let { eventManager.removeEvent(it) }
+        val appIcon = resolveAppIcon(pkg)
 
         eventManager.upsertEvent(
             IslandEvent.NotificationEvent(
@@ -628,7 +631,9 @@ class DotNotificationListenerService : NotificationListenerService() {
         if (!sbn.isClearable) return false
         if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return false
         if ((notification.flags and Notification.FLAG_NO_CLEAR) != 0) return false
-        if (!PermissionsChecker.snapshot(this).anyOverlayReady) return false
+        val anyOverlayReady = runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false) ||
+            DotIslandAccessibilityService.isRunning
+        if (!anyOverlayReady) return false
 
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager

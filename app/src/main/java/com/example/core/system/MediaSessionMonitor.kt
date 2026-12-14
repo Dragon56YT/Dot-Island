@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
+import com.example.domain.model.IslandStage
 import com.example.domain.model.TimedLyricLine
 import com.example.ui.i18n.AppStringsCatalog
 import kotlinx.coroutines.CoroutineScope
@@ -23,10 +24,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class MediaSessionMonitor(
+open class MediaSessionMonitor(
     private val context: Context,
     private val eventManager: IslandEventManager,
     private val outputInfoProvider: (() -> Pair<String?, Int?>)? = null,
@@ -40,6 +43,7 @@ class MediaSessionMonitor(
 
     private var activeController: MediaController? = null
     private var progressTickerJob: Job? = null
+    private var tickerContextObserverJob: Job? = null
     private var isStarted = false
     private var cachedArtKey: String? = null
     private var cachedScaledArt: Bitmap? = null
@@ -84,7 +88,30 @@ class MediaSessionMonitor(
             manager.addOnActiveSessionsChangedListener(sessionsChangedListener, listenerComponent, mainHandler)
             val initial = manager.getActiveSessions(listenerComponent)
             attachToBestController(initial)
+            startTickerContextObserver()
             isStarted = true
+        }
+    }
+
+    private fun startTickerContextObserver() {
+        if (tickerContextObserverJob?.isActive == true) return
+        tickerContextObserverJob = scope.launch {
+            eventManager.state
+                .map { it.isScreenInteractive to (it.stage != IslandStage.COMPACT) }
+                .distinctUntilChanged()
+                .collect { (interactive, isExpanded) ->
+                    val ctrl = activeController
+                    if (interactive && isExpanded && ctrl?.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                        val durationMs = (ctrl.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
+                        if (durationMs > 0L) {
+                            syncSinglePositionSnapshot(ctrl, durationMs, checkOutputDevice = true)
+                            ensureProgressTicker(durationMs)
+                        }
+                    } else {
+                        progressTickerJob?.cancel()
+                        progressTickerJob = null
+                    }
+                }
         }
     }
 
@@ -115,7 +142,10 @@ class MediaSessionMonitor(
         cachedArtKey = null
         cachedScaledArt = null
         cachedArtAccentArgb = null
+        tickerContextObserverJob?.cancel()
+        tickerContextObserverJob = null
         progressTickerJob?.cancel()
+        progressTickerJob = null
         onPlaybackActiveChanged?.invoke(false)
         isStarted = false
         eventManager.removeEvent(REAL_MEDIA_EVENT_ID)
@@ -247,50 +277,77 @@ class MediaSessionMonitor(
         )
 
         progressTickerJob?.cancel()
-        if (isPlaying && durationMs > 0L) {
-            progressTickerJob = scope.launch {
-                while (isActive) {
-                    delay(1000L)
-                    if (!eventManager.state.value.isScreenInteractive) continue
-                    val ctrl = activeController ?: break
-                    val pb = ctrl.playbackState ?: break
-                    if (pb.state != PlaybackState.STATE_PLAYING) break
-                    val currentPos = computeEstimatedPosition(pb, durationMs)
-                    val (liveOutName, liveOutBat) = if (eventManager.preferences.value.showBluetoothAudioBattery) {
-                        outputInfoProvider?.invoke() ?: (null to null)
-                    } else {
-                        null to null
-                    }
-                    val existing = eventManager.state.value.activeEvents
-                        .firstOrNull { it.id == REAL_MEDIA_EVENT_ID } as? IslandEvent.MediaEvent
-                        ?: break
-                    val nextActiveLine = if (existing.hasSyncedLyrics && existing.lyricsLines.isNotEmpty()) {
-                        LyricsParser.windowAroundPosition(
-                            lines = existing.lyricsLines,
-                            positionMs = currentPos,
-                            hasSyncedTimestamps = true,
-                        ).currentLine ?: existing.lyricsLine
-                    } else {
-                        existing.lyricsLine
-                    }
-                    if (kotlin.math.abs(currentPos - existing.positionMs) >= 500L ||
-                        liveOutName != existing.outputDeviceName ||
-                        liveOutBat != existing.outputBatteryPercent ||
-                        nextActiveLine != existing.lyricsLine
-                    ) {
-                        eventManager.upsertEvent(
-                            existing.copy(
-                                positionMs = currentPos,
-                                outputDeviceName = liveOutName,
-                                outputBatteryPercent = liveOutBat,
-                                lyricsLine = nextActiveLine,
-                            ),
-                            autoExpandIfAllowed = false,
-                        )
-                    }
+        progressTickerJob = null
+        val curState = eventManager.state.value
+        if (isPlaying && durationMs > 0L && curState.isScreenInteractive && curState.stage != IslandStage.COMPACT) {
+            ensureProgressTicker(durationMs)
+        }
+    }
+
+    private fun ensureProgressTicker(durationMs: Long) {
+        if (progressTickerJob?.isActive == true) return
+        progressTickerJob = scope.launch {
+            var tickCount = 0
+            while (isActive) {
+                delay(1000L)
+                val curState = eventManager.state.value
+                if (!curState.isScreenInteractive || curState.stage == IslandStage.COMPACT) break
+                val ctrl = activeController ?: break
+                val pb = ctrl.playbackState ?: break
+                if (pb.state != PlaybackState.STATE_PLAYING) break
+                tickCount++
+                val checkOutput = (tickCount % OUTPUT_DEVICE_SYNC_TICKS) == 0
+                if (!syncSinglePositionSnapshot(ctrl, durationMs, checkOutputDevice = checkOutput)) {
+                    break
                 }
             }
         }
+    }
+
+    private fun syncSinglePositionSnapshot(
+        ctrl: MediaController,
+        durationMs: Long,
+        checkOutputDevice: Boolean,
+    ): Boolean {
+        val pb = ctrl.playbackState ?: return false
+        val existing = eventManager.state.value.activeEvents
+            .firstOrNull { it.id == REAL_MEDIA_EVENT_ID } as? IslandEvent.MediaEvent
+            ?: return false
+        val currentPos = computeEstimatedPosition(pb, durationMs)
+        val (liveOutName, liveOutBat) = if (checkOutputDevice) {
+            if (eventManager.preferences.value.showBluetoothAudioBattery) {
+                outputInfoProvider?.invoke() ?: (null to null)
+            } else {
+                null to null
+            }
+        } else {
+            existing.outputDeviceName to existing.outputBatteryPercent
+        }
+        val nextActiveLine = if (existing.hasSyncedLyrics && existing.lyricsLines.isNotEmpty()) {
+            LyricsParser.windowAroundPosition(
+                lines = existing.lyricsLines,
+                positionMs = currentPos,
+                hasSyncedTimestamps = true,
+            ).currentLine ?: existing.lyricsLine
+        } else {
+            existing.lyricsLine
+        }
+        if (kotlin.math.abs(currentPos - existing.positionMs) >= 500L ||
+            liveOutName != existing.outputDeviceName ||
+            liveOutBat != existing.outputBatteryPercent ||
+            nextActiveLine != existing.lyricsLine
+        ) {
+            eventManager.upsertEvent(
+                existing.copy(
+                    positionMs = currentPos,
+                    outputDeviceName = liveOutName,
+                    outputBatteryPercent = liveOutBat,
+                    lyricsLine = nextActiveLine,
+                ),
+                autoExpandIfAllowed = false,
+            )
+        }
+        return true
     }
 
     private fun computeEstimatedPosition(state: PlaybackState?, durationMs: Long): Long {
@@ -371,16 +428,16 @@ class MediaSessionMonitor(
         }
     }
 
-    fun skipNext() {
+    open fun skipNext() {
         activeController?.transportControls?.skipToNext()
     }
 
-    fun skipPrevious() {
+    open fun skipPrevious() {
         activeController?.transportControls?.skipToPrevious()
     }
 
     fun skipRelative(direction: Int) {
-        if (direction >= 0) skipNext() else skipPrevious()
+        if (direction < 0) skipNext() else skipPrevious()
     }
 
     fun toggleFavorite() {
@@ -495,5 +552,6 @@ class MediaSessionMonitor(
 
     companion object {
         const val REAL_MEDIA_EVENT_ID = "real_media_session"
+        private const val OUTPUT_DEVICE_SYNC_TICKS = 15
     }
 }

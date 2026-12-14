@@ -10,6 +10,7 @@ import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.lang.reflect.Proxy
 
@@ -171,7 +172,7 @@ class GlyphSyncController(private val context: Context) {
             return
         }
         essentialPulseJob = glyphScope.launch {
-            while (essentialPulseActive) {
+            while (isActive && essentialPulseActive) {
                 if (ketchumAvailable) {
                     runCatching { triggerKetchumReflectionPulse(GlyphPattern.MESSAGE_PULSE) }
                 }

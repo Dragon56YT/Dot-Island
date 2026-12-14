@@ -1656,6 +1656,7 @@ data class IslandPreferences(
     val enableOutdoorHighContrast: Boolean = false,
     val lastSeenAppVersionCode: Int = 0,
     val lastFeedbackPromptVersionCode: Int = 0,
+    val hasShownWelcomeFeedbackPrompt: Boolean = false,
 
     // Per-app & Content Filters
     val blockedNotificationPackages: Set<String> = emptySet(),

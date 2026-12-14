@@ -106,6 +106,8 @@ data class OnboardingStrings(
     val step3FinishPartial: String,
     val step3NoteReady: String,
     val step3NotePartial: String,
+    val restoreJsonBtn: String,
+    val restoreJsonDesc: String,
 )
 
 data class HomeStrings(
@@ -884,6 +886,16 @@ data class SystemStrings(
     val diagSummaryCertLabel: String,
     val diagSummaryReadyVal: String,
     val diagSummaryPendingVal: String,
+    val certFullLabel: String,
+    val certCopyBtn: String,
+    val certCopiedMsg: String,
+    val certCompatGithubBadge: String,
+    val certCompatExternalBadge: String,
+    val certCompatUnknownBadge: String,
+    val welcomeFeedbackTitle: String,
+    val welcomeFeedbackBody: String,
+    val welcomeFeedbackSendBtn: String,
+    val welcomeFeedbackDismissBtn: String,
 )
 
 data class OtaStrings(
@@ -910,6 +922,9 @@ data class OtaStrings(
     val dialogUninstallAppBtn: String,
     val apkSavedToDownloadsMsg: (String) -> String,
     val sigMismatchMigrationHint: String,
+    val preDownloadMismatchWarn: (String, String) -> String,
+    val dialogBackupAndSaveBtn: String,
+    val backupAndApkSavedMsg: (String, String) -> String,
     val otaShaLabel: (String) -> String,
     val defaultNotes: String,
     val installNowBtn: String,

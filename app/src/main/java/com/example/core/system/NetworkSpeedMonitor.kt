@@ -2,8 +2,10 @@ package com.example.core.system
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.TrafficStats
+import android.os.Build
 import android.os.SystemClock
 import com.example.core.engine.IslandEventManager
 import com.example.domain.model.IslandEvent
@@ -38,9 +40,34 @@ class NetworkSpeedMonitor(
     private var prevTxBytes: Long = TrafficStats.UNSUPPORTED.toLong()
     private var prevElapsedMs: Long = 0L
     private var highThroughputStreak: Int = 0
+    private var idleSamplesStreak: Int = 0
     private var downloadEventActive: Boolean = false
+    private var lastEmittedSnapshot: NetworkSpeedSnapshot? = null
+
+    @Volatile
+    private var hasNetworkCallbackState: Boolean = false
+
+    @Volatile
+    private var cachedNetworkState: Pair<Boolean, String> = false to ""
+    private var networkCallbackRegistered: Boolean = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            refreshNetworkStateFromManager()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            hasNetworkCallbackState = true
+            cachedNetworkState = extractConnectionLabel(networkCapabilities)
+        }
+
+        override fun onLost(network: Network) {
+            refreshNetworkStateFromManager()
+        }
+    }
 
     fun start() {
+        registerNetworkCallbackIfNeeded()
         if (watcherJob?.isActive == true) return
         watcherJob = scope.launch {
             combine(
@@ -67,7 +94,37 @@ class NetworkSpeedMonitor(
     fun stop() {
         watcherJob?.cancel()
         watcherJob = null
+        unregisterNetworkCallbackIfNeeded()
         stopSamplingLoop()
+    }
+
+    private fun registerNetworkCallbackIfNeeded() {
+        val cm = connectivityManager ?: return
+        if (networkCallbackRegistered) return
+        refreshNetworkStateFromManager()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                cm.registerDefaultNetworkCallback(networkCallback)
+                networkCallbackRegistered = true
+            }
+        }
+    }
+
+    private fun unregisterNetworkCallbackIfNeeded() {
+        val cm = connectivityManager ?: return
+        if (!networkCallbackRegistered) return
+        runCatching {
+            cm.unregisterNetworkCallback(networkCallback)
+        }
+        networkCallbackRegistered = false
+        hasNetworkCallbackState = false
+    }
+
+    private fun refreshNetworkStateFromManager(): Pair<Boolean, String> {
+        val state = isNetworkConnected()
+        cachedNetworkState = state
+        hasNetworkCallbackState = true
+        return state
     }
 
     private fun startSamplingLoop() {
@@ -76,10 +133,16 @@ class NetworkSpeedMonitor(
         prevTxBytes = safeTotalTxBytes()
         prevElapsedMs = SystemClock.elapsedRealtime()
         highThroughputStreak = 0
+        idleSamplesStreak = 0
 
         monitorJob = scope.launch {
             while (isActive) {
-                delay(SAMPLE_INTERVAL_MS)
+                val intervalMs = if (downloadEventActive || idleSamplesStreak < IDLE_BACKOFF_SAMPLES) {
+                    SAMPLE_INTERVAL_MS
+                } else {
+                    IDLE_SAMPLE_INTERVAL_MS
+                }
+                delay(intervalMs)
                 sampleOnce()
             }
         }
@@ -89,16 +152,18 @@ class NetworkSpeedMonitor(
         monitorJob?.cancel()
         monitorJob = null
         highThroughputStreak = 0
+        idleSamplesStreak = 0
         if (downloadEventActive) {
             downloadEventActive = false
             eventManager.removeEvent(LIVE_NETWORK_EVENT_ID)
         }
-        eventManager.updateNetworkSpeed(
+        val (connected, netLabel) = if (hasNetworkCallbackState) cachedNetworkState else isNetworkConnected()
+        emitSpeedIfChanged(
             NetworkSpeedSnapshot(
                 rxBytesPerSec = 0L,
                 txBytesPerSec = 0L,
-                isConnected = isNetworkConnected().first,
-                networkTypeLabel = isNetworkConnected().second,
+                isConnected = connected,
+                networkTypeLabel = netLabel,
             ),
         )
     }
@@ -124,8 +189,18 @@ class NetworkSpeedMonitor(
         prevTxBytes = tx
         prevElapsedMs = nowMs
 
-        val (connected, netLabel) = isNetworkConnected()
-        eventManager.updateNetworkSpeed(
+        if (rxRate < ACTIVE_TRAFFIC_THRESHOLD_BPS && txRate < ACTIVE_TRAFFIC_THRESHOLD_BPS) {
+            idleSamplesStreak = (idleSamplesStreak + 1).coerceAtMost(100)
+        } else {
+            idleSamplesStreak = 0
+        }
+
+        val (connected, netLabel) = if (hasNetworkCallbackState) {
+            cachedNetworkState
+        } else {
+            isNetworkConnected()
+        }
+        emitSpeedIfChanged(
             NetworkSpeedSnapshot(
                 rxBytesPerSec = rxRate,
                 txBytesPerSec = txRate,
@@ -160,6 +235,12 @@ class NetworkSpeedMonitor(
         }
     }
 
+    private fun emitSpeedIfChanged(snapshot: NetworkSpeedSnapshot) {
+        if (lastEmittedSnapshot == snapshot) return
+        lastEmittedSnapshot = snapshot
+        eventManager.updateNetworkSpeed(snapshot)
+    }
+
     private fun safeTotalRxBytes(): Long = runCatching {
         TrafficStats.getTotalRxBytes().takeIf { it >= 0L } ?: 0L
     }.getOrDefault(0L)
@@ -173,6 +254,11 @@ class NetworkSpeedMonitor(
         val cm = connectivityManager ?: return false to strings.netOffline
         val network = runCatching { cm.activeNetwork }.getOrNull() ?: return false to strings.netOffline
         val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: return false to strings.netOffline
+        return extractConnectionLabel(caps)
+    }
+
+    private fun extractConnectionLabel(caps: NetworkCapabilities): Pair<Boolean, String> {
+        val strings = svc()
         val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         if (!hasInternet) return false to strings.netOffline
         return when {
@@ -186,6 +272,9 @@ class NetworkSpeedMonitor(
     companion object {
         const val LIVE_NETWORK_EVENT_ID = "sys_live_network_speed"
         private const val SAMPLE_INTERVAL_MS = 1500L
+        private const val IDLE_SAMPLE_INTERVAL_MS = 4000L
+        private const val IDLE_BACKOFF_SAMPLES = 3
+        private const val ACTIVE_TRAFFIC_THRESHOLD_BPS = 16L * 1024L
         private const val HIGH_DOWNLOAD_THRESHOLD_BPS = 350L * 1024L
 
         fun formatSpeed(bytesPerSec: Long): String {

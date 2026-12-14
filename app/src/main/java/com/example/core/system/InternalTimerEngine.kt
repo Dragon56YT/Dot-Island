@@ -570,7 +570,9 @@ class InternalTimerEngine(
                         }
                     }
                     if (!anyRunningLeft) return@launch
-                    refreshStateFlowsLocked(preferredPrimaryId = null)
+                    if (updatedToPublish.isNotEmpty()) {
+                        refreshStateFlowsLocked(preferredPrimaryId = null)
+                    }
                 }
 
                 updatedToPublish.forEach { publishSnapshot(it, autoExpand = false) }

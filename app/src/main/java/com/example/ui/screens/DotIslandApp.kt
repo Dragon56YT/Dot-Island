@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -185,6 +186,9 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                 onLanguageChange = viewModel::setAppLanguage,
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onComplete = viewModel::completeOnboarding,
+                onImportConfigJson = viewModel::importConfigJson,
+                configTransferStatus = configTransferStatus,
+                onSetConfigTransferStatus = viewModel::setConfigTransferStatus,
             )
             return@DotIslandTheme
         }
@@ -539,6 +543,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             contentPadding = innerPadding,
                             onForceInstallApk = { apk -> viewModel.forceInstallDownloadedApk(apk) },
                             onSaveApkToDownloads = { apk, ver -> viewModel.saveDownloadedApkToDownloads(apk, ver) },
+                            onBackupAndSaveApk = { apk, ver -> viewModel.backupJsonAndSaveApkToDownloads(apk, ver) },
                             onShareDownloadedApk = { apk, ver -> viewModel.shareDownloadedApk(apk, ver) },
                             onUninstallCurrentApp = { viewModel.uninstallCurrentApp() },
                             onNotifyExportSaved = { viewModel.notifyConfigExported(copiedToClipboard = false) },
@@ -568,6 +573,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                     },
                     onForceInstallApk = { apk -> viewModel.forceInstallDownloadedApk(apk) },
                     onSaveApkToDownloads = { apk, ver -> viewModel.saveDownloadedApkToDownloads(apk, ver) },
+                    onBackupAndSaveApk = { apk, ver -> viewModel.backupJsonAndSaveApkToDownloads(apk, ver) },
                     onShareApk = { apk, ver -> viewModel.shareDownloadedApk(apk, ver) },
                     onUninstallCurrentApp = { viewModel.uninstallCurrentApp() },
                 )
@@ -597,6 +603,7 @@ internal fun PostUpdateCreatorFeedbackDialog(
     onDismiss: () -> Unit,
 ) {
     val accent = LocalIslandAccent.current
+    val systemStrings = LocalAppStrings.current.system
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("post_update_feedback_dialog"),
@@ -620,7 +627,7 @@ internal fun PostUpdateCreatorFeedbackDialog(
                     )
                 }
                 Text(
-                    text = "Hey! Thanks for updating Dot Island",
+                    text = systemStrings.welcomeFeedbackTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = DotoFontFamily,
                         color = NothingWhite,
@@ -630,7 +637,7 @@ internal fun PostUpdateCreatorFeedbackDialog(
         },
         text = {
             Text(
-                text = "As the solo creator behind Dot Island, I'd really love to hear your honest feedback on this update and any new feature ideas you'd like to see next. We only ask once per update and won't bother you again.",
+                text = systemStrings.welcomeFeedbackBody,
                 style = MaterialTheme.typography.bodySmall,
                 color = NothingGrayLight,
             )
@@ -638,7 +645,9 @@ internal fun PostUpdateCreatorFeedbackDialog(
         confirmButton = {
             Button(
                 onClick = onSendFeedback,
-                modifier = Modifier.testTag("btn_post_update_feedback_send"),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_post_update_feedback_send"),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accent,
                     contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
@@ -646,15 +655,17 @@ internal fun PostUpdateCreatorFeedbackDialog(
             ) {
                 Icon(Icons.Rounded.Feedback, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Share Feedback & Ideas")
+                Text(systemStrings.welcomeFeedbackSendBtn)
             }
         },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("btn_post_update_feedback_dismiss"),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_post_update_feedback_dismiss"),
             ) {
-                Text("Maybe Later", color = NothingGrayLight)
+                Text(systemStrings.welcomeFeedbackDismissBtn, color = NothingGrayLight)
             }
         },
     )
@@ -671,12 +682,16 @@ internal fun OtaUpdatePromptDialog(
     onOpenBackup: () -> Unit = {},
     onForceInstallApk: (File) -> Unit = {},
     onSaveApkToDownloads: (File, String) -> Unit = { _, _ -> },
+    onBackupAndSaveApk: (File, String) -> Unit = { _, _ -> },
     onShareApk: (File, String) -> Unit = { _, _ -> },
     onUninstallCurrentApp: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
     val otaStrings = LocalAppStrings.current.ota
+    val installedCertFull = remember {
+        GitHubUpdateChecker.getInstalledSigningCertSha256(context).orEmpty()
+    }
 
     AlertDialog(
         onDismissRequest = {
@@ -722,6 +737,32 @@ internal fun OtaUpdatePromptDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = NothingGrayLight,
                 )
+
+                val expectedRemoteCert = update.expectedSigningCertSha256
+                val isEarlyKeyMismatch = !expectedRemoteCert.isNullOrBlank() &&
+                    installedCertFull.isNotBlank() &&
+                    !expectedRemoteCert.equals(installedCertFull, ignoreCase = true)
+                if (isEarlyKeyMismatch) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = NothingRed.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.55f)),
+                        modifier = Modifier.testTag("ota_dialog_early_mismatch"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NothingRed, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = otaStrings.preDownloadMismatchWarn(expectedRemoteCert.take(12), installedCertFull.take(12)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NothingWhite,
+                            )
+                        }
+                    }
+                }
 
                 when (otaDownloadState) {
                     is OtaDownloadState.Downloading -> {
@@ -808,6 +849,20 @@ internal fun OtaUpdatePromptDialog(
                                 }
                                 val apkFile = otaDownloadState.apkFile
                                 if (apkFile != null && apkFile.exists()) {
+                                    Button(
+                                        onClick = { onBackupAndSaveApk(apkFile, otaDownloadState.versionName) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("ota_dialog_backup_and_save"),
+                                        shape = RoundedCornerShape(50),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = NothingEmerald,
+                                            contentColor = NothingObsidian,
+                                        ),
+                                    ) {
+                                        Text(otaStrings.dialogBackupAndSaveBtn, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OutlinedButton(
                                             onClick = { onSaveApkToDownloads(apkFile, otaDownloadState.versionName) },

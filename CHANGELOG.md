@@ -4,6 +4,35 @@ All notable changes to **Dot Island** are documented in this file.
 
 ---
 
+## [1.3.2] (Build 9) — 2026-12-13
+
+### Improved (OTA Signing Diagnostics & Seamless Key Migration)
+- **Full Copyable Signing SHA-256 & Origin Classification (`GitHubUpdateChecker`, `PermissionsScreen`):** Replaced truncated certificate previews with the full colon-formatted SHA-256 certificate fingerprint + 1-tap **Copy SHA** button, plus an automatic compatibility badge (**GitHub OTA Compatible ✓** vs. **External / AI Studio Key — 1-time switch required**) matched against the repository's canonical `debug.keystore.base64` identity.
+- **Pre-Download Mismatch Warning & Smart Multi-APK Asset Selection (`GitHubUpdateChecker`, `OtaUpdatePromptDialog`, `PermissionsScreen`):** Parses `- **Signing Cert SHA-256:**` directly from GitHub Release notes to warn users *before* downloading when keys differ, and filters multi-APK releases to prefer signed `DotIsland-*.apk` builds over unsigned/debug artifacts.
+- **1-Tap "Backup JSON + Save APK" & Step-0 Onboarding Restore (`DotIslandViewModel`, `OnboardingScreen`):** On `SignatureMismatch`, a single button now exports the user's JSON configuration backup AND saves the downloaded APK into `Downloads` (`MediaStore.Downloads`, zero storage permissions required). Fresh/reinstalled users can also tap **Restore JSON Backup** right on Onboarding Step 0.
+
+### Added (All-User Welcome & Feature-Ideas Prompt)
+- **Localized First-Entry Feedback Dialog (`DotIslandViewModel`, `DotIslandApp`, `AppStrings*`):** Displays a concise, non-intrusive creator feedback & feature-ideas prompt **once on first entry into the main app** for every user (both brand-new installs after onboarding and existing updaters), persisted cleanly via `hasShownWelcomeFeedbackPrompt` across all 6 built-in languages (`EN`, `ES`, `PT-BR`, `FR`, `DE`, `IT`).
+
+### Performance & Battery Optimizations (Low-Power Backend Discipline)
+- **Event-Driven Network Speed Monitoring (`NetworkSpeedMonitor`, `IslandEventManager`):** Replaced per-tick `ConnectivityManager` Binder polling with `registerDefaultNetworkCallback`, introduced `1500ms → 4000ms` adaptive idle backoff, and deduplicated identical `NetworkSpeedSnapshot` updates before `StateFlow` emission.
+- **Zero-Waste Media & Audio Equalizer Pipeline (`MediaSessionMonitor`, `MediaAudioVisualizerMonitor`, `DotIslandApplication`):** Paused the 1-second media progress ticker whenever the screen is off or the capsule is compact, throttled Bluetooth battery queries to every 15 ticks, quantized progress updates to 64 steps, and added static FFT band thresholds with a `0.015f` deadband so audio visualizer jitter doesn't mutate `IslandState` or recompose the whole capsule.
+- **Overlay Layout Slicing, Event-Driven Timers & Early Notification Filtering (`OverlayWindowHost`, `InternalTimerEngine`, `DotNotificationListenerService`):** Projected overlay layout observations into distinct `LayoutPrefsSlice` / `LayoutStateSlice` flows so 1s timers and media ticks never recalculate `WindowManager.LayoutParams`; skipped timer `StateFlow` emission between integer seconds; and deferred heavy `resolveAppIcon(pkg)` Binder/Drawable lookups until after noise, spam, duplicate, and category filters pass.
+
+### Fixed (v1.3.2 Bug Hunt — 10 Fixes)
+- **BUG-001 (`InternalAudioRecorder`):** Prevented native `MediaPlayer` leak when `prepare()`/`start()` fails and separated `stop()` vs. `release()` error handling in `stopPlayback()`.
+- **BUG-002 (`MediaSessionMonitor`):** Fixed inverted horizontal swipe media track direction in `skipRelative()` so left swipe (`direction < 0`) triggers `skipNext()` and right swipe triggers `skipPrevious()`.
+- **BUG-003 (`DotIslandComposable`):** Wired `mediaExpandMode`, `isRenamingTimer`, and `holdInteractiveSubpanel` into `FullPanelContent` so Full Panel lyrics, track history, and inline timer-rename controls respond properly.
+- **BUG-004 (`DotIslandViewModel`):** Preserved `_configTransferStatus` and snackbar confirmation when `backupJsonAndSaveApkToDownloads()` saves JSON successfully and falls back to Share Sheet for the APK.
+- **BUG-005 (`GitHubUpdateChecker`):** Enforced strict `isTrustedHttpsUrl()` and `shouldAttachGithubAuthHeader()` checks in `fetchFirstReleaseFromList()` and preserved coroutine cancellation (`ensureActive()` + rethrowing `CancellationException`) in `downloadAndVerifyApk()`.
+- **BUG-006 (`OverlayWindowHost`):** Pre-applied hidden/non-touchable flags prior to `WindowManager.addView()` to prevent a visible/touchable first-frame flash, and refreshed host status to `IDLE_HIDDEN` when detaching on `hideWhenIdle`.
+- **BUG-007 (`SystemBroadcastMonitor`):** Preserved `lastKnownFastCharging` across `ACTION_POWER_CONNECTED` broadcasts so rapid charging badges do not flicker off.
+- **BUG-008 (`DotNotificationListenerService`):** Evaluated `FLAG_GROUP_SUMMARY`, `SILENT_NOISE_CATEGORIES`, `SYSTEM_NOISE_PACKAGES` (non-messaging), and `IMPORTANCE_MIN` noise filters *before* `ProgressNotificationExtractor` and `LiveActivityParser`, while keeping `FLAG_ONGOING_EVENT` filtering after them.
+- **BUG-009 (`DotIslandTileService`, `DotIslandApplication`, `SystemHardwareController`, `GlyphSyncController`):** Synchronized `DotIslandTileService` toggles with `preferences.first` + `latestSyncedOverlayConfig` so `shouldRunStandardOverlayService()` never races with DataStore propagation, and added coroutine `isActive` guards to SOS/Glyph pulse loops.
+- **BUG-010 (`OnboardingScreen`):** Styled JSON read/import error statuses in `NothingRed` instead of success emerald.
+
+---
+
 ## [1.3.1] (Build 8) — 2026-12-13
 
 ### Fixed (Overlay Flicker & Spontaneous Disappearance Hotfix)

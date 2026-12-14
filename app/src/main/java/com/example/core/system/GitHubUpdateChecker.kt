@@ -15,8 +15,11 @@ import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStringsCatalog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -40,8 +43,15 @@ sealed interface UpdateCheckResult {
         val assetSizeBytes: Long = 0L,
         val expectedApkSha256: String? = null,
         val sha256AssetUrl: String? = null,
+        val expectedSigningCertSha256: String? = null,
     ) : UpdateCheckResult
     data class Error(val message: String) : UpdateCheckResult
+}
+
+enum class SigningCertOrigin {
+    GITHUB_OTA_COMPATIBLE,
+    EXTERNAL_KEY,
+    UNKNOWN,
 }
 
 sealed interface OtaDownloadState {
@@ -80,6 +90,9 @@ sealed interface OtaDownloadState {
  * and allows both seamless updates and guided recovery on keystore rotation.
  */
 object GitHubUpdateChecker {
+
+    const val CANONICAL_GITHUB_OTA_CERT_SHA256 =
+        "89D269D95F9C77A13A368BB862A2A4DDA7EF6D4D52EFCACA72D9687D56082015"
 
     private const val MAX_REDIRECTS = 5
     private const val BUFFER_BYTES = 16 * 1024
@@ -132,9 +145,15 @@ object GitHubUpdateChecker {
 
         releaseObj.optJSONArray("assets")?.let { assets ->
             val assetList = (0 until assets.length()).mapNotNull { idx -> assets.optJSONObject(idx) }
-            val apkAsset = assetList.firstOrNull { asset ->
+            val apkAssets = assetList.filter { asset ->
                 asset.optString("name").endsWith(".apk", ignoreCase = true)
             }
+            val apkAsset = apkAssets.firstOrNull { asset ->
+                val n = asset.optString("name")
+                !n.contains("unsigned", ignoreCase = true) && n.contains("DotIsland", ignoreCase = true)
+            } ?: apkAssets.firstOrNull { asset ->
+                !asset.optString("name").contains("unsigned", ignoreCase = true)
+            } ?: apkAssets.firstOrNull()
             if (apkAsset != null) {
                 directApkUrl = apkAsset.optString("browser_download_url").takeIf { it.isNotBlank() }
                 apiAssetUrl = apkAsset.optString("url").takeIf { it.isNotBlank() }
@@ -160,6 +179,7 @@ object GitHubUpdateChecker {
         if (expectedApkSha256 == null) {
             expectedApkSha256 = extractSha256FromText(body)
         }
+        val expectedSigningCertSha256 = extractSigningCertSha256FromText(body)
 
         val isNewer = compareVersions(remoteVersionToken, currentVersionName) > 0
         if (isNewer && (htmlUrl.isNotBlank() || directApkUrl != null || apiAssetUrl != null)) {
@@ -173,6 +193,7 @@ object GitHubUpdateChecker {
                 assetSizeBytes = assetSizeBytes,
                 expectedApkSha256 = expectedApkSha256,
                 sha256AssetUrl = sha256AssetUrl,
+                expectedSigningCertSha256 = expectedSigningCertSha256,
             )
         } else {
             UpdateCheckResult.UpToDate(currentVersionName)
@@ -228,6 +249,7 @@ object GitHubUpdateChecker {
                     FileOutputStream(partFile).use { output ->
                         val buffer = ByteArray(BUFFER_BYTES)
                         while (true) {
+                            coroutineContext.ensureActive()
                             val read = input.read(buffer)
                             if (read < 0) break
                             if (read == 0) continue
@@ -251,6 +273,7 @@ object GitHubUpdateChecker {
                 conn.disconnect()
             }
         }.getOrElse { err ->
+            if (err is CancellationException) throw err
             otaStrings.downloadNetworkError(err.localizedMessage ?: err::class.java.simpleName)
         }
 
@@ -408,6 +431,53 @@ object GitHubUpdateChecker {
         }.getOrDefault(false)
 
         if (!copied) {
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
+
+        val finalizeValues = ContentValues().apply {
+            put(MediaStore.Downloads.IS_PENDING, 0)
+        }
+        runCatching { resolver.update(uri, finalizeValues, null, null) }
+        return fileName
+    }
+
+    fun saveJsonBackupToDownloads(
+        context: Context,
+        jsonContent: String,
+        versionName: String = "",
+    ): String? {
+        if (jsonContent.isBlank()) return null
+        val safeVer = versionName.trim().replace(Regex("""[^A-Za-z0-9._-]"""), "")
+        val fileName = if (safeVer.isNotBlank()) "DotIsland-backup-v$safeVer.json" else "DotIsland-backup.json"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return runCatching {
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return@runCatching null
+                dir.mkdirs()
+                File(dir, fileName).writeText(jsonContent, Charsets.UTF_8)
+                fileName
+            }.getOrNull()
+        }
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = runCatching {
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return null
+
+        val written = runCatching {
+            resolver.openOutputStream(uri)?.use { output ->
+                output.write(jsonContent.toByteArray(Charsets.UTF_8))
+                output.flush()
+            } ?: error("Null output stream")
+            true
+        }.getOrDefault(false)
+
+        if (!written) {
             runCatching { resolver.delete(uri, null, null) }
             return null
         }
@@ -598,6 +668,35 @@ object GitHubUpdateChecker {
         return hex.takeIf { SHA256_HEX_REGEX.matches(it) }?.uppercase()
     }
 
+    fun classifySigningCert(sha256: String?): SigningCertOrigin {
+        val clean = normalizeHexDigest(sha256) ?: return SigningCertOrigin.UNKNOWN
+        return if (clean.equals(CANONICAL_GITHUB_OTA_CERT_SHA256, ignoreCase = true)) {
+            SigningCertOrigin.GITHUB_OTA_COMPATIBLE
+        } else {
+            SigningCertOrigin.EXTERNAL_KEY
+        }
+    }
+
+    fun formatSha256Colon(sha256: String?): String {
+        val clean = normalizeHexDigest(sha256) ?: return ""
+        return clean.chunked(2).joinToString(":")
+    }
+
+    internal fun normalizeHexDigest(raw: String?): String? {
+        val clean = raw?.replace(":", "")?.trim().orEmpty()
+        return clean.takeIf { SHA256_HEX_REGEX.matches(it) }?.uppercase()
+    }
+
+    internal fun extractSigningCertSha256FromText(text: String): String? {
+        if (text.isBlank()) return null
+        val certPattern = Regex(
+            """(?:signing|cert|certificate|certificado|firma|fingerprint|huella|keystore)[^\r\n]{0,40}sha-?256[^\da-fA-F]*([0-9a-fA-F]{64}|(?:[0-9a-fA-F]{2}:){31}[0-9a-fA-F]{2})""",
+            RegexOption.IGNORE_CASE,
+        )
+        val match = certPattern.find(text) ?: return null
+        return normalizeHexDigest(match.groupValues[1])
+    }
+
     internal fun extractSha256FromText(text: String): String? {
         if (text.isBlank()) return null
         val certKeywords = Regex("""\b(cert|certificate|certificado|signing|firma|fingerprint|huella|keystore)\b""", RegexOption.IGNORE_CASE)
@@ -776,13 +875,15 @@ object GitHubUpdateChecker {
     }
 
     private fun fetchFirstReleaseFromList(endpoint: String, githubToken: String): JSONObject? = runCatching {
-        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        require(isTrustedHttpsUrl(endpoint)) { "OTA API requires HTTPS endpoint" }
+        val url = URL(endpoint)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 7_000
             readTimeout = 7_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "DotIsland-Android/${BuildConfig.VERSION_NAME}")
-            if (githubToken.isNotBlank()) {
+            if (githubToken.isNotBlank() && shouldAttachGithubAuthHeader(url.host)) {
                 setRequestProperty("Authorization", "Bearer $githubToken")
             }
         }

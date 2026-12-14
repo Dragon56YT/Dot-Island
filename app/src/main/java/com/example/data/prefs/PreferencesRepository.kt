@@ -124,6 +124,7 @@ class PreferencesRepository(private val context: Context) {
         val ENABLE_OUTDOOR_HIGH_CONTRAST = booleanPreferencesKey("enable_outdoor_high_contrast")
         val LAST_SEEN_APP_VERSION_CODE = intPreferencesKey("last_seen_app_version_code")
         val LAST_FEEDBACK_PROMPT_VERSION_CODE = intPreferencesKey("last_feedback_prompt_version_code")
+        val HAS_SHOWN_WELCOME_FEEDBACK_PROMPT = booleanPreferencesKey("has_shown_welcome_feedback_prompt")
     }
 
     val preferencesFlow: Flow<IslandPreferences> = context.dataStore.data
@@ -271,6 +272,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.ENABLE_OUTDOOR_HIGH_CONTRAST] = updated.enableOutdoorHighContrast
             prefs[Keys.LAST_SEEN_APP_VERSION_CODE] = updated.lastSeenAppVersionCode
             prefs[Keys.LAST_FEEDBACK_PROMPT_VERSION_CODE] = updated.lastFeedbackPromptVersionCode
+            prefs[Keys.HAS_SHOWN_WELCOME_FEEDBACK_PROMPT] = updated.hasShownWelcomeFeedbackPrompt
 
             prefs[Keys.BLOCKED_PACKAGES] = syncedBlocked
             prefs[Keys.APP_NOTIFICATION_RULES] = encodeAppRules(syncedRules)
@@ -475,6 +477,7 @@ class PreferencesRepository(private val context: Context) {
             enableOutdoorHighContrast = prefs[Keys.ENABLE_OUTDOOR_HIGH_CONTRAST] ?: false,
             lastSeenAppVersionCode = prefs[Keys.LAST_SEEN_APP_VERSION_CODE] ?: 0,
             lastFeedbackPromptVersionCode = prefs[Keys.LAST_FEEDBACK_PROMPT_VERSION_CODE] ?: 0,
+            hasShownWelcomeFeedbackPrompt = prefs[Keys.HAS_SHOWN_WELCOME_FEEDBACK_PROMPT] ?: false,
             blockedNotificationPackages = blocked,
             appNotificationRules = decodedRules,
             appCapsuleProfiles = decodeAppCapsuleProfiles(prefs[Keys.APP_CAPSULE_PROFILES]),

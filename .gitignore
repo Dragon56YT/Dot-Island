@@ -24,3 +24,7 @@ app/release/
 *.aab
 *.jks
 *.keystore
+.aistudio/
+public/assets/aistudio/
+*.bak
+*.orig

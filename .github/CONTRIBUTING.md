@@ -20,7 +20,7 @@ Thanks for your interest in improving **Dot Island**! Every contribution—bug r
 # 1. Build Debug APK
 ./gradlew :app:assembleDebug --no-daemon
 
-# 2. Run the full unit & Robolectric test suite (18 suites / 156 tests)
+# 2. Run the full unit & Robolectric test suite (21 suites / 178 tests)
 ./gradlew :app:testDebugUnitTest --max-workers=1 --no-daemon
 
 # 3. Run Android Lint checks
