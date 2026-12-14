@@ -78,7 +78,12 @@ class V13UpdateVerificationTest {
             app = ApplicationProvider.getApplicationContext<Application>() as DotIslandApplication
             PreferencesRepository(app).update { IslandPreferences(islandEnabled = false) }
             withTimeout(10_000L) {
-                app.eventManager.preferences.first { !it.islandEnabled }
+                app.eventManager.preferences.first {
+                    !it.islandEnabled &&
+                        !it.onboardingCompleted &&
+                        !it.hasShownWelcomeFeedbackPrompt &&
+                        it.lastFeedbackPromptVersionCode == 0
+                }
             }
             app.eventManager.clearDemoEvents()
             app.eventManager.clearClipVault()
@@ -582,7 +587,18 @@ class V13UpdateVerificationTest {
         composeRule.onNodeWithTag("post_update_feedback_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_post_update_feedback_send").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_post_update_feedback_dismiss").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.onAllNodesWithTag("post_update_feedback_dialog").fetchSemanticsNodes().isEmpty() &&
+                viewModel.preferences.value.lastFeedbackPromptVersionCode == BuildConfig.VERSION_CODE
+        }
+        runBlocking {
+            withTimeout(10_000L) {
+                app.preferencesRepository.preferencesFlow.first {
+                    it.lastFeedbackPromptVersionCode == BuildConfig.VERSION_CODE
+                }
+            }
+        }
 
         assertTrue(composeRule.onAllNodesWithTag("post_update_feedback_dialog").fetchSemanticsNodes().isEmpty())
         assertEquals(BuildConfig.VERSION_CODE, viewModel.preferences.value.lastFeedbackPromptVersionCode)
@@ -605,6 +621,11 @@ class V13UpdateVerificationTest {
             shadowOf(Looper.getMainLooper()).idle()
             viewModel.preferences.value.hasShownWelcomeFeedbackPrompt &&
                 !viewModel.showPostUpdateFeedbackDialog.value
+        }
+        runBlocking {
+            withTimeout(10_000L) {
+                app.preferencesRepository.preferencesFlow.first { it.hasShownWelcomeFeedbackPrompt }
+            }
         }
         assertFalse(viewModel.showPostUpdateFeedbackDialog.value)
         assertTrue(viewModel.preferences.value.hasShownWelcomeFeedbackPrompt)
