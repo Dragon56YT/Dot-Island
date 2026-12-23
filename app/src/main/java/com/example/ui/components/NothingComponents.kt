@@ -1,10 +1,16 @@
 package com.example.ui.components
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,6 +37,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -62,9 +70,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -242,6 +252,7 @@ fun NothingSliderRow(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     steps: Int = 0,
+    sliderTestTag: String? = null,
 ) {
     val accent = LocalIslandAccent.current
     Column(modifier = modifier.fillMaxWidth()) {
@@ -273,6 +284,7 @@ fun NothingSliderRow(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            modifier = if (sliderTestTag != null) Modifier.testTag(sliderTestTag) else Modifier,
             valueRange = valueRange,
             steps = steps,
             colors = SliderDefaults.colors(
@@ -350,6 +362,7 @@ fun <T> UnifiedSearchFilterBar(
     chipTagOf: ((T) -> String)? = null,
 ) {
     val accent = LocalIslandAccent.current
+    val focusManager = LocalFocusManager.current
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -366,6 +379,8 @@ fun <T> UnifiedSearchFilterBar(
                     .weight(1f)
                     .testTag(searchTestTag),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 placeholder = {
                     Text(
                         text = placeholder,
@@ -560,6 +575,8 @@ fun UnifiedIslandPreviewBezel(
     dragHandleText: String = "",
     unitDp: String = "dp",
     physicsLabel: String = "",
+    highlightActive: Boolean = false,
+    highlightBadgeText: String? = null,
 ) {
     val accent = LocalIslandAccent.current
     val appStrings = LocalAppStrings.current
@@ -591,6 +608,24 @@ fun UnifiedIslandPreviewBezel(
         animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "preview_camera_drop",
     )
+    val previewBorderColor by animateColorAsState(
+        targetValue = when {
+            highlightActive -> accent.copy(alpha = 0.92f)
+            mode == IslandPreviewBezelMode.CALIBRATOR_DRAG -> accent.copy(alpha = 0.55f)
+            else -> NothingBorder
+        },
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
+        label = "preview_highlight_border_color",
+    )
+    val previewBorderWidth by animateDpAsState(
+        targetValue = when {
+            highlightActive -> 2.dp
+            mode == IslandPreviewBezelMode.CALIBRATOR_DRAG -> 1.dp
+            else -> 1.2.dp
+        },
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
+        label = "preview_highlight_border_width",
+    )
 
     Surface(
         modifier = modifier
@@ -599,8 +634,8 @@ fun UnifiedIslandPreviewBezel(
         shape = RoundedCornerShape(28.dp),
         color = NothingPitchBlack,
         border = BorderStroke(
-            width = if (mode == IslandPreviewBezelMode.CALIBRATOR_DRAG) 1.dp else 1.2.dp,
-            color = if (mode == IslandPreviewBezelMode.CALIBRATOR_DRAG) accent.copy(alpha = 0.55f) else NothingBorder,
+            width = previewBorderWidth,
+            color = previewBorderColor,
         ),
     ) {
         Column(
@@ -755,6 +790,11 @@ fun UnifiedIslandPreviewBezel(
 
                         when (mode) {
                             IslandPreviewBezelMode.LIVE_CAPSULE -> {
+                                val capsuleRingColor by animateColorAsState(
+                                    targetValue = if (highlightActive) accent.copy(alpha = 0.72f) else Color.Transparent,
+                                    animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
+                                    label = "preview_capsule_ring_color",
+                                )
                                 BoxWithConstraints(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -765,15 +805,26 @@ fun UnifiedIslandPreviewBezel(
                                         ),
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
-                                    DotIslandCapsule(
-                                        state = previewState,
-                                        prefs = prefs,
-                                        callbacks = previewCallbacks,
-                                        showCameraCutoutHole = prefs.showCameraCutoutHole,
-                                        maxAvailableWidthDp = maxWidth.value.coerceAtLeast(220f),
-                                        maxAvailableHeightDp = 390f,
-                                        visualizerBandsFlow = visualizerBandsFlow,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .border(
+                                                width = if (highlightActive) 1.5.dp else 0.dp,
+                                                color = capsuleRingColor,
+                                                shape = RoundedCornerShape((prefs.cornerRadiusDp + 6f).dp),
+                                            )
+                                            .padding(if (highlightActive) 3.dp else 0.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        DotIslandCapsule(
+                                            state = previewState,
+                                            prefs = prefs,
+                                            callbacks = previewCallbacks,
+                                            showCameraCutoutHole = prefs.showCameraCutoutHole,
+                                            maxAvailableWidthDp = this@BoxWithConstraints.maxWidth.value.coerceAtLeast(220f),
+                                            maxAvailableHeightDp = 390f,
+                                            visualizerBandsFlow = visualizerBandsFlow,
+                                        )
+                                    }
                                 }
                             }
 
@@ -806,7 +857,7 @@ fun UnifiedIslandPreviewBezel(
                                                     val dxDp = dragAmount.x / density.density
                                                     val dyDp = dragAmount.y / density.density
                                                     pendingX = (pendingX + dxDp).coerceIn(-60f, 60f)
-                                                    pendingY = (pendingY + dyDp).coerceIn(-12f, 32f)
+                                                    pendingY = (pendingY + dyDp).coerceIn(-30f, 32f)
                                                     currentOnDragOffset(dxDp, dyDp)
                                                 },
                                                 onDragEnd = {
@@ -962,6 +1013,35 @@ fun UnifiedIslandPreviewBezel(
                         )
                     }
                 }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = highlightActive && !highlightBadgeText.isNullOrBlank(),
+                    enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(150)),
+                    exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(220)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 6.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier.testTag("appearance_preview_highlight_badge"),
+                        shape = RoundedCornerShape(50),
+                        color = NothingCharcoal.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.85f)),
+                    ) {
+                        Text(
+                            text = highlightBadgeText.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
             }
 
             if (mode != IslandPreviewBezelMode.CALIBRATOR_DRAG) {
@@ -1023,6 +1103,8 @@ fun LiveIslandPhoneBezelPreview(
     modifier: Modifier = Modifier,
     previewStage: IslandStage = state.stage,
     visualizerBandsFlow: StateFlow<List<Float>>? = null,
+    highlightActive: Boolean = false,
+    highlightBadgeText: String? = null,
 ) {
     UnifiedIslandPreviewBezel(
         mode = IslandPreviewBezelMode.LIVE_CAPSULE,
@@ -1033,6 +1115,8 @@ fun LiveIslandPhoneBezelPreview(
         previewStage = previewStage,
         onSelectStage = onSelectStage,
         visualizerBandsFlow = visualizerBandsFlow,
+        highlightActive = highlightActive,
+        highlightBadgeText = highlightBadgeText,
     )
 }
 

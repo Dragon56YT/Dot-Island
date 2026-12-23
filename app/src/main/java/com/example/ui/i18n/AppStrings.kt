@@ -108,6 +108,8 @@ data class OnboardingStrings(
     val step3NotePartial: String,
     val restoreJsonBtn: String,
     val restoreJsonDesc: String,
+    val setupPresetCardTitle: String,
+    val setupPresetCardSub: String,
 )
 
 data class HomeStrings(
@@ -287,6 +289,13 @@ data class AppearanceStrings(
     val undoAppliedFeedback: String,
     val visualizerComparatorTitle: String,
     val visualizerComparatorSub: String,
+    val advancedSectionTitle: String,
+    val advancedSectionSubtitle: String,
+    val advancedActiveCountFmt: (Int) -> String,
+    val previewHighlightSize: String,
+    val previewHighlightOffset: String,
+    val previewHighlightRadius: String,
+    val previewHighlightGlass: String,
 )
 
 data class CalibratorStrings(
@@ -368,6 +377,10 @@ data class AppsStrings(
     val searchMatchesCount: (Int) -> String,
     val expandRuleCd: String,
     val collapseRuleCd: String,
+    val glyphPatternTitle: String,
+    val glyphPatternAuto: String,
+    val filterMessaging: String,
+    val clearFiltersBtn: String,
 )
 
 data class BehaviorStrings(
@@ -572,6 +585,23 @@ data class BehaviorStrings(
     val searchMatchesCount: (Int) -> String,
     val filterAllCategories: String,
     val filterModifiedOnly: String,
+    val fullPanelStudioHeader: String,
+    val fullPanelStudioTitle: String,
+    val fullPanelStudioSub: String,
+    val fullPanelTimerDurationsTitle: String,
+    val fullPanelQuickToolsTitle: String,
+    val glyphCallPatternLabel: String,
+    val glyphVipPatternLabel: String,
+    val glyphDeliveryPatternLabel: String,
+    val glyphIntensityLabel: String,
+    val glyphTestContextBtn: String,
+    val advancedSectionLabel: String,
+    val advancedAlertsSub: String,
+    val advancedGesturesSub: String,
+    val advancedDisplaySub: String,
+    val quickRepliesSavedBanner: String,
+    val editorPreviewTitle: String,
+    val clearFiltersBtn: String,
 )
 
 data class LabStrings(
@@ -681,6 +711,7 @@ data class LabStrings(
     val permsReadyBanner: String,
     val permsMissingBanner: String,
     val permsFixBtn: String,
+    val activeTimerHeaderCd: (String) -> String,
 )
 
 data class SystemStrings(
@@ -1155,6 +1186,17 @@ data class IslandStrings(
     val fullEventTab: String,
     val timerQuickRenamePresets: List<String>,
     val timerRepeatLastBtn: (String) -> String,
+    val fullCustomizeCd: String,
+    val fullEditorTitle: String,
+    val fullEditorResetBtn: String,
+    val fullSectionHeaderCount: String,
+    val fullSectionSubTabs: String,
+    val fullSectionEventSwitcher: String,
+    val fullSectionPauseBar: String,
+    val fullSectionTimerPresets: String,
+    val fullSectionQuickTools: String,
+    val notifHistoryCopyLatestBtn: String,
+    val notifHistoryCopyCd: String,
 )
 
 data class ServiceStrings(

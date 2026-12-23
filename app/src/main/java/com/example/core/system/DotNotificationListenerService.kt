@@ -312,20 +312,37 @@ class DotNotificationListenerService : NotificationListenerService() {
             } else {
                 false
             }
+            val eventId = "ext_timer_${sbn.key}"
+            val existingTimer = eventManager.state.value.activeEvents
+                .firstOrNull { it.id == eventId } as? IslandEvent.TimerEvent
+            val nowMs = System.currentTimeMillis()
             val baseWhen = if (showChrono && notification.`when` > 0L) notification.`when` else null
             val initialCurrentMs = if (baseWhen != null) {
-                if (isCountDown) (baseWhen - System.currentTimeMillis()).coerceAtLeast(0L)
-                else (System.currentTimeMillis() - baseWhen).coerceAtLeast(0L)
+                if (isCountDown) (baseWhen - nowMs).coerceAtLeast(0L)
+                else (nowMs - baseWhen).coerceAtLeast(0L)
+            } else if (existingTimer != null) {
+                val prevBase = existingTimer.externalBaseTimeMs
+                if (existingTimer.isRunning && prevBase != null) {
+                    if (isCountDown) (prevBase - nowMs).coerceAtLeast(0L)
+                    else (nowMs - prevBase).coerceAtLeast(0L)
+                } else {
+                    existingTimer.currentMs
+                }
             } else {
                 0L
+            }
+            val preservedTotalMs = when {
+                isCountDown && initialCurrentMs > 0L -> maxOf(existingTimer?.totalMs ?: 0L, initialCurrentMs)
+                isCountDown -> existingTimer?.totalMs ?: 0L
+                else -> 0L
             }
             clearAllEventsForKey(sbn.key, exceptPrefix = "ext_timer_")
             eventManager.upsertEvent(
                 IslandEvent.TimerEvent(
-                    id = "ext_timer_${sbn.key}",
+                    id = eventId,
                     label = title.ifBlank { svc.extTimerTitle(appName) },
                     isStopwatch = !isCountDown,
-                    totalMs = if (isCountDown && initialCurrentMs > 0L) initialCurrentMs else 0L,
+                    totalMs = preservedTotalMs,
                     currentMs = initialCurrentMs,
                     isRunning = showChrono,
                     isExternal = true,
@@ -802,10 +819,14 @@ class DotNotificationListenerService : NotificationListenerService() {
                     RemoteInput.addResultsToIntent(arrayOf(synthetic), replyIntent, resultsBundle)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val bgStartMode = if (Build.VERSION.SDK_INT >= 36) {
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    }
                     val options = ActivityOptions.makeBasic()
-                        .setPendingIntentBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                        )
+                        .setPendingIntentBackgroundActivityStartMode(bgStartMode)
                     replyAction.actionIntent.send(context, 0, replyIntent, null, null, null, options.toBundle())
                 } else {
                     replyAction.actionIntent.send(context, 0, replyIntent)

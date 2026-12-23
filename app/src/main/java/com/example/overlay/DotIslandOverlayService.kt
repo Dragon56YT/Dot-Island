@@ -29,14 +29,21 @@ class DotIslandOverlayService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var windowHost: OverlayWindowHost? = null
     private var startWaitJob: Job? = null
+    private var foregroundStartFailed = false
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
-        createNotificationChannel()
-        startAsForeground()
-
         val app = application as DotIslandApplication
+        createNotificationChannel()
+        val foregroundError = startAsForeground()
+        if (foregroundError != null) {
+            foregroundStartFailed = true
+            app.reportOverlayHostAttachError(foregroundError)
+            stopSelf()
+            return
+        }
+        instance = this
+
         if (app.hasLoadedPreferences.value &&
             (!PermissionsChecker.snapshot(this).overlayGranted || !app.shouldRunStandardOverlayService())
         ) {
@@ -62,6 +69,11 @@ class DotIslandOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (foregroundStartFailed) {
+            startWaitJob?.cancel()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP_OVERLAY) {
             startWaitJob?.cancel()
             stopSelf()
@@ -127,7 +139,9 @@ class DotIslandOverlayService : Service() {
         if (instance === this) instance = null
         windowHost?.destroy()
         windowHost = null
-        (application as? DotIslandApplication)?.refreshOverlayHostStatus()
+        if (!foregroundStartFailed) {
+            (application as? DotIslandApplication)?.refreshOverlayHostStatus()
+        }
         super.onDestroy()
     }
 
@@ -150,7 +164,7 @@ class DotIslandOverlayService : Service() {
         }
     }
 
-    private fun startAsForeground() {
+    private fun startAsForeground(): String? {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -170,14 +184,20 @@ class DotIslandOverlayService : Service() {
             .setContentIntent(pendingIntent)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            null
+        }.getOrElse { err ->
+            android.util.Log.e("DotIslandOverlayService", "Failed to start foreground service", err)
+            err.message ?: err::class.java.simpleName
         }
     }
 

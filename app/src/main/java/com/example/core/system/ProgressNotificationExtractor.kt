@@ -127,9 +127,9 @@ object ProgressNotificationExtractor {
             bundleTotalSegmentWeight = extractSegmentsFromBundle(extras, segments)
         }
         if (points.isEmpty() && extras != null) {
-            val effectivePointMax = maxProgress.takeIf { it > 0 }
-                ?: bundleTotalSegmentWeight.takeIf { it > 0f }?.toInt()
-                ?: 100
+            val effectivePointMax = maxProgress.takeIf { it > 0 }?.toFloat()
+                ?: bundleTotalSegmentWeight.takeIf { it > 0f }
+                ?: 100f
             extractPointsFromBundle(extras, effectivePointMax, points)
         }
         if (progressFraction == null && extras != null && curProgress >= 0 && bundleTotalSegmentWeight > 0f) {
@@ -293,11 +293,11 @@ object ProgressNotificationExtractor {
     @Suppress("DEPRECATION")
     private fun extractPointsFromBundle(
         extras: Bundle,
-        maxProgress: Int,
+        maxProgress: Float,
         outPoints: MutableList<Float>,
     ) {
         val rawObj = extras.get("android.progressPoints") ?: extras.get("dotisland.progressPoints")
-        val denom = maxProgress.takeIf { it > 0 }?.toFloat() ?: 100f
+        val denom = maxProgress.takeIf { it > 0f } ?: 100f
         when (rawObj) {
             is List<*> -> {
                 rawObj.forEach { item ->
@@ -313,7 +313,7 @@ object ProgressNotificationExtractor {
             is FloatArray -> {
                 rawObj.forEach { p ->
                     if (p.isFinite()) {
-                        val normalized = if (p > 1f && maxProgress > 0) p / maxProgress.toFloat() else p
+                        val normalized = if (p > 1f && maxProgress > 0f) p / maxProgress else p
                         outPoints += normalized.coerceIn(0f, 1f)
                     }
                 }

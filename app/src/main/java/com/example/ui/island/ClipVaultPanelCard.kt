@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,6 +73,7 @@ fun ClipVaultPanelCard(
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf(ClipVaultFilter.ALL) }
     val strings = LocalAppStrings.current.island
+    val focusManager = LocalFocusManager.current
 
     val filteredItems = remember(items, searchQuery, filterMode) {
         val q = searchQuery.trim().lowercase()
@@ -295,6 +297,8 @@ fun ClipVaultPanelCard(
                             value = searchQuery,
                             onValueChange = { searchQuery = it.take(48) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                             cursorBrush = SolidColor(accentColor),
                             textStyle = MaterialTheme.typography.labelSmall.copy(color = NothingWhite),
                             decorationBox = { innerTextField ->
@@ -312,6 +316,17 @@ fun ClipVaultPanelCard(
                                 .weight(1f)
                                 .testTag("clip_vault_search_input"),
                         )
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings.closeCd,
+                                tint = NothingGrayLight,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { searchQuery = "" },
+                            )
+                        }
                     }
                 }
                 val filters = listOf(

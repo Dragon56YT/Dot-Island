@@ -60,6 +60,9 @@ class IslandEventManager(
     private val _preferences = MutableStateFlow(IslandPreferences())
     val preferences: StateFlow<IslandPreferences> = _preferences.asStateFlow()
 
+    private val _hasLoadedPreferences = MutableStateFlow(false)
+    val hasLoadedPreferences: StateFlow<Boolean> = _hasLoadedPreferences.asStateFlow()
+
     private val _state = MutableStateFlow(IslandState())
     val state: StateFlow<IslandState> = _state.asStateFlow()
 
@@ -77,6 +80,7 @@ class IslandEventManager(
     private var lastAutoExpandAtMs: Long = -10_000L
 
     var onGlyphAlertHook: ((IslandEventCategory) -> Unit)? = null
+    var onGlyphEventHook: ((IslandEvent) -> Unit)? = null
 
     private var lastPriorityOrder: List<IslandEventCategory> = IslandEventCategory.DEFAULT_PRIORITY
     private var lastMultiEventMode: MultiEventMode = MultiEventMode.SHOW_COUNT_BADGE
@@ -93,6 +97,7 @@ class IslandEventManager(
         scope.launch {
             preferencesRepository.preferencesFlow.collect { prefs ->
                 _preferences.value = prefs
+                _hasLoadedPreferences.value = true
                 val priorityChanged = prefs.priorityOrder != lastPriorityOrder
                 val modeChanged = prefs.multiEventMode != lastMultiEventMode
                 val queueChanged = prefs.queueBehaviorMode != lastQueueBehaviorMode
@@ -290,6 +295,7 @@ class IslandEventManager(
 
         if (!suppressAlertPulse && isIncomingAlert && prefs.enableGlyphSync && prefs.islandEnabled) {
             onGlyphAlertHook?.invoke(normalizedEvent.category)
+            onGlyphEventHook?.invoke(normalizedEvent)
         }
 
         if (normalizedEvent.isDemo) {
@@ -1020,10 +1026,14 @@ class IslandEventManager(
         if (pendingIntent != null) {
             launched = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val bgStartMode = if (Build.VERSION.SDK_INT >= 36) {
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    }
                     val options = ActivityOptions.makeBasic()
-                        .setPendingIntentBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                        )
+                        .setPendingIntentBackgroundActivityStartMode(bgStartMode)
                     pendingIntent.send(context, 0, null, null, null, null, options.toBundle())
                 } else {
                     pendingIntent.send()
@@ -1059,11 +1069,15 @@ class IslandEventManager(
             openDotIslandApp()
         }
         if (event is IslandEvent.NotificationEvent) {
-            if (event.sbnKey != null && launched) {
-                DotNotificationListenerService.dismissSystemNotification(event.sbnKey)
+            if (launched) {
+                if (event.sbnKey != null) {
+                    DotNotificationListenerService.dismissSystemNotification(event.sbnKey)
+                }
+                dismissRecentNotification(event.id)
+                removeEvent(event.id)
+            } else {
+                triggerFeedbackShake()
             }
-            dismissRecentNotification(event.id)
-            removeEvent(event.id)
         }
         collapseToCompact()
     }

@@ -4,6 +4,47 @@ All notable changes to **Dot Island** are documented in this file.
 
 ---
 
+## [1.4] (Build 10) — 2026-12-23
+
+### Added
+- **Full Panel Studio & Inline Layout Editor (`FullPanelContent`, `BehaviorScreen`, `DotIslandViewModel`, `IslandActionDispatcher`):** Full customization of `FULL_PANEL` elements — independently show/hide the active count badge, sub-tabs strip, event switcher, quiet pause bar, timer preset strip, and quick tools row; customize timer preset chips (`1m`, `3m`, `5m`, `10m`, `15m`, `25m`, `45m`); toggle and reorder quick tools; reset to defaults; and open an inline editor directly inside the floating panel.
+- **Differentiated Rear Glyph Patterns & Per-App Overrides (`GlyphSyncController`, `BehaviorScreen`, `AppsScreen`):** Select independent patterns (`Single Pulse`, `Double Blink`, `Sequential Wave`, `Soft Breath`, `Urgent Strobe`) and intensities (`25%–100%`) for **Calls**, **VIP Messages & Alerts**, and **Deliveries & Timers**, plus per-app pattern overrides in **Apps**.
+- **1-Tap Onboarding Setup Presets (`OnboardingScreen`, `IslandPreferences`):** Choose between **Minimal**, **Media & Calls**, or **Full Experience** on Step 2 to configure modules and aesthetics in one tap.
+
+### Changed & Polished
+- **Modularized Capsule Architecture:** Split `DotIslandComposable.kt` into dedicated composables under `ui/island/` (`CompactCapsule.kt`, `ExpandedMediaCard.kt`, `ExpandedCallCard.kt`, `ExpandedTimerCard.kt`, `ExpandedNotificationCard.kt`, `FullPanelContent.kt`, `SharedCapsuleComponents.kt`) while preserving all public entry points.
+- **Cleaner Home & Collapsible Accordions:** Removed duplicate demo triggers from `HomeScreen` (keeping all demos centralized in `LabToolsScreen`) and grouped secondary/experimental options behind collapsible **"Advanced / Experimental"** accordions in `AppearanceScreen` and `BehaviorScreen` (auto-expanded when searching or filtering).
+- **Isolated Niche Packs & Simplified Permissions:** Defaulted `enableNetworkSpeedMonitor` and `enableAudioRecorderModule` to `false` (opt-in via Plugin Packs or the Full Experience onboarding preset) and conditionally hid `RECORD_AUDIO` from `PermissionsScreen` unless the audio recorder or real FFT visualizer is active.
+- **UX Polish & QoL Pass:** Added Messaging / Custom quick filter chips, 1-tap empty-search reset, and haptic Glyph pattern preview in `AppsScreen`; live truncated capsule chip preview, character counters, and ephemeral saved confirmation in `QuickReplyPresetsEditorDialog`; brief preview highlight when adjusting geometry/glass sliders in `AppearanceScreen`; active timer summary pill in `LabToolsScreen`; **Copy Latest** and per-row copy in recent notifications (when unredacted); `48dp` minimum touch targets on modal dialogs; IME `Search`/`Done` actions; overflow/truncation guards across cards; refined empty-state/contrast polish; and TalkBack tab semantics in bottom navigation.
+- **6-Language i18n Parity (`AppStrings*`):** Complete translations for all v1.4 strings across `EN`, `ES`, `PT-BR`, `FR`, `DE`, and `IT`.
+
+### Fixed (v1.4 Bug Hunt Masiva — 13 Fixes)
+- **BUG-001 (`SystemHardwareController`):** Updated `lastCapturedClipText` before `setPrimaryClip()` (with rollback on failure) so re-copying from Clip Vault / Quick Notes never triggers self-recapture.
+- **BUG-002 (`InternalAudioRecorder`):** Added collision-safe incremental filename suffixes when starting multiple recordings within the same second.
+- **BUG-003 (`PreferencesRepository`):** Prevented `null`/non-object JSON rule maps from wiping existing rules and read values using the original untrimmed JSON key.
+- **BUG-004 (`IslandEventManager`, `IslandActionDispatcher`):** Kept notifications visible instead of dismissing/canceling them when launching the app or sending a `PendingIntent` action fails.
+- **BUG-005 (`IslandEvent`, `IslandEventManager`, `HomeScreen`, `FullPanelContent`):** Evaluated `isCapsulePaused` against real wall-clock time (`capsulePausedUntilMs > System.currentTimeMillis()`) so pauses never stick after Doze.
+- **BUG-006 (`DotIslandApplication`, `IslandEventManager`):** Exposed `hasLoadedPreferences` from `IslandEventManager` so cold-start flows wait for real DataStore emission.
+- **BUG-007 (`ProgressNotificationExtractor`):** Changed `extractPointsFromBundle` denominator to `Float` to preserve fractional `ProgressStyle` segment sums in `(0f, 1f)`.
+- **BUG-008 (`DotIslandTileService`):** Made Quick Settings tile toggles atomic inside `preferencesRepository.update { ... }`.
+- **BUG-009 (`SystemHardwareController`):** Returned `false` from `setTorchStrengthLevel` when flash hardware is unavailable or fails.
+- **BUG-010 (`FullPanelContent`):** Keyed `AnimatedContent` branches on an immutable `FullPanelCenterKey` snapshot to prevent abrupt swap flashes during exit transitions.
+- **BUG-011 (`DotNotificationListenerService`, `ExpandedTimerCard`):** Preserved last observed duration when external timers pause and rendered live elapsed/remaining times on multi-timer chips.
+- **BUG-012 (`CalibratorScreen`, `NothingComponents`, `AppearanceScreen`):** Aligned UI vertical offset slider bounds (`-30f..32f`) with `PreferencesRepository`.
+- **BUG-016 (`DotNotificationListenerService`, `IslandActionDispatcher`, `IslandEventManager`):** Guarded `ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE` behind `SDK_INT >= 36` with API 34–35 fallback.
+
+### Fixed (Overlay & Android 17 Stability Guards — 4 Fixes)
+- **`OverlayWindowHost.destroy()`:** Detaches the overlay window before advancing `LifecycleRegistry` through `ON_PAUSE → ON_STOP → ON_DESTROY`, preventing Compose teardown/recomposer races.
+- **`DotIslandOverlayService`:** Wrapped `startForeground()` in `runCatching` to avoid unhandled `ForegroundServiceStartNotAllowedException` / `SecurityException` crashes on Android 12–17, stopping cleanly and reporting the error via `ATTACH_ERROR`.
+- **`DotIslandApplication.refreshOverlayHostStatus()`:** Stopped falsely reporting `ACTIVE_STANDARD` when no standard overlay window is attached — now reports `WAITING_ACCESSIBILITY_BIND` (in `AUTO_HYBRID` when Accessibility is granted but unbound) or `STOPPED`.
+- **`DotMatrixComponents` (`computeMilestoneMarkerX`):** Guarded progress milestone marker positioning against narrow canvas widths (`<= 2 * radius`), non-positive widths, and non-finite `Float` values.
+- **Regression Coverage:** Added `V14BugHuntMasivaRegressionTest` (8 tests) and `Android17OverlayCrashGuardTest` (5 tests).
+
+### Deprecated Cleanup & Schema Migration
+- **API 34+ & Legacy Cleanup:** Removed the deprecated `hideInLandscapeFullscreen` preference field (preserving read-only schema `v7` JSON and DataStore migration to `LandscapeBehavior`) and replaced deprecated calls across main and test suites (`AccessibilityEvent(type)`, `ShadowChoreographer.setFrameDelay(Duration)`, Android 14+ transition/activity launch helpers).
+
+---
+
 ## [1.3.2] (Build 9) — 2026-12-13
 
 ### Improved (OTA Signing Diagnostics & Seamless Key Migration)

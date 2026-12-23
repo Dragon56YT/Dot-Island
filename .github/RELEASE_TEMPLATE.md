@@ -8,7 +8,7 @@
 ---
 
 ### Note from the Creator
-I'd really love to hear your honest feedback on this release! If you find any bugs, alignment quirks on your device, or have ideas for **v1.4 / v2.0**, please open an issue on GitHub (**Issues → Bug Report / Feature Request**). Every piece of feedback helps shape Dot Island.
+I'd really love to hear your honest feedback on this release! If you find any bugs, alignment quirks on your device, or have ideas for **v1.5 / v2.0**, please open an issue on GitHub (**Issues → Bug Report / Feature Request**). Every piece of feedback helps shape Dot Island.
 
 ---
 
@@ -25,7 +25,7 @@ sha256sum -c DotIsland-vX.Y.apk.sha256
 
 ---
 
-### Android 14–16 Notice: "Allow Restricted Settings"
+### Android 14–17 Notice: "Allow Restricted Settings"
 Android restricts **Accessibility** and **Notification Access** for sideloaded APKs by default:
 1. Install `DotIsland-vX.Y.apk`.
 2. Long-press the **Dot Island** icon in your app drawer → **App info (ⓘ)**.

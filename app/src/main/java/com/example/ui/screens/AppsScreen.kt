@@ -47,6 +47,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -63,16 +64,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.system.GlyphSyncController
 import com.example.core.system.InstalledAppInfo
 import com.example.data.prefs.AppCapsuleProfile
 import com.example.data.prefs.AppNotificationRule
+import com.example.data.prefs.GlyphPatternStyle
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.ui.components.NothingCard
@@ -94,6 +99,8 @@ import com.example.ui.theme.NothingWhite
 
 private enum class AppFilterTab {
     ALL,
+    MESSAGING,
+    CUSTOM,
     ISLAND_ONLY,
     ACTIVE,
     MUTED,
@@ -101,11 +108,65 @@ private enum class AppFilterTab {
 
     fun label(strings: AppsStrings): String = when (this) {
         ALL -> strings.filterAll
+        MESSAGING -> strings.filterMessaging
+        CUSTOM -> strings.filterCustom
         ISLAND_ONLY -> strings.filterIslandOnly
         ACTIVE -> strings.filterActive
         MUTED -> strings.filterMuted
         AUTO_LAYOUT -> strings.filterAutoLayout
     }
+}
+
+private val MESSAGING_PACKAGE_TOKENS = listOf(
+    "whatsapp",
+    "telegram",
+    "org.thoughtcrime.securesms",
+    "signal",
+    "discord",
+    "slack",
+    "facebook.orca",
+    "facebook.mlite",
+    "viber",
+    "line.android",
+    "jp.naver.line",
+    "tencent.mm",
+    "wechat",
+    "skype",
+    "instagram",
+    "snapchat",
+    "kakao",
+    "threema",
+    "im.vector",
+    "apps.messaging",
+    ".mms",
+    ".sms",
+    "messaging",
+    "messenger",
+)
+
+private val MESSAGING_NAME_TOKENS = listOf(
+    "whatsapp",
+    "telegram",
+    "signal",
+    "discord",
+    "messenger",
+    "mensajes",
+    "messages",
+    "mensagens",
+    "messagerie",
+    "nachrichten",
+    "messaggi",
+    "wechat",
+    "viber",
+    "slack",
+    "sms",
+)
+
+private fun isMessagingApp(app: InstalledAppInfo): Boolean {
+    val pkg = app.packageName.lowercase()
+    val name = app.appName.lowercase()
+    return MESSAGING_PACKAGE_TOKENS.any { token -> pkg.contains(token) } ||
+        MESSAGING_NAME_TOKENS.any { token -> name.contains(token) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,6 +184,7 @@ fun AppsScreen(
     contentPadding: PaddingValues,
     onSetAppCapsuleProfile: (String, AppCapsuleProfile) -> Unit = { _, _ -> },
     isExpandedLayout: Boolean = false,
+    onSetAppGlyphPattern: (String, GlyphPatternStyle?) -> Unit = { _, _ -> },
 ) {
     BackHandler(onBack = onBack)
 
@@ -135,22 +197,39 @@ fun AppsScreen(
     var keywordDraft by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
 
-    val customRuleCount = remember(prefs.appNotificationRules, prefs.blockedNotificationPackages, prefs.appCapsuleProfiles) {
+    val customRuleCount = remember(prefs.appNotificationRules, prefs.blockedNotificationPackages, prefs.appCapsuleProfiles, prefs.appGlyphPatterns) {
         val explicitNonDefault = prefs.appNotificationRules.count { it.value != AppNotificationRule.FOLLOW_GLOBAL }
         val legacyBlockedOnly = prefs.blockedNotificationPackages.count { it !in prefs.appNotificationRules }
         val customProfiles = prefs.appCapsuleProfiles.count { it.value != AppCapsuleProfile.FOLLOW_GLOBAL }
-        explicitNonDefault + legacyBlockedOnly + customProfiles
+        val customGlyphs = prefs.appGlyphPatterns.size
+        explicitNonDefault + legacyBlockedOnly + customProfiles + customGlyphs
     }
 
-    val filtered = remember(apps, query, filterTab, prefs.appNotificationRules, prefs.blockedNotificationPackages, prefs.appCapsuleProfiles) {
+    val filtered = remember(
+        apps,
+        query,
+        filterTab,
+        prefs.appNotificationRules,
+        prefs.blockedNotificationPackages,
+        prefs.appCapsuleProfiles,
+        prefs.appGlyphPatterns,
+        prefs.essentialPackages,
+    ) {
         apps.filter { app ->
             val matchesQuery = query.isBlank() ||
                 app.appName.contains(query, ignoreCase = true) ||
                 app.packageName.contains(query, ignoreCase = true)
             val rule = prefs.notificationRuleFor(app.packageName)
             val capsuleProfile = prefs.capsuleProfileFor(app.packageName)
+            val hasCustomConfig = rule != AppNotificationRule.FOLLOW_GLOBAL ||
+                capsuleProfile != AppCapsuleProfile.FOLLOW_GLOBAL ||
+                app.packageName in prefs.appGlyphPatterns ||
+                app.packageName in prefs.essentialPackages ||
+                app.packageName in prefs.blockedNotificationPackages
             val matchesTab = when (filterTab) {
                 AppFilterTab.ALL -> true
+                AppFilterTab.MESSAGING -> isMessagingApp(app)
+                AppFilterTab.CUSTOM -> hasCustomConfig
                 AppFilterTab.ISLAND_ONLY -> rule == AppNotificationRule.ISLAND_ONLY
                 AppFilterTab.ACTIVE -> rule != AppNotificationRule.BLOCKED
                 AppFilterTab.MUTED -> rule == AppNotificationRule.BLOCKED
@@ -262,14 +341,16 @@ fun AppsScreen(
                     ) {
                         if (filtered.isEmpty()) {
                             item(key = "apps_empty") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 32.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(strings.emptyApps, color = NothingGrayLight)
-                                }
+                                AppsEmptyStateCard(
+                                    emptyText = strings.emptyApps,
+                                    canResetFilters = query.isNotBlank() || filterTab != AppFilterTab.ALL,
+                                    resetLabel = strings.clearFiltersBtn,
+                                    accent = accent,
+                                    onResetFilters = {
+                                        query = ""
+                                        filterTab = AppFilterTab.ALL
+                                    },
+                                )
                             }
                         } else {
                             items(filtered, key = { it.packageName }) { app ->
@@ -282,6 +363,7 @@ fun AppsScreen(
                                     onSetAppRule = onSetAppRule,
                                     onToggleEssentialPackage = onToggleEssentialPackage,
                                     onSetAppCapsuleProfile = onSetAppCapsuleProfile,
+                                    onSetAppGlyphPattern = onSetAppGlyphPattern,
                                 )
                             }
                         }
@@ -310,14 +392,16 @@ fun AppsScreen(
 
                     if (filtered.isEmpty()) {
                         item(key = "apps_empty") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 32.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(strings.emptyApps, color = NothingGrayLight)
-                            }
+                            AppsEmptyStateCard(
+                                emptyText = strings.emptyApps,
+                                canResetFilters = query.isNotBlank() || filterTab != AppFilterTab.ALL,
+                                resetLabel = strings.clearFiltersBtn,
+                                accent = accent,
+                                onResetFilters = {
+                                    query = ""
+                                    filterTab = AppFilterTab.ALL
+                                },
+                            )
                         }
                     } else {
                         items(filtered, key = { it.packageName }) { app ->
@@ -330,9 +414,62 @@ fun AppsScreen(
                                 onSetAppRule = onSetAppRule,
                                 onToggleEssentialPackage = onToggleEssentialPackage,
                                 onSetAppCapsuleProfile = onSetAppCapsuleProfile,
+                                onSetAppGlyphPattern = onSetAppGlyphPattern,
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsEmptyStateCard(
+    emptyText: String,
+    canResetFilters: Boolean,
+    resetLabel: String,
+    accent: Color,
+    onResetFilters: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("apps_empty"),
+        shape = RoundedCornerShape(20.dp),
+        color = NothingCharcoal,
+        border = BorderStroke(1.dp, NothingBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = NothingGrayLight,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = emptyText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NothingGrayLight,
+                )
+            }
+            if (canResetFilters) {
+                OutlinedButton(
+                    onClick = onResetFilters,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("apps_clear_search_filter_btn"),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                ) {
+                    Text(resetLabel, color = NothingWhite)
                 }
             }
         }
@@ -485,6 +622,7 @@ private fun KeywordFilterCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppRuleItemCard(
     app: InstalledAppInfo,
@@ -495,9 +633,11 @@ private fun AppRuleItemCard(
     onSetAppRule: (String, AppNotificationRule) -> Unit,
     onToggleEssentialPackage: (String) -> Unit,
     onSetAppCapsuleProfile: (String, AppCapsuleProfile) -> Unit,
+    onSetAppGlyphPattern: (String, GlyphPatternStyle?) -> Unit,
 ) {
     val rule = prefs.notificationRuleFor(app.packageName)
     val capsuleProfile = prefs.capsuleProfileFor(app.packageName)
+    val glyphPattern = prefs.appGlyphPatterns[app.packageName]
     val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var expanded by rememberSaveable(app.packageName) { mutableStateOf(false) }
 
@@ -595,6 +735,25 @@ private fun AppRuleItemCard(
                             ) {
                                 Text(
                                     text = capsuleProfile.shortLabel(lang),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        color = accent,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        if (glyphPattern != null) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = NothingSurfaceElevated,
+                                border = BorderStroke(0.8.dp, accent.copy(alpha = 0.45f)),
+                            ) {
+                                Text(
+                                    text = glyphPattern.label(lang),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 10.sp,
                                         color = accent,
@@ -746,6 +905,90 @@ private fun AppRuleItemCard(
                                             ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = "${strings.glyphPatternTitle}: ${glyphPattern?.label(lang) ?: strings.glyphPatternAuto}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                color = if (glyphPattern != null) accent else NothingGrayLight,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val context = LocalContext.current
+                        val view = LocalView.current
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            val autoSelected = glyphPattern == null
+                            Surface(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        GlyphSyncController.triggerPatternHapticPreview(context, view, null)
+                                        onSetAppGlyphPattern(app.packageName, null)
+                                    }
+                                    .testTag("app_glyph_${app.packageName}_auto"),
+                                shape = RoundedCornerShape(50),
+                                color = if (autoSelected) accent.copy(alpha = 0.22f) else NothingSurfaceElevated,
+                                border = BorderStroke(1.dp, if (autoSelected) accent else NothingBorder),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = strings.glyphPatternAuto,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = if (autoSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (autoSelected) NothingWhite else NothingGrayLight,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            GlyphPatternStyle.entries.forEach { style ->
+                                val selected = glyphPattern == style
+                                Surface(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            GlyphSyncController.triggerPatternHapticPreview(context, view, style)
+                                            onSetAppGlyphPattern(app.packageName, style)
+                                        }
+                                        .testTag("app_glyph_${app.packageName}_${style.name.lowercase()}"),
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) accent.copy(alpha = 0.22f) else NothingSurfaceElevated,
+                                    border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = style.label(lang),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) NothingWhite else NothingGrayLight,
+                                            ),
+                                            maxLines = 1,
                                         )
                                     }
                                 }

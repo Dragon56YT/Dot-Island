@@ -202,11 +202,10 @@ class V132PerformanceAndOtaTest {
                 !firstVm.showPostUpdateFeedbackDialog.value
         }
 
-        // Wait for DataStore flush to disk before opening a fresh session
-        runBlocking {
-            withTimeout(10_000L) {
-                app.preferencesRepository.preferencesFlow.first { it.hasShownWelcomeFeedbackPrompt }
-            }
+        // Pump MainLooper while DataStore flushes to disk before opening a fresh session
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            app.eventManager.preferences.value.hasShownWelcomeFeedbackPrompt
         }
 
         // Second session after dismissal must NOT show welcome prompt again
@@ -219,11 +218,11 @@ class V132PerformanceAndOtaTest {
     }
 
     @Test
-    fun `all 6 languages define complete v1_3_2 strings and subtitles`() {
+    fun `all 6 languages define complete release strings and subtitles`() {
         AppLanguage.entries.forEach { lang ->
             val strings = AppStringsCatalog.forLanguage(lang)
-            assertTrue("${lang.code} headerSubtitle must include v1.3.2", strings.home.headerSubtitle.contains("v1.3.2"))
-            assertTrue("${lang.code} guideTrailing must include v1.3.2", strings.lab.guideTrailing.contains("v1.3.2"))
+            assertTrue("${lang.code} headerSubtitle must include v1.4", strings.home.headerSubtitle.contains("v1.4"))
+            assertTrue("${lang.code} guideTrailing must include v1.4", strings.lab.guideTrailing.contains("v1.4"))
             assertTrue(strings.onboarding.restoreJsonBtn.isNotBlank())
             assertTrue(strings.onboarding.restoreJsonDesc.isNotBlank())
             assertTrue(strings.system.certCopyBtn.isNotBlank())

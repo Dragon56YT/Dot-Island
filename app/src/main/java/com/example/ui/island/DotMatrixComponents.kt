@@ -546,24 +546,42 @@ fun DotMatrixSegmentedProgressBar(
         }
 
         // Milestone markers
-        val markerOuterR = (trackHeight * 0.95f).coerceAtLeast(3.5f)
-        val markerInnerR = (trackHeight * 0.45f).coerceAtLeast(1.8f)
-        for (pt in points) {
-            val clampedPt = pt.coerceIn(0f, 1f)
-            val px = (clampedPt * size.width).coerceIn(markerOuterR, size.width - markerOuterR)
-            val reached = !isIndeterminate && clampedProgress >= clampedPt
-            drawCircle(
-                color = if (reached) accentColor.copy(alpha = 0.34f) else NothingGrayDim.copy(alpha = 0.35f),
-                radius = markerOuterR,
-                center = Offset(px, centerY),
-            )
-            drawCircle(
-                color = if (reached) NothingWhite else NothingGrayDim.copy(alpha = 0.85f),
-                radius = markerInnerR,
-                center = Offset(px, centerY),
-            )
+        if (size.width > 0f) {
+            val markerOuterR = (trackHeight * 0.95f).coerceAtLeast(3.5f)
+            val markerInnerR = (trackHeight * 0.45f).coerceAtLeast(1.8f)
+            for (pt in points) {
+                val clampedPt = pt.coerceIn(0f, 1f)
+                val px = computeMilestoneMarkerX(
+                    progressFraction = clampedPt,
+                    trackWidthPx = size.width,
+                    markerRadiusPx = markerOuterR,
+                )
+                val reached = !isIndeterminate && clampedProgress >= clampedPt
+                drawCircle(
+                    color = if (reached) accentColor.copy(alpha = 0.34f) else NothingGrayDim.copy(alpha = 0.35f),
+                    radius = markerOuterR,
+                    center = Offset(px, centerY),
+                )
+                drawCircle(
+                    color = if (reached) NothingWhite else NothingGrayDim.copy(alpha = 0.85f),
+                    radius = markerInnerR,
+                    center = Offset(px, centerY),
+                )
+            }
         }
     }
+}
+
+internal fun computeMilestoneMarkerX(
+    progressFraction: Float,
+    trackWidthPx: Float,
+    markerRadiusPx: Float,
+): Float {
+    val safeWidth = if (trackWidthPx.isFinite()) trackWidthPx.coerceAtLeast(0f) else 0f
+    val safeRadius = if (markerRadiusPx.isFinite()) markerRadiusPx.coerceAtLeast(0f) else 0f
+    if (safeWidth <= safeRadius * 2f) return safeWidth / 2f
+    val clampedPt = if (progressFraction.isFinite()) progressFraction.coerceIn(0f, 1f) else 0f
+    return (clampedPt * safeWidth).coerceIn(safeRadius, safeWidth - safeRadius)
 }
 
 @Composable

@@ -61,14 +61,18 @@ class DotIslandTileService : TileService() {
         }
 
         scope.launch {
-            val current = app.preferencesRepository.preferencesFlow.first()
-            val nextEnabled = !current.islandEnabled
-            app.preferencesRepository.update { it.copy(islandEnabled = nextEnabled) }
+            var nextEnabled = false
+            var lang = com.example.ui.i18n.AppLanguage.ENGLISH
+            app.preferencesRepository.update { current ->
+                nextEnabled = !current.islandEnabled
+                lang = current.appLanguage
+                current.copy(islandEnabled = nextEnabled)
+            }
             withTimeoutOrNull(1_500L) {
                 app.eventManager.preferences.first { it.islandEnabled == nextEnabled }
             }
             app.syncOverlayService(nextEnabled)
-            updateTileUi(active = nextEnabled, hasOverlay = true, language = current.appLanguage)
+            updateTileUi(active = nextEnabled, hasOverlay = true, language = lang)
         }
     }
 

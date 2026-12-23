@@ -53,10 +53,10 @@ class LanguageLocalizationTest {
         assertEquals("CC BY-NC 4.0", AppStringsEs.system.creditLicenseValue)
         assertTrue(AppStringsEn.system.repoSlugHint.contains("Dragon56YT/Dot-Island"))
         assertTrue(AppStringsEs.system.repoSlugHint.contains("Dragon56YT/Dot-Island"))
-        assertTrue(AppStringsEn.home.headerSubtitle.contains("v1.3.2"))
-        assertTrue(AppStringsEs.home.headerSubtitle.contains("v1.3.2"))
-        assertEquals("1.3.2", BuildConfig.VERSION_NAME.substringBefore("-"))
-        assertTrue(BuildConfig.VERSION_CODE >= 9)
+        assertTrue(AppStringsEn.home.headerSubtitle.contains("v1.4"))
+        assertTrue(AppStringsEs.home.headerSubtitle.contains("v1.4"))
+        assertEquals("1.4", BuildConfig.VERSION_NAME.substringBefore("-"))
+        assertTrue(BuildConfig.VERSION_CODE >= 10)
     }
 
     @Test

@@ -423,6 +423,7 @@ class OverlayWindowHost(
         observerJob?.cancel()
         observerJob = null
         hostScope.cancel()
+        detach()
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         }
@@ -432,7 +433,6 @@ class OverlayWindowHost(
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         }
-        detach()
         store.clear()
     }
 

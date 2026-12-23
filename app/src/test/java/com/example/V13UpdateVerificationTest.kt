@@ -534,12 +534,14 @@ class V13UpdateVerificationTest {
         composeRule.onNodeWithTag("appearance_undo_button").assertIsDisplayed()
         composeRule.onNodeWithTag("appearance_lazy_column")
             .performScrollToNode(hasTestTag("appearance_visualizer_comparator"))
-        composeRule.onNodeWithTag("appearance_visualizer_comparator").assertIsDisplayed()
-        composeRule.onNodeWithTag("comparator_tile_dot_matrix_eq").performClick()
+        composeRule.onNodeWithTag("appearance_visualizer_comparator").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("comparator_tile_dot_matrix_eq").performScrollTo().performClick()
+        composeRule.waitForIdle()
         assertEquals(VisualizerStyle.DOT_MATRIX_EQ, selectedVis)
         composeRule.onNodeWithTag("appearance_lazy_column")
             .performScrollToNode(hasTestTag("switch_outdoor_high_contrast"))
-        composeRule.onNodeWithTag("switch_outdoor_high_contrast").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("switch_outdoor_high_contrast").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         assertTrue(highContrastToggled)
     }
 

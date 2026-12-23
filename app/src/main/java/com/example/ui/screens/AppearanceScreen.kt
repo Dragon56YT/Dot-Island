@@ -48,10 +48,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,9 +100,17 @@ import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingSurfaceElevated
 import com.example.ui.theme.NothingWhite
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private enum class PreviewHighlightKind {
+    SIZE,
+    OFFSET,
+    RADIUS,
+    GLASS,
+}
 
 @Composable
 fun AppearanceScreen(
@@ -147,6 +158,29 @@ fun AppearanceScreen(
     var previewExpanded by remember { mutableStateOf(true) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var highlightKind by remember { mutableStateOf<PreviewHighlightKind?>(null) }
+    var highlightSeq by remember { mutableIntStateOf(0) }
+    LaunchedEffect(highlightSeq) {
+        if (highlightSeq > 0) {
+            delay(950L)
+            highlightKind = null
+        }
+    }
+    val highlightBadgeText = when (highlightKind) {
+        PreviewHighlightKind.SIZE ->
+            "${strings.previewHighlightSize} • ${prefs.compactWidthDp.roundToInt()}×${prefs.compactHeightDp.roundToInt()} ${strings.unitDp}"
+        PreviewHighlightKind.OFFSET ->
+            "${strings.previewHighlightOffset} • X ${if (prefs.horizontalOffsetDp >= 0f) "+" else ""}${prefs.horizontalOffsetDp.roundToInt()} / Y ${if (prefs.verticalOffsetDp >= 0f) "+" else ""}${prefs.verticalOffsetDp.roundToInt()} ${strings.unitDp}"
+        PreviewHighlightKind.RADIUS ->
+            "${strings.previewHighlightRadius} • ${prefs.cornerRadiusDp.roundToInt()} ${strings.unitDp}"
+        PreviewHighlightKind.GLASS ->
+            "${strings.previewHighlightGlass} • ${(prefs.transparencyAlpha * 100f).roundToInt()}${strings.unitPct}"
+        null -> null
+    }
+    val triggerHighlight: (PreviewHighlightKind) -> Unit = { kind ->
+        highlightKind = kind
+        highlightSeq += 1
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -197,6 +231,8 @@ fun AppearanceScreen(
                                 onSelectStage = onSelectStage,
                                 previewStage = previewStage,
                                 visualizerBandsFlow = visualizerBandsFlow,
+                                highlightActive = highlightKind != null,
+                                highlightBadgeText = highlightBadgeText,
                             )
                         }
                     }
@@ -256,12 +292,30 @@ fun AppearanceScreen(
                         onCapsuleDensityChange = onCapsuleDensityChange,
                         onExpandBelowCameraChange = onExpandBelowCameraChange,
                         onShowCameraCutoutChange = onShowCameraCutoutChange,
-                        onWidthChange = onWidthChange,
-                        onHeightChange = onHeightChange,
-                        onVerticalOffsetChange = onVerticalOffsetChange,
-                        onHorizontalOffsetChange = onHorizontalOffsetChange,
-                        onCornerRadiusChange = onCornerRadiusChange,
-                        onTransparencyChange = onTransparencyChange,
+                        onWidthChange = {
+                            triggerHighlight(PreviewHighlightKind.SIZE)
+                            onWidthChange(it)
+                        },
+                        onHeightChange = {
+                            triggerHighlight(PreviewHighlightKind.SIZE)
+                            onHeightChange(it)
+                        },
+                        onVerticalOffsetChange = {
+                            triggerHighlight(PreviewHighlightKind.OFFSET)
+                            onVerticalOffsetChange(it)
+                        },
+                        onHorizontalOffsetChange = {
+                            triggerHighlight(PreviewHighlightKind.OFFSET)
+                            onHorizontalOffsetChange(it)
+                        },
+                        onCornerRadiusChange = {
+                            triggerHighlight(PreviewHighlightKind.RADIUS)
+                            onCornerRadiusChange(it)
+                        },
+                        onTransparencyChange = {
+                            triggerHighlight(PreviewHighlightKind.GLASS)
+                            onTransparencyChange(it)
+                        },
                         onAccentChange = onAccentChange,
                         onEnableSplitPillChange = onEnableSplitPillChange,
                         onEnableLiquidMetaballChange = onEnableLiquidMetaballChange,
@@ -319,6 +373,8 @@ fun AppearanceScreen(
                                 onSelectStage = onSelectStage,
                                 previewStage = previewStage,
                                 visualizerBandsFlow = visualizerBandsFlow,
+                                highlightActive = highlightKind != null,
+                                highlightBadgeText = highlightBadgeText,
                             )
                         }
                     }
@@ -369,12 +425,30 @@ fun AppearanceScreen(
                         onCapsuleDensityChange = onCapsuleDensityChange,
                         onExpandBelowCameraChange = onExpandBelowCameraChange,
                         onShowCameraCutoutChange = onShowCameraCutoutChange,
-                        onWidthChange = onWidthChange,
-                        onHeightChange = onHeightChange,
-                        onVerticalOffsetChange = onVerticalOffsetChange,
-                        onHorizontalOffsetChange = onHorizontalOffsetChange,
-                        onCornerRadiusChange = onCornerRadiusChange,
-                        onTransparencyChange = onTransparencyChange,
+                        onWidthChange = {
+                            triggerHighlight(PreviewHighlightKind.SIZE)
+                            onWidthChange(it)
+                        },
+                        onHeightChange = {
+                            triggerHighlight(PreviewHighlightKind.SIZE)
+                            onHeightChange(it)
+                        },
+                        onVerticalOffsetChange = {
+                            triggerHighlight(PreviewHighlightKind.OFFSET)
+                            onVerticalOffsetChange(it)
+                        },
+                        onHorizontalOffsetChange = {
+                            triggerHighlight(PreviewHighlightKind.OFFSET)
+                            onHorizontalOffsetChange(it)
+                        },
+                        onCornerRadiusChange = {
+                            triggerHighlight(PreviewHighlightKind.RADIUS)
+                            onCornerRadiusChange(it)
+                        },
+                        onTransparencyChange = {
+                            triggerHighlight(PreviewHighlightKind.GLASS)
+                            onTransparencyChange(it)
+                        },
                         onAccentChange = onAccentChange,
                         onEnableSplitPillChange = onEnableSplitPillChange,
                         onEnableLiquidMetaballChange = onEnableLiquidMetaballChange,
@@ -703,6 +777,7 @@ private fun LazyListScope.appearanceControlsItems(
                 value = prefs.compactWidthDp,
                 valueRange = 104f..200f,
                 onValueChange = onWidthChange,
+                sliderTestTag = "appearance_width_slider",
             )
             NothingSliderRow(
                 label = strings.heightSlider,
@@ -710,13 +785,15 @@ private fun LazyListScope.appearanceControlsItems(
                 value = prefs.compactHeightDp,
                 valueRange = 28f..48f,
                 onValueChange = onHeightChange,
+                sliderTestTag = "appearance_height_slider",
             )
             NothingSliderRow(
                 label = strings.verticalOffsetSlider,
                 valueText = "${if (prefs.verticalOffsetDp >= 0) "+" else ""}${prefs.verticalOffsetDp.roundToInt()} ${strings.unitDp}",
                 value = prefs.verticalOffsetDp,
-                valueRange = -12f..32f,
+                valueRange = -30f..32f,
                 onValueChange = onVerticalOffsetChange,
+                sliderTestTag = "appearance_v_offset_slider",
             )
             NothingSliderRow(
                 label = strings.horizontalOffsetSlider,
@@ -724,6 +801,7 @@ private fun LazyListScope.appearanceControlsItems(
                 value = prefs.horizontalOffsetDp,
                 valueRange = -60f..60f,
                 onValueChange = onHorizontalOffsetChange,
+                sliderTestTag = "appearance_h_offset_slider",
             )
             NothingSliderRow(
                 label = strings.radiusSlider,
@@ -731,6 +809,7 @@ private fun LazyListScope.appearanceControlsItems(
                 value = prefs.cornerRadiusDp,
                 valueRange = 12f..36f,
                 onValueChange = onCornerRadiusChange,
+                sliderTestTag = "appearance_radius_slider",
             )
         }
     }
@@ -745,6 +824,7 @@ private fun LazyListScope.appearanceControlsItems(
                 value = prefs.transparencyAlpha,
                 valueRange = 0.65f..1.0f,
                 onValueChange = onTransparencyChange,
+                sliderTestTag = "appearance_alpha_slider",
             )
 
             Text(
@@ -810,17 +890,23 @@ private fun LazyListScope.appearanceControlsItems(
     item {
         NothingCard {
             NothingSwitchRow(
-                title = strings.splitPillLabel,
-                subtitle = strings.splitPillDesc,
-                checked = prefs.enableSplitPill,
-                onCheckedChange = onEnableSplitPillChange,
+                title = strings.outdoorContrastLabel,
+                subtitle = strings.outdoorContrastDesc,
+                checked = prefs.enableOutdoorHighContrast,
+                onCheckedChange = onEnableOutdoorHighContrastChange,
+                testTag = "switch_outdoor_high_contrast",
             )
             NothingSwitchRow(
-                title = strings.metaballLabel,
-                subtitle = strings.metaballDesc,
-                checked = prefs.enableLiquidMetaball,
-                onCheckedChange = onEnableLiquidMetaballChange,
-                testTag = "switch_liquid_metaball",
+                title = strings.marqueeLabel,
+                subtitle = strings.marqueeDesc,
+                checked = prefs.enableMarqueeText,
+                onCheckedChange = onEnableMarqueeTextChange,
+            )
+            NothingSwitchRow(
+                title = bounceLabel,
+                subtitle = bounceDesc,
+                checked = prefs.enableBounceFeedback,
+                onCheckedChange = onEnableBounceFeedbackChange,
             )
             NothingSwitchRow(
                 title = strings.visualizerLabel,
@@ -985,58 +1071,108 @@ private fun LazyListScope.appearanceControlsItems(
     }
 
     item {
-        NothingCard {
-            NothingSwitchRow(
-                title = strings.edgeVipGlowLabel,
-                subtitle = strings.edgeVipGlowDesc,
-                checked = prefs.enableEdgeVipGlow,
-                onCheckedChange = onEnableEdgeVipGlowChange,
-                testTag = "switch_edge_vip_glow",
-            )
-            NothingSwitchRow(
-                title = strings.outdoorContrastLabel,
-                subtitle = strings.outdoorContrastDesc,
-                checked = prefs.enableOutdoorHighContrast,
-                onCheckedChange = onEnableOutdoorHighContrastChange,
-                testTag = "switch_outdoor_high_contrast",
-            )
-            NothingSwitchRow(
-                title = strings.albumTintLabel,
-                subtitle = strings.albumTintDesc,
-                checked = prefs.enableAlbumArtTinting,
-                onCheckedChange = onEnableAlbumArtTintingChange,
-            )
-            NothingSwitchRow(
-                title = strings.marqueeLabel,
-                subtitle = strings.marqueeDesc,
-                checked = prefs.enableMarqueeText,
-                onCheckedChange = onEnableMarqueeTextChange,
-            )
-            NothingSwitchRow(
-                title = bounceLabel,
-                subtitle = bounceDesc,
-                checked = prefs.enableBounceFeedback,
-                onCheckedChange = onEnableBounceFeedbackChange,
-            )
-            NothingSwitchRow(
-                title = strings.aodMinimalLabel,
-                subtitle = strings.aodMinimalDesc,
-                checked = prefs.enableAodMinimalMode,
-                onCheckedChange = onEnableAodMinimalModeChange,
-                testTag = "switch_aod_minimal_mode",
-            )
+        var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+        val activeAdvancedCount = listOf(
+            prefs.enableSplitPill,
+            prefs.enableLiquidMetaball,
+            prefs.enableEdgeVipGlow,
+            prefs.enableAlbumArtTinting,
+            prefs.enableAodMinimalMode,
+        ).count { it }
+        NothingCard(borderColor = if (advancedExpanded) accent.copy(alpha = 0.45f) else NothingBorder) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { advancedExpanded = !advancedExpanded }
+                    .testTag("appearance_advanced_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(strings.advancedSectionTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = accent.copy(alpha = 0.14f),
+                            border = BorderStroke(0.8.dp, accent.copy(alpha = 0.45f)),
+                        ) {
+                            Text(
+                                text = strings.advancedActiveCountFmt(activeAdvancedCount),
+                                style = MaterialTheme.typography.labelSmall.copy(color = accent, fontSize = 10.sp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = strings.advancedSectionSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NothingGrayLight,
+                    )
+                }
+                Icon(
+                    imageVector = if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = strings.advancedSectionTitle,
+                    tint = accent,
+                )
+            }
             AnimatedVisibility(
-                visible = prefs.enableAodMinimalMode,
+                visible = advancedExpanded,
                 enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
                 exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
             ) {
-                NothingSwitchRow(
-                    title = strings.aodBurnInLabel,
-                    subtitle = strings.aodBurnInDesc,
-                    checked = prefs.enableAodBurnInShift,
-                    onCheckedChange = onEnableAodBurnInShiftChange,
-                    testTag = "switch_aod_burn_in_shift",
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NothingSwitchRow(
+                        title = strings.splitPillLabel,
+                        subtitle = strings.splitPillDesc,
+                        checked = prefs.enableSplitPill,
+                        onCheckedChange = onEnableSplitPillChange,
+                    )
+                    NothingSwitchRow(
+                        title = strings.metaballLabel,
+                        subtitle = strings.metaballDesc,
+                        checked = prefs.enableLiquidMetaball,
+                        onCheckedChange = onEnableLiquidMetaballChange,
+                        testTag = "switch_liquid_metaball",
+                    )
+                    NothingSwitchRow(
+                        title = strings.edgeVipGlowLabel,
+                        subtitle = strings.edgeVipGlowDesc,
+                        checked = prefs.enableEdgeVipGlow,
+                        onCheckedChange = onEnableEdgeVipGlowChange,
+                        testTag = "switch_edge_vip_glow",
+                    )
+                    NothingSwitchRow(
+                        title = strings.albumTintLabel,
+                        subtitle = strings.albumTintDesc,
+                        checked = prefs.enableAlbumArtTinting,
+                        onCheckedChange = onEnableAlbumArtTintingChange,
+                    )
+                    NothingSwitchRow(
+                        title = strings.aodMinimalLabel,
+                        subtitle = strings.aodMinimalDesc,
+                        checked = prefs.enableAodMinimalMode,
+                        onCheckedChange = onEnableAodMinimalModeChange,
+                        testTag = "switch_aod_minimal_mode",
+                    )
+                    AnimatedVisibility(
+                        visible = prefs.enableAodMinimalMode,
+                        enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                        exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                    ) {
+                        NothingSwitchRow(
+                            title = strings.aodBurnInLabel,
+                            subtitle = strings.aodBurnInDesc,
+                            checked = prefs.enableAodBurnInShift,
+                            onCheckedChange = onEnableAodBurnInShiftChange,
+                            testTag = "switch_aod_burn_in_shift",
+                        )
+                    }
+                }
             }
         }
     }

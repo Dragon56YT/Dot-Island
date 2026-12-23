@@ -174,15 +174,17 @@ class SystemHardwareController(
 
     fun setTorchStrengthLevel(level: Int): Boolean {
         val clamped = level.coerceIn(1, torchMaxStrengthLevel.coerceAtLeast(1))
-        torchStrengthLevel = clamped
         val cm = cameraManager
         val id = backFlashCameraId
-        if (cm != null && id != null && !torchSosActive) {
+        if (!torchSosActive) {
+            if (cm == null || id == null) return false
             val ok = applyTorchHardwareState(cm, id, enabled = true, strength = clamped)
-            if (ok) {
-                torchEnabled = true
-                updateFlashlightIslandEvent(active = true)
-            }
+            if (!ok) return false
+            torchStrengthLevel = clamped
+            torchEnabled = true
+            updateFlashlightIslandEvent(active = true)
+        } else {
+            torchStrengthLevel = clamped
         }
         eventManager.updateTorchState(
             isOn = torchEnabled || torchSosActive,
@@ -511,20 +513,26 @@ class SystemHardwareController(
     fun copyToClipboard(label: String, text: String, recordInVault: Boolean = true): Boolean {
         if (text.isBlank()) return false
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val trimmed = text.trim()
+        val previousCaptured = lastCapturedClipText
+        lastCapturedClipText = trimmed
         val ok = runCatching {
             cm.setPrimaryClip(ClipData.newPlainText(label, text))
             true
         }.getOrDefault(false)
-        if (ok && recordInVault && eventManager.preferences.value.enableClipVault) {
-            lastCapturedClipText = text.trim()
+        if (!ok) {
+            lastCapturedClipText = previousCaptured
+            return false
+        }
+        if (recordInVault && eventManager.preferences.value.enableClipVault) {
             eventManager.recordClipVaultItem(
-                text = text.trim(),
+                text = trimmed,
                 sourceLabel = label.ifBlank { "Clip" },
-                isOtp = Regex("""^\d{4,8}$""").matches(text.trim()),
+                isOtp = Regex("""^\d{4,8}$""").matches(trimmed),
                 isQuickNote = false,
             )
         }
-        return ok
+        return true
     }
 
     fun toggleCallMute(): Boolean {

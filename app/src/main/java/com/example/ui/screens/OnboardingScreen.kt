@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,6 +76,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.R
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.PermissionsChecker
+import com.example.data.prefs.OnboardingSetupPreset
 import com.example.ui.components.NothingCard
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
@@ -84,7 +87,6 @@ import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingRed
@@ -102,6 +104,7 @@ fun OnboardingScreen(
     onImportConfigJson: (String) -> Boolean = { false },
     configTransferStatus: String? = null,
     onSetConfigTransferStatus: (String?) -> Unit = {},
+    onCompleteWithPreset: ((enableImmediately: Boolean, preset: OnboardingSetupPreset) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
@@ -110,6 +113,7 @@ fun OnboardingScreen(
     val backLabel = appStrings.island.backCd
     val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var step by remember { mutableIntStateOf(0) }
+    var selectedPreset by remember { mutableStateOf(OnboardingSetupPreset.MEDIA_AND_CALLS) }
 
     BackHandler(enabled = step == 1) {
         step = 0
@@ -332,6 +336,96 @@ fun OnboardingScreen(
 
                             NothingCard(
                                 containerColor = NothingSurfaceElevated,
+                                borderColor = accent.copy(alpha = 0.45f),
+                                modifier = Modifier.testTag("onboarding_preset_card"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = accent)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = strings.setupPresetCardTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = NothingWhite,
+                                        )
+                                        Text(
+                                            text = strings.setupPresetCardSub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = NothingGrayLight,
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OnboardingSetupPreset.entries.forEach { preset ->
+                                        val isSelected = selectedPreset == preset
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 56.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable { selectedPreset = preset }
+                                                .testTag("onboarding_preset_${preset.id}"),
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = if (isSelected) accent.copy(alpha = 0.16f) else NothingCharcoal,
+                                            border = BorderStroke(
+                                                width = if (isSelected) 1.5.dp else 1.dp,
+                                                color = if (isSelected) accent else NothingBorder,
+                                            ),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = preset.title(appStrings.language),
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = NothingWhite,
+                                                        )
+                                                        Surface(
+                                                            shape = RoundedCornerShape(50),
+                                                            color = accent.copy(alpha = 0.16f),
+                                                            border = BorderStroke(0.8.dp, accent.copy(alpha = 0.5f)),
+                                                        ) {
+                                                            Text(
+                                                                text = preset.badge(appStrings.language),
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    color = accent,
+                                                                    fontSize = 9.sp,
+                                                                ),
+                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = preset.description(appStrings.language),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = NothingGrayLight,
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                    contentDescription = null,
+                                                    tint = if (isSelected) accent else NothingGrayLight.copy(alpha = 0.72f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            NothingCard(
+                                containerColor = NothingSurfaceElevated,
                                 borderColor = accent.copy(alpha = 0.6f),
                             ) {
                                 Row(
@@ -435,7 +529,10 @@ fun OnboardingScreen(
                     }
                 } else {
                     Button(
-                        onClick = { onComplete(permissions.anyOverlayReady) },
+                        onClick = {
+                            onCompleteWithPreset?.invoke(permissions.anyOverlayReady, selectedPreset)
+                                ?: onComplete(permissions.anyOverlayReady)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
@@ -472,7 +569,10 @@ fun OnboardingScreen(
                             Text(backLabel, color = NothingWhite)
                         }
                         TextButton(
-                            onClick = { onComplete(false) },
+                            onClick = {
+                                onCompleteWithPreset?.invoke(false, selectedPreset)
+                                    ?: onComplete(false)
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp),
@@ -547,7 +647,7 @@ private fun OnboardingPermissionTile(
             Icon(
                 imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = if (granted) grantedCd else pendingCd,
-                tint = if (granted) NothingEmerald else NothingGray,
+                tint = if (granted) NothingEmerald else NothingGrayLight.copy(alpha = 0.72f),
             )
         }
         if (!granted) {

@@ -503,7 +503,7 @@ data class IslandState(
     val lastTimerLabel: String = "",
 ) {
     val isCapsulePaused: Boolean
-        get() = capsulePausedUntilMs > 0L
+        get() = capsulePausedUntilMs > System.currentTimeMillis()
 
     val primaryEvent: IslandEvent?
         get() = activeEvents.firstOrNull { it.id == selectedEventId } ?: activeEvents.firstOrNull()

@@ -56,11 +56,7 @@ class NotificationLogicAndPriorityTest {
         app.eventManager.clearRecentNotifications()
         app.eventManager.collapseToCompact()
         ShadowSettings.setCanDrawOverlays(true)
-        val powerManager = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-        shadowOf(powerManager).setIsInteractive(true)
-        val keyguardManager = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        shadowOf(keyguardManager).setKeyguardLocked(false)
-        shadowOf(keyguardManager).setinRestrictedInputMode(false)
+        setInteractiveCompat(true)
     }
 
     @org.junit.After
@@ -76,6 +72,16 @@ class NotificationLogicAndPriorityTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
     }
 
+    @Suppress("DEPRECATION")
+    private fun setInteractiveCompat(interactive: Boolean) {
+        val powerManager = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+        shadowOf(powerManager).setIsInteractive(interactive)
+        val keyguardManager = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        shadowOf(keyguardManager).setKeyguardLocked(false)
+        shadowOf(keyguardManager).setinRestrictedInputMode(false)
+    }
+
+    @Suppress("DEPRECATION")
     private fun buildStatusBarNotification(
         pkg: String = "com.whatsapp",
         id: Int = 101,

@@ -78,8 +78,7 @@ class V02FeaturesAndPolishTest {
             app.eventManager.clearDemoEvents()
             app.eventManager.clearRecentNotifications()
             app.setInlineReplyFocused(false)
-            val powerManager = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-            shadowOf(powerManager).setIsInteractive(true)
+            setInteractiveCompat(true)
             val keyguardManager = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             shadowOf(keyguardManager).setKeyguardLocked(false)
             app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
@@ -105,6 +104,13 @@ class V02FeaturesAndPolishTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Suppress("DEPRECATION")
+    private fun setInteractiveCompat(interactive: Boolean) {
+        val powerManager = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+        shadowOf(powerManager).setIsInteractive(interactive)
+    }
+
+    @Suppress("DEPRECATION")
     private fun buildStatusBarNotification(
         pkg: String,
         id: Int,

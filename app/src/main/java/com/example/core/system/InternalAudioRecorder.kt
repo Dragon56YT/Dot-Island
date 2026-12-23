@@ -71,7 +71,12 @@ class InternalAudioRecorder(
         if (_snapshot.value.isRecording) return true
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val outFile = File(recordingsDir, "DOT_REC_$timestamp.m4a")
+        var outFile = File(recordingsDir, "DOT_REC_$timestamp.m4a")
+        var suffix = 1
+        while (outFile.exists()) {
+            outFile = File(recordingsDir, "DOT_REC_${timestamp}_$suffix.m4a")
+            suffix++
+        }
 
         return runCatching {
             val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

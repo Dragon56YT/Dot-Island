@@ -18,6 +18,7 @@ import com.example.core.system.PermissionsChecker
 import com.example.core.system.SystemBroadcastMonitor
 import com.example.core.system.SystemHardwareController
 import com.example.data.prefs.AppCapsuleProfile
+import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.prefs.VisualizerStyle
@@ -90,6 +91,12 @@ class DotIslandApplication : Application() {
     fun setInlineReplyFocused(focused: Boolean) {
         _inlineReplyFocused.value = focused
         eventManager.setAutoCollapseHold("inline_reply", focused)
+    }
+
+    fun updatePreferences(transform: (IslandPreferences) -> IslandPreferences) {
+        appScope.launch {
+            preferencesRepository.update(transform)
+        }
     }
 
     fun submitVoiceQuickReply(eventId: String, transcript: String): Boolean {
@@ -166,13 +173,13 @@ class DotIslandApplication : Application() {
         networkSpeedMonitor = NetworkSpeedMonitor(this, eventManager)
         glyphSyncController = GlyphSyncController(this)
 
-        eventManager.onGlyphAlertHook = { category ->
+        eventManager.onGlyphEventHook = { event ->
             val currentPrefs = eventManager.preferences.value
             val currentState = eventManager.state.value
             if (currentPrefs.enableGlyphSync && currentPrefs.islandEnabled) {
                 glyphSyncController.syncOnEvent(
-                    category = category,
-                    hapticsEnabled = currentPrefs.enableHaptics,
+                    event = event,
+                    prefs = currentPrefs,
                     visualState = currentState,
                     onVisualPulse = { eventManager.triggerGlyphVisualPulse() },
                 )
@@ -205,11 +212,18 @@ class DotIslandApplication : Application() {
         }
 
         appScope.launch {
+            eventManager.hasLoadedPreferences.collect { loaded ->
+                if (loaded) {
+                    _hasLoadedPreferences.value = true
+                }
+            }
+        }
+
+        appScope.launch {
             preferencesRepository.preferencesFlow
                 .map { it.islandEnabled to it.overlayRenderMode }
                 .distinctUntilChanged()
                 .collect { (enabled, mode) ->
-                    _hasLoadedPreferences.value = true
                     syncOverlayHosts(enabled, mode)
                 }
         }
@@ -261,19 +275,32 @@ class DotIslandApplication : Application() {
                         activeLive?.progress != null -> activeLive.progress.coerceIn(0f, 1f)
                         else -> null
                     }
+                    val essentialPkg = state.activeEvents
+                        .filterIsInstance<IslandEvent.NotificationEvent>()
+                        .firstOrNull { it.isEssential }
+                        ?.packageName
                     val quantizedProgress = rawProgressFraction?.let { ((it * 64f).toInt() / 64f) }
-                    state.hasEssentialNotification to quantizedProgress
+                    Triple(state.hasEssentialNotification, essentialPkg, quantizedProgress)
                 }.distinctUntilChanged(),
                 eventManager.preferences.map { prefs ->
-                    Triple(prefs.islandEnabled, prefs.enableGlyphSync, prefs.enableGlyphProgressBar)
+                    Triple(
+                        prefs.islandEnabled && prefs.enableGlyphSync,
+                        prefs.enableGlyphProgressBar,
+                        Triple(prefs.glyphVipPattern, prefs.glyphVipIntensity, prefs.appGlyphPatterns),
+                    )
                 }.distinctUntilChanged(),
-            ) { (hasEssential, progressFraction), (islandEnabled, glyphSync, glyphProgress) ->
-                val glyphReady = islandEnabled && glyphSync
+            ) { (hasEssential, essentialPkg, progressFraction), (glyphReady, glyphProgress, vipConfig) ->
                 val essentialActive = glyphReady && hasEssential
+                val (vipStyle, vipIntensity, appOverrides) = vipConfig
+                val resolvedVipStyle = essentialPkg?.let { appOverrides[it] } ?: vipStyle
                 val resolvedProgress = if (glyphReady && glyphProgress) progressFraction else null
-                essentialActive to resolvedProgress
-            }.distinctUntilChanged().collect { (essentialActive, progressFraction) ->
-                glyphSyncController.setEssentialPulseActive(essentialActive)
+                Triple(essentialActive, resolvedVipStyle to vipIntensity, resolvedProgress)
+            }.distinctUntilChanged().collect { (essentialActive, vipSpec, progressFraction) ->
+                glyphSyncController.setEssentialPulseActive(
+                    active = essentialActive,
+                    style = vipSpec.first,
+                    intensity = vipSpec.second,
+                )
                 if (progressFraction != null) {
                     glyphSyncController.syncProgress(progressFraction)
                 } else {
@@ -388,7 +415,15 @@ class DotIslandApplication : Application() {
                 }
                 else -> {
                     _overlayHostError.value = null
-                    _overlayHostStatus.value = OverlayHostStatus.ACTIVE_STANDARD
+                    _overlayHostStatus.value = if (
+                        mode == OverlayRenderMode.AUTO_HYBRID &&
+                        permissions.accessibilityGranted &&
+                        !DotIslandAccessibilityService.isRunning
+                    ) {
+                        OverlayHostStatus.WAITING_ACCESSIBILITY_BIND
+                    } else {
+                        OverlayHostStatus.STOPPED
+                    }
                 }
             }
             return
@@ -402,6 +437,11 @@ class DotIslandApplication : Application() {
 
         _overlayHostError.value = null
         _overlayHostStatus.value = OverlayHostStatus.STOPPED
+    }
+
+    fun reportOverlayHostAttachError(message: String) {
+        _overlayHostError.value = message
+        _overlayHostStatus.value = OverlayHostStatus.ATTACH_ERROR
     }
 
     fun syncOverlayService(enabled: Boolean) {

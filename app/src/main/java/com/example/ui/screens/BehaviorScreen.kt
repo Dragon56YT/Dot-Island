@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -42,11 +51,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +78,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +103,8 @@ import com.example.data.prefs.CompactDoubleTapAction
 import com.example.data.prefs.CompactSwipeAction
 import com.example.data.prefs.DismissSwipeBehavior
 import com.example.data.prefs.EdgeSwipeControlMode
+import com.example.data.prefs.FullPanelToolCatalog
+import com.example.data.prefs.GlyphPatternStyle
 import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
@@ -109,7 +124,9 @@ import com.example.ui.components.UnifiedSearchFilterBar
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.BehaviorStrings
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.island.DotIslandMotion
 import com.example.ui.theme.DotoFontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
@@ -196,12 +213,31 @@ fun BehaviorScreen(
     onContextSmartGesturesChange: (Boolean) -> Unit = {},
     onSmartFullscreenSuppressionChange: (Boolean) -> Unit = {},
     onShareShelfChange: (Boolean) -> Unit = {},
+    onGlyphCallPatternChange: (GlyphPatternStyle) -> Unit = {},
+    onGlyphCallIntensityChange: (Float) -> Unit = {},
+    onGlyphVipPatternChange: (GlyphPatternStyle) -> Unit = {},
+    onGlyphVipIntensityChange: (Float) -> Unit = {},
+    onGlyphDeliveryPatternChange: (GlyphPatternStyle) -> Unit = {},
+    onGlyphDeliveryIntensityChange: (Float) -> Unit = {},
+    onTestGlyphContextPreview: (GlyphPatternStyle, Float) -> Unit = { _, _ -> },
+    onFullPanelShowHeaderCountChange: (Boolean) -> Unit = {},
+    onFullPanelShowSubTabsChange: (Boolean) -> Unit = {},
+    onFullPanelShowEventSwitcherChange: (Boolean) -> Unit = {},
+    onFullPanelShowPauseBarChange: (Boolean) -> Unit = {},
+    onFullPanelShowTimerPresetsChange: (Boolean) -> Unit = {},
+    onFullPanelShowQuickToolsChange: (Boolean) -> Unit = {},
+    onToggleFullPanelTimerPresetSec: (Int) -> Unit = {},
+    onToggleFullPanelQuickTool: (String) -> Unit = {},
+    onMoveFullPanelQuickTool: (Int, Int) -> Unit = { _, _ -> },
+    onResetFullPanelDefaults: () -> Unit = {},
 ) {
     val accent = LocalIslandAccent.current
     val context = LocalContext.current
     val appStrings = LocalAppStrings.current
     val lang = appStrings.language
     val strings = appStrings.behavior
+    val islandStrings = appStrings.island
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
     var showPresetsEditor by remember { mutableStateOf(false) }
     var editingShortcutSlot by remember { mutableStateOf<Int?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -209,6 +245,10 @@ fun BehaviorScreen(
     var quickFilter by remember { mutableStateOf(BehaviorQuickFilter.ALL) }
     var essentialSenderDraft by remember { mutableStateOf("") }
     var glyphPulseSent by remember { mutableStateOf(false) }
+    var quickRepliesSaved by remember { mutableStateOf(false) }
+    var advancedAlertsExpanded by rememberSaveable { mutableStateOf(false) }
+    var advancedGesturesExpanded by rememberSaveable { mutableStateOf(false) }
+    var advancedDisplayExpanded by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val defPrefs = remember { IslandPreferences() }
@@ -229,6 +269,13 @@ fun BehaviorScreen(
         }
     }
 
+    LaunchedEffect(quickRepliesSaved) {
+        if (quickRepliesSaved) {
+            delay(2200L)
+            quickRepliesSaved = false
+        }
+    }
+
     val appLabelMap = remember(installedApps) {
         installedApps.associate { it.packageName to it.appName }
     }
@@ -245,6 +292,7 @@ fun BehaviorScreen(
             onSave = { updated ->
                 onUpdateQuickReplyPresets(updated)
                 showPresetsEditor = false
+                quickRepliesSaved = true
             },
         )
     }
@@ -366,8 +414,23 @@ fun BehaviorScreen(
                 (!isModifiedOnly ||
                     prefs.enableGlyphSync != defPrefs.enableGlyphSync ||
                     prefs.enableGlyphProgressBar != defPrefs.enableGlyphProgressBar ||
+                    prefs.glyphCallPattern != defPrefs.glyphCallPattern ||
+                    prefs.glyphVipPattern != defPrefs.glyphVipPattern ||
+                    prefs.glyphDeliveryPattern != defPrefs.glyphDeliveryPattern ||
+                    kotlin.math.abs(prefs.glyphCallIntensity - defPrefs.glyphCallIntensity) > 0.02f ||
+                    kotlin.math.abs(prefs.glyphVipIntensity - defPrefs.glyphVipIntensity) > 0.02f ||
+                    kotlin.math.abs(prefs.glyphDeliveryIntensity - defPrefs.glyphDeliveryIntensity) > 0.02f ||
                     prefs.enableNetworkSpeedMonitor != defPrefs.enableNetworkSpeedMonitor) &&
-                matchesQuery(strings.glyphSectionHeader, strings.glyphEnableLabel, strings.glyphProgressLabel, strings.networkSpeedLabel, "glyph", "led")
+                matchesQuery(
+                    strings.glyphSectionHeader,
+                    strings.glyphEnableLabel,
+                    strings.glyphProgressLabel,
+                    strings.glyphCallPatternLabel,
+                    strings.glyphVipPatternLabel,
+                    strings.glyphDeliveryPatternLabel,
+                    strings.networkSpeedLabel,
+                    "glyph", "led", "pattern", "patron",
+                )
             val showCharge = showTab2 &&
                 (!isModifiedOnly || prefs.enableOptimalChargeAlarm != defPrefs.enableOptimalChargeAlarm || prefs.optimalChargeTargetPercent != defPrefs.optimalChargeTargetPercent) &&
                 matchesQuery(strings.chargeAlarmHeader, strings.chargeCardHeader, strings.chargeAlarmLabel, strings.chargeAlarmDesc, "charge", "bateria", "battery")
@@ -381,6 +444,24 @@ fun BehaviorScreen(
                     prefs.enableBatteryBluetoothModule != defPrefs.enableBatteryBluetoothModule) &&
                 matchesQuery(strings.pluginPacksTitle, strings.pluginPacksSubtitle, strings.moduleCallsLabel, strings.moduleNavLabel, strings.moduleMediaLabel, strings.moduleTimersLabel, strings.moduleRecorderLabel, strings.moduleBatteryBtLabel, "plugin", "module")
 
+            val showFullPanelStudio = showTab3 &&
+                (!isModifiedOnly ||
+                    prefs.fullPanelShowHeaderCount != defPrefs.fullPanelShowHeaderCount ||
+                    prefs.fullPanelShowSubTabs != defPrefs.fullPanelShowSubTabs ||
+                    prefs.fullPanelShowEventSwitcher != defPrefs.fullPanelShowEventSwitcher ||
+                    prefs.fullPanelShowPauseBar != defPrefs.fullPanelShowPauseBar ||
+                    prefs.fullPanelShowTimerPresets != defPrefs.fullPanelShowTimerPresets ||
+                    prefs.fullPanelShowQuickTools != defPrefs.fullPanelShowQuickTools ||
+                    prefs.fullPanelTimerPresetsSec != defPrefs.fullPanelTimerPresetsSec ||
+                    prefs.fullPanelQuickTools != defPrefs.fullPanelQuickTools) &&
+                matchesQuery(
+                    strings.fullPanelStudioHeader,
+                    strings.fullPanelStudioTitle,
+                    strings.fullPanelStudioSub,
+                    strings.fullPanelTimerDurationsTitle,
+                    strings.fullPanelQuickToolsTitle,
+                    "full panel", "panel completo", "pause", "timer", "tools", "estudio",
+                )
             val showLandscape = showTab3 &&
                 (!isModifiedOnly ||
                     prefs.effectiveLandscapeBehavior() != defPrefs.effectiveLandscapeBehavior() ||
@@ -404,7 +485,7 @@ fun BehaviorScreen(
                 showAppsCard, showIntel, showVip, showQueue, showSuppression,
                 showGestures, showPresets, showEdge,
                 showPomodoro, showStandby, showGlyph, showCharge, showPlugins,
-                showLandscape, showPrivacy, showOverlayLayer,
+                showFullPanelStudio, showLandscape, showPrivacy, showOverlayLayer,
             ).count { it }
             val hasAnyMatch = visibleSectionCount > 0
 
@@ -473,12 +554,29 @@ fun BehaviorScreen(
                         color = NothingCharcoal,
                         border = BorderStroke(1.dp, NothingBorder),
                     ) {
-                        Text(
-                            text = if (isSearching) strings.searchEmptyState(searchQuery) else strings.searchEmptyState(quickFilter.label(strings)),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NothingGrayLight,
+                        Column(
                             modifier = Modifier.padding(18.dp),
-                        )
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = if (isSearching) strings.searchEmptyState(searchQuery) else strings.searchEmptyState(quickFilter.label(strings)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NothingGrayLight,
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    quickFilter = BehaviorQuickFilter.ALL
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("behavior_clear_search_btn"),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                            ) {
+                                Text(strings.clearFiltersBtn, color = NothingWhite)
+                            }
+                        }
                     }
                 }
             }
@@ -552,32 +650,11 @@ fun BehaviorScreen(
                                 testTag = "switch_smart_grouping",
                             )
                             NothingSwitchRow(
-                                title = strings.burstAntiSpamLabel,
-                                subtitle = strings.burstAntiSpamDesc,
-                                checked = prefs.enableBurstAntiSpam,
-                                onCheckedChange = onEnableBurstAntiSpamChange,
-                                testTag = "switch_burst_anti_spam",
-                            )
-                            NothingSwitchRow(
                                 title = strings.liveActivitiesLabel,
                                 subtitle = strings.liveActivitiesDesc,
                                 checked = prefs.enableLiveActivities,
                                 onCheckedChange = onEnableLiveActivitiesChange,
                                 testTag = "switch_live_activities",
-                            )
-                            NothingSwitchRow(
-                                title = strings.clipVaultLabel,
-                                subtitle = strings.clipVaultDesc,
-                                checked = prefs.enableClipVault,
-                                onCheckedChange = onEnableClipVaultChange,
-                                testTag = "switch_clip_vault",
-                            )
-                            NothingSwitchRow(
-                                title = strings.shareShelfLabel,
-                                subtitle = strings.shareShelfDesc,
-                                checked = prefs.enableShareShelf,
-                                onCheckedChange = onShareShelfChange,
-                                testTag = "switch_share_shelf",
                             )
                             NothingSwitchRow(
                                 title = strings.autoExpandLabel,
@@ -593,6 +670,43 @@ fun BehaviorScreen(
                                 steps = 11,
                                 onValueChange = { onNotificationDurationChange(it.roundToInt()) },
                             )
+                            BehaviorAdvancedDividerToggle(
+                                title = strings.advancedSectionLabel,
+                                subtitle = strings.advancedAlertsSub,
+                                expanded = advancedAlertsExpanded || isFilteredMode,
+                                accent = accent,
+                                testTag = "behavior_advanced_alerts_toggle",
+                                onToggle = { advancedAlertsExpanded = !advancedAlertsExpanded },
+                            )
+                            AnimatedVisibility(
+                                visible = advancedAlertsExpanded || isFilteredMode,
+                                enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                                exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    NothingSwitchRow(
+                                        title = strings.burstAntiSpamLabel,
+                                        subtitle = strings.burstAntiSpamDesc,
+                                        checked = prefs.enableBurstAntiSpam,
+                                        onCheckedChange = onEnableBurstAntiSpamChange,
+                                        testTag = "switch_burst_anti_spam",
+                                    )
+                                    NothingSwitchRow(
+                                        title = strings.clipVaultLabel,
+                                        subtitle = strings.clipVaultDesc,
+                                        checked = prefs.enableClipVault,
+                                        onCheckedChange = onEnableClipVaultChange,
+                                        testTag = "switch_clip_vault",
+                                    )
+                                    NothingSwitchRow(
+                                        title = strings.shareShelfLabel,
+                                        subtitle = strings.shareShelfDesc,
+                                        checked = prefs.enableShareShelf,
+                                        onCheckedChange = onShareShelfChange,
+                                        testTag = "switch_share_shelf",
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -913,27 +1027,6 @@ fun BehaviorScreen(
                                 onSelect = onLongPressActionChange,
                             )
 
-                            Text(strings.doubleTapTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                            NothingOptionChips(
-                                options = CompactDoubleTapAction.entries,
-                                selected = prefs.compactDoubleTapAction,
-                                labelOf = { it.label(lang) },
-                                onSelect = onDoubleTapActionChange,
-                            )
-
-                            Text(strings.horizontalSwipeTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
-                            NothingOptionChips(
-                                options = CompactSwipeAction.entries,
-                                selected = prefs.compactHorizontalSwipeAction,
-                                labelOf = { it.label(lang) },
-                                onSelect = onHorizontalSwipeActionChange,
-                            )
-                            Text(
-                                text = prefs.compactHorizontalSwipeAction.description(lang),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NothingGrayLight,
-                            )
-
                             Text(strings.dismissSwipeTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                             NothingOptionChips(
                                 options = DismissSwipeBehavior.entries,
@@ -960,13 +1053,50 @@ fun BehaviorScreen(
                                 color = NothingGrayLight,
                             )
 
-                            NothingSwitchRow(
-                                title = strings.contextSmartGesturesLabel,
-                                subtitle = strings.contextSmartGesturesDesc,
-                                checked = prefs.enableContextSmartGestures,
-                                onCheckedChange = onContextSmartGesturesChange,
-                                testTag = "switch_context_smart_gestures",
+                            BehaviorAdvancedDividerToggle(
+                                title = strings.advancedSectionLabel,
+                                subtitle = strings.advancedGesturesSub,
+                                expanded = advancedGesturesExpanded || isFilteredMode,
+                                accent = accent,
+                                testTag = "behavior_advanced_gestures_toggle",
+                                onToggle = { advancedGesturesExpanded = !advancedGesturesExpanded },
                             )
+                            AnimatedVisibility(
+                                visible = advancedGesturesExpanded || isFilteredMode,
+                                enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                                exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(strings.doubleTapTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    NothingOptionChips(
+                                        options = CompactDoubleTapAction.entries,
+                                        selected = prefs.compactDoubleTapAction,
+                                        labelOf = { it.label(lang) },
+                                        onSelect = onDoubleTapActionChange,
+                                    )
+
+                                    Text(strings.horizontalSwipeTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    NothingOptionChips(
+                                        options = CompactSwipeAction.entries,
+                                        selected = prefs.compactHorizontalSwipeAction,
+                                        labelOf = { it.label(lang) },
+                                        onSelect = onHorizontalSwipeActionChange,
+                                    )
+                                    Text(
+                                        text = prefs.compactHorizontalSwipeAction.description(lang),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NothingGrayLight,
+                                    )
+
+                                    NothingSwitchRow(
+                                        title = strings.contextSmartGesturesLabel,
+                                        subtitle = strings.contextSmartGesturesDesc,
+                                        checked = prefs.enableContextSmartGestures,
+                                        onCheckedChange = onContextSmartGesturesChange,
+                                        testTag = "switch_context_smart_gestures",
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1019,6 +1149,40 @@ fun BehaviorScreen(
                                 Icon(Icons.Rounded.Edit, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(strings.editPresetsBtn, color = NothingWhite)
+                            }
+                            AnimatedVisibility(
+                                visible = quickRepliesSaved,
+                                enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                                exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                            ) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("quick_replies_saved_banner"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = NothingEmerald.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.5f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = NothingEmerald,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = strings.quickRepliesSavedBanner,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = NothingWhite,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1290,6 +1454,59 @@ fun BehaviorScreen(
                             )
                         }
                     }
+
+                    item {
+                        NothingCard(
+                            borderColor = accent.copy(alpha = 0.35f),
+                            modifier = Modifier.testTag("glyph_patterns_card"),
+                        ) {
+                            GlyphContextPatternSelector(
+                                label = strings.glyphCallPatternLabel,
+                                intensityLabel = strings.glyphIntensityLabel,
+                                testBtnLabel = strings.glyphTestContextBtn,
+                                selectedStyle = prefs.glyphCallPattern,
+                                intensity = prefs.glyphCallIntensity,
+                                lang = lang,
+                                accent = accent,
+                                tagPrefix = "glyph_call",
+                                onSelectStyle = onGlyphCallPatternChange,
+                                onIntensityChange = onGlyphCallIntensityChange,
+                                onTestPreview = {
+                                    onTestGlyphContextPreview(prefs.glyphCallPattern, prefs.glyphCallIntensity)
+                                },
+                            )
+                            GlyphContextPatternSelector(
+                                label = strings.glyphVipPatternLabel,
+                                intensityLabel = strings.glyphIntensityLabel,
+                                testBtnLabel = strings.glyphTestContextBtn,
+                                selectedStyle = prefs.glyphVipPattern,
+                                intensity = prefs.glyphVipIntensity,
+                                lang = lang,
+                                accent = accent,
+                                tagPrefix = "glyph_vip",
+                                onSelectStyle = onGlyphVipPatternChange,
+                                onIntensityChange = onGlyphVipIntensityChange,
+                                onTestPreview = {
+                                    onTestGlyphContextPreview(prefs.glyphVipPattern, prefs.glyphVipIntensity)
+                                },
+                            )
+                            GlyphContextPatternSelector(
+                                label = strings.glyphDeliveryPatternLabel,
+                                intensityLabel = strings.glyphIntensityLabel,
+                                testBtnLabel = strings.glyphTestContextBtn,
+                                selectedStyle = prefs.glyphDeliveryPattern,
+                                intensity = prefs.glyphDeliveryIntensity,
+                                lang = lang,
+                                accent = accent,
+                                tagPrefix = "glyph_delivery",
+                                onSelectStyle = onGlyphDeliveryPatternChange,
+                                onIntensityChange = onGlyphDeliveryIntensityChange,
+                                onTestPreview = {
+                                    onTestGlyphContextPreview(prefs.glyphDeliveryPattern, prefs.glyphDeliveryIntensity)
+                                },
+                            )
+                        }
+                    }
                 }
                 if (showCharge) {
                     item { NothingSectionHeader(title = strings.chargeAlarmHeader, trailing = "${prefs.optimalChargeTargetPercent}%") }
@@ -1396,6 +1613,222 @@ fun BehaviorScreen(
             }
 
             if (showTab3) {
+                if (showFullPanelStudio) {
+                    item {
+                        NothingSectionHeader(
+                            title = strings.fullPanelStudioHeader,
+                            trailing = "${prefs.fullPanelQuickTools.size}/${FullPanelToolCatalog.ALL_TOOLS.size}",
+                        )
+                    }
+
+                    item {
+                        NothingCard(
+                            borderColor = accent.copy(alpha = 0.45f),
+                            modifier = Modifier.testTag("full_panel_studio_card"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(strings.fullPanelStudioTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
+                                    Text(strings.fullPanelStudioSub, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+                                }
+                            }
+
+                            NothingSwitchRow(
+                                title = islandStrings.fullSectionHeaderCount,
+                                checked = prefs.fullPanelShowHeaderCount,
+                                onCheckedChange = onFullPanelShowHeaderCountChange,
+                                testTag = "switch_fp_header_count",
+                            )
+                            NothingSwitchRow(
+                                title = islandStrings.fullSectionSubTabs,
+                                checked = prefs.fullPanelShowSubTabs,
+                                onCheckedChange = onFullPanelShowSubTabsChange,
+                                testTag = "switch_fp_sub_tabs",
+                            )
+                            NothingSwitchRow(
+                                title = islandStrings.fullSectionEventSwitcher,
+                                checked = prefs.fullPanelShowEventSwitcher,
+                                onCheckedChange = onFullPanelShowEventSwitcherChange,
+                                testTag = "switch_fp_event_switcher",
+                            )
+                            NothingSwitchRow(
+                                title = islandStrings.fullSectionPauseBar,
+                                checked = prefs.fullPanelShowPauseBar,
+                                onCheckedChange = onFullPanelShowPauseBarChange,
+                                testTag = "switch_fp_pause_bar",
+                            )
+                            NothingSwitchRow(
+                                title = islandStrings.fullSectionTimerPresets,
+                                checked = prefs.fullPanelShowTimerPresets,
+                                onCheckedChange = onFullPanelShowTimerPresetsChange,
+                                testTag = "switch_fp_timer_presets",
+                            )
+                            NothingSwitchRow(
+                                title = islandStrings.fullSectionQuickTools,
+                                checked = prefs.fullPanelShowQuickTools,
+                                onCheckedChange = onFullPanelShowQuickToolsChange,
+                                testTag = "switch_fp_quick_tools",
+                            )
+
+                            Text(
+                                text = strings.fullPanelTimerDurationsTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = NothingWhite,
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FullPanelToolCatalog.AVAILABLE_TIMER_DURATIONS_SEC.forEach { sec ->
+                                    val selected = sec in prefs.fullPanelTimerPresetsSec
+                                    Surface(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { onToggleFullPanelTimerPresetSec(sec) }
+                                            .testTag("fp_duration_chip_$sec"),
+                                        shape = RoundedCornerShape(50),
+                                        color = if (selected) accent else NothingSurfaceElevated,
+                                        border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = FullPanelToolCatalog.formatDurationChip(sec),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    color = if (selected && accent == NothingWhite) NothingObsidian else NothingWhite,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = strings.fullPanelQuickToolsTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = NothingWhite,
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FullPanelToolCatalog.ALL_TOOLS.forEach { toolId ->
+                                    val selected = toolId in prefs.fullPanelQuickTools
+                                    val slug = toolId.removePrefix("tool:")
+                                    Surface(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { onToggleFullPanelQuickTool(toolId) }
+                                            .testTag("fp_tool_chip_$slug"),
+                                        shape = RoundedCornerShape(50),
+                                        color = if (selected) accent.copy(alpha = 0.2f) else NothingSurfaceElevated,
+                                        border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = FullPanelToolCatalog.labelFor(toolId, lang),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    color = NothingWhite,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (prefs.fullPanelQuickTools.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    prefs.fullPanelQuickTools.forEachIndexed { idx, toolId ->
+                                        val toolLabel = FullPanelToolCatalog.labelFor(toolId, lang)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(NothingSurfaceElevated)
+                                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = "0${idx + 1}",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = DotoFontFamily,
+                                                        color = accent,
+                                                    ),
+                                                )
+                                                Text(
+                                                    text = toolLabel,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = NothingWhite,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Row {
+                                                IconButton(
+                                                    onClick = { onMoveFullPanelQuickTool(idx, idx - 1) },
+                                                    enabled = idx > 0,
+                                                    modifier = Modifier.testTag("fp_tool_left_$idx"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                                        contentDescription = "${strings.moveLeftCd}: $toolLabel",
+                                                        tint = if (idx > 0) NothingWhite else NothingGray.copy(alpha = 0.3f),
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { onMoveFullPanelQuickTool(idx, idx + 1) },
+                                                    enabled = idx < prefs.fullPanelQuickTools.lastIndex,
+                                                    modifier = Modifier.testTag("fp_tool_right_$idx"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                        contentDescription = "${strings.moveRightCd}: $toolLabel",
+                                                        tint = if (idx < prefs.fullPanelQuickTools.lastIndex) NothingWhite else NothingGray.copy(alpha = 0.3f),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = onResetFullPanelDefaults,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("full_panel_reset_button"),
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, NothingBorder),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NothingGrayLight, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(islandStrings.fullEditorResetBtn, color = NothingWhite)
+                            }
+                        }
+                    }
+                }
                 if (showLandscape) {
                     item { NothingSectionHeader(title = strings.landscapeSectionTitle, trailing = strings.landscapeSectionTrailing) }
 
@@ -1412,20 +1845,6 @@ fun BehaviorScreen(
                                 text = prefs.effectiveLandscapeBehavior().description(lang),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = NothingGrayLight,
-                            )
-                            NothingSwitchRow(
-                                title = strings.hideStatusBarLabel,
-                                subtitle = strings.hideStatusBarDesc,
-                                checked = prefs.hideWhenStatusBarHidden,
-                                onCheckedChange = onHideWhenStatusBarHiddenChange,
-                                testTag = "switch_hide_status_bar_hidden",
-                            )
-                            NothingSwitchRow(
-                                title = strings.smartFullscreenLabel,
-                                subtitle = strings.smartFullscreenDesc,
-                                checked = prefs.enableSmartFullscreenSuppression,
-                                onCheckedChange = onSmartFullscreenSuppressionChange,
-                                testTag = "switch_smart_fullscreen_suppression",
                             )
                         }
                     }
@@ -1455,12 +1874,6 @@ fun BehaviorScreen(
                                 onCheckedChange = onHideOnLockscreenChange,
                                 testTag = "switch_hide_lockscreen",
                             )
-                            NothingSwitchRow(
-                                title = strings.systemAlertsLabel,
-                                subtitle = strings.systemAlertsDesc,
-                                checked = prefs.showSystemModeAlerts,
-                                onCheckedChange = onSystemModeAlertsChange,
-                            )
                             NothingSliderRow(
                                 label = strings.autoCollapseLabel,
                                 valueText = strings.secondsFmt(prefs.autoCollapseSec),
@@ -1469,13 +1882,56 @@ fun BehaviorScreen(
                                 steps = 16,
                                 onValueChange = { onAutoCollapseChange(it.roundToInt()) },
                             )
-                            NothingSwitchRow(
-                                title = strings.hideIdleLabel,
-                                subtitle = strings.hideIdleDesc,
-                                checked = prefs.hideWhenIdle,
-                                onCheckedChange = onHideWhenIdleChange,
-                                testTag = "switch_hide_when_idle",
+                        }
+                    }
+                }
+                if (showLandscape || showPrivacy) {
+                    item {
+                        NothingCard(borderColor = if (advancedDisplayExpanded || isFilteredMode) accent.copy(alpha = 0.45f) else NothingBorder) {
+                            BehaviorAdvancedDividerToggle(
+                                title = strings.advancedSectionLabel,
+                                subtitle = strings.advancedDisplaySub,
+                                expanded = advancedDisplayExpanded || isFilteredMode,
+                                accent = accent,
+                                testTag = "behavior_advanced_display_toggle",
+                                onToggle = { advancedDisplayExpanded = !advancedDisplayExpanded },
+                                showTopSpacing = false,
                             )
+                            AnimatedVisibility(
+                                visible = advancedDisplayExpanded || isFilteredMode,
+                                enter = if (reducedMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                                exit = if (reducedMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    NothingSwitchRow(
+                                        title = strings.hideStatusBarLabel,
+                                        subtitle = strings.hideStatusBarDesc,
+                                        checked = prefs.hideWhenStatusBarHidden,
+                                        onCheckedChange = onHideWhenStatusBarHiddenChange,
+                                        testTag = "switch_hide_status_bar_hidden",
+                                    )
+                                    NothingSwitchRow(
+                                        title = strings.smartFullscreenLabel,
+                                        subtitle = strings.smartFullscreenDesc,
+                                        checked = prefs.enableSmartFullscreenSuppression,
+                                        onCheckedChange = onSmartFullscreenSuppressionChange,
+                                        testTag = "switch_smart_fullscreen_suppression",
+                                    )
+                                    NothingSwitchRow(
+                                        title = strings.hideIdleLabel,
+                                        subtitle = strings.hideIdleDesc,
+                                        checked = prefs.hideWhenIdle,
+                                        onCheckedChange = onHideWhenIdleChange,
+                                        testTag = "switch_hide_when_idle",
+                                    )
+                                    NothingSwitchRow(
+                                        title = strings.systemAlertsLabel,
+                                        subtitle = strings.systemAlertsDesc,
+                                        checked = prefs.showSystemModeAlerts,
+                                        onCheckedChange = onSystemModeAlertsChange,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1550,6 +2006,134 @@ fun BehaviorScreen(
 }
 
 @Composable
+private fun BehaviorAdvancedDividerToggle(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    accent: Color,
+    testTag: String,
+    onToggle: () -> Unit,
+    showTopSpacing: Boolean = true,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (showTopSpacing) Modifier.padding(top = 4.dp) else Modifier)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onToggle)
+            .testTag(testTag),
+        shape = RoundedCornerShape(14.dp),
+        color = NothingSurfaceElevated,
+        border = BorderStroke(1.dp, if (expanded) accent.copy(alpha = 0.5f) else NothingBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = NothingWhite)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = NothingGrayLight)
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = title,
+                tint = accent,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GlyphContextPatternSelector(
+    label: String,
+    intensityLabel: String,
+    testBtnLabel: String,
+    selectedStyle: GlyphPatternStyle,
+    intensity: Float,
+    lang: AppLanguage,
+    accent: Color,
+    tagPrefix: String,
+    onSelectStyle: (GlyphPatternStyle) -> Unit,
+    onIntensityChange: (Float) -> Unit,
+    onTestPreview: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = NothingWhite,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = onTestPreview,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_test_$tagPrefix"),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+            ) {
+                Icon(Icons.Rounded.Flare, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(testBtnLabel, style = MaterialTheme.typography.labelSmall, color = NothingWhite)
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GlyphPatternStyle.entries.forEach { style ->
+                val selected = selectedStyle == style
+                Surface(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSelectStyle(style) }
+                        .testTag("${tagPrefix}_${style.name.lowercase()}"),
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) accent else NothingSurfaceElevated,
+                    border = BorderStroke(1.dp, if (selected) accent else NothingBorder),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = style.label(lang),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = if (selected && accent == NothingWhite) NothingObsidian else NothingWhite,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = selectedStyle.description(lang),
+            style = MaterialTheme.typography.bodySmall,
+            color = NothingGrayLight,
+        )
+        NothingSliderRow(
+            label = intensityLabel,
+            valueText = "${(intensity * 100).roundToInt()}%",
+            value = intensity,
+            valueRange = 0.25f..1.0f,
+            onValueChange = onIntensityChange,
+            modifier = Modifier.testTag("${tagPrefix}_intensity"),
+        )
+    }
+}
+
+@Composable
 private fun RecommendedBadge(accent: Color, label: String) {
     Surface(
         shape = RoundedCornerShape(50),
@@ -1615,7 +2199,7 @@ private fun PermissionHintBox(
 }
 
 @Composable
-private fun QuickReplyPresetsEditorDialog(
+internal fun QuickReplyPresetsEditorDialog(
     initialPresets: List<String>,
     language: AppLanguage,
     strings: BehaviorStrings,
@@ -1623,6 +2207,7 @@ private fun QuickReplyPresetsEditorDialog(
     onSave: (List<String>) -> Unit,
 ) {
     val accent = LocalIslandAccent.current
+    val focusManager = LocalFocusManager.current
     val defaults = remember(language) { StandbyShortcutCatalog.defaultQuickReplies(language) }
     var chip1 by remember { mutableStateOf(initialPresets.getOrElse(0) { defaults[0] }) }
     var chip2 by remember { mutableStateOf(initialPresets.getOrElse(1) { defaults[1] }) }
@@ -1630,6 +2215,11 @@ private fun QuickReplyPresetsEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .widthIn(max = 420.dp),
         containerColor = NothingCharcoal,
         titleContentColor = NothingWhite,
         textContentColor = NothingGrayLight,
@@ -1643,37 +2233,123 @@ private fun QuickReplyPresetsEditorDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     text = strings.editorDialogSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = NothingGrayLight,
                 )
-                listOf(
+                val fields = listOf(
                     strings.editorChipLabel(1) to Pair(chip1, { v: String -> chip1 = v }),
                     strings.editorChipLabel(2) to Pair(chip2, { v: String -> chip2 = v }),
                     strings.editorChipLabel(3) to Pair(chip3, { v: String -> chip3 = v }),
-                ).forEach { (label, pair) ->
-                    OutlinedTextField(
-                        value = pair.first,
-                        onValueChange = { if (it.length <= 28) pair.second(it) },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = NothingWhite,
-                            unfocusedTextColor = NothingWhite,
-                            focusedBorderColor = accent,
-                            unfocusedBorderColor = NothingBorder,
-                            focusedLabelColor = accent,
-                            unfocusedLabelColor = NothingGrayLight,
-                        ),
-                    )
+                )
+                fields.forEachIndexed { idx, (label, pair) ->
+                    val isLast = idx == fields.lastIndex
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
+                            )
+                            Text(
+                                text = "${pair.first.length}/28",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = NothingGrayLight,
+                                ),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = pair.first,
+                            onValueChange = { if (it.length <= 28) pair.second(it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                imeAction = if (isLast) ImeAction.Done else ImeAction.Next,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() },
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = NothingWhite,
+                                unfocusedTextColor = NothingWhite,
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = NothingBorder,
+                                focusedContainerColor = NothingSurfaceElevated,
+                                unfocusedContainerColor = NothingSurfaceElevated,
+                            ),
+                        )
+                    }
+                }
+                Text(
+                    text = strings.editorPreviewTitle,
+                    style = MaterialTheme.typography.labelSmall.copy(color = NothingGrayLight),
+                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_reply_editor_preview"),
+                    shape = RoundedCornerShape(22.dp),
+                    color = NothingObsidian,
+                    border = BorderStroke(1.dp, NothingBorder),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val previewChips = listOf(
+                            chip1.trim().ifBlank { defaults[0] },
+                            chip2.trim().ifBlank { defaults[1] },
+                            chip3.trim().ifBlank { defaults[2] },
+                        )
+                        previewChips.forEachIndexed { idx, chipText ->
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .testTag("quick_reply_editor_preview_chip_$idx"),
+                                shape = RoundedCornerShape(50),
+                                color = NothingSurfaceElevated,
+                                border = BorderStroke(1.dp, NothingBorder),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = chipText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            color = NothingWhite,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = { onSave(listOf(chip1, chip2, chip3)) },
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accent,
                     contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite,
@@ -1683,7 +2359,10 @@ private fun QuickReplyPresetsEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(strings.cancelBtn, color = NothingGrayLight)
             }
         },
@@ -1908,7 +2587,10 @@ private fun StandbyShortcutPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
                 Text(strings.closeBtn, color = NothingWhite)
             }
         },

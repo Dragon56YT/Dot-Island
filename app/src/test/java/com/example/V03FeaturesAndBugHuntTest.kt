@@ -188,12 +188,17 @@ class V03FeaturesAndBugHuntTest {
         assertEquals(CapsuleDensity.XL, restored!!.capsuleDensity)
         assertEquals("matrix_cyan", restored.accentColorId)
         assertEquals(LandscapeBehavior.MOVE_SIDE_CUTOUT, restored.landscapeBehavior)
-        assertFalse(restored.hideInLandscapeFullscreen)
         assertFalse(restored.hideWhenStatusBarHidden)
         assertEquals(DismissSwipeBehavior.SNOOZE_10M, restored.dismissSwipeBehavior)
         assertFalse(restored.enableLiquidMetaball)
         assertFalse(restored.enableOtpDetector)
         assertEquals(listOf("escribiendo", "backup"), restored.notificationKeywordFilters)
+
+        // Legacy v0.x JSON using hideInLandscapeFullscreen still migrates cleanly
+        val legacyRestored = PreferencesRepository.importConfigJson(
+            """{"schemaVersion": 2, "hideInLandscapeFullscreen": false}""",
+        )
+        assertEquals(LandscapeBehavior.STAY_TOP, legacyRestored?.landscapeBehavior)
 
         // Malformed JSON returns null cleanly
         assertNull(PreferencesRepository.importConfigJson("{bad json"))

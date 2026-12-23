@@ -79,6 +79,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +90,8 @@ import com.example.core.system.InternalTimerEngine
 import com.example.core.system.InternalTimerSnapshot
 import com.example.core.system.PermissionStatusSnapshot
 import com.example.core.system.RecorderSnapshot
+import com.example.ui.island.DotIslandMotion
+import com.example.ui.island.DotMatrixLedPulse
 import com.example.data.prefs.AnimationProfile
 import com.example.data.prefs.IslandPreferences
 import com.example.domain.model.ClipVaultItem
@@ -367,7 +371,16 @@ fun LabToolsScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(snap.label, style = MaterialTheme.typography.titleSmall, color = NothingWhite)
+                                            Text(
+                                                text = snap.label,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = NothingWhite,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .padding(end = 8.dp),
+                                            )
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1098,19 +1111,16 @@ fun LabToolsScreen(
                         .padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Column {
-                        Text(
-                            text = strings.title,
-                            style = MaterialTheme.typography.displayMedium.copy(
-                                fontFamily = DotoFontFamily,
-                                color = NothingWhite,
-                            ),
-                        )
-                        Text(
-                            text = strings.subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
-                        )
-                    }
+                    LabScreenHeader(
+                        title = strings.title,
+                        subtitle = strings.subtitle,
+                        activeTimers = activeTimers,
+                        accent = accent,
+                        timerCdProvider = strings.activeTimerHeaderCd,
+                        onTimerPillClick = {
+                            scope.launch { listState.animateScrollToItem(0) }
+                        },
+                    )
                     permissionBanner()
                     motionPhysicsPreview()
                 }
@@ -1153,24 +1163,101 @@ fun LabToolsScreen(
             ) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column {
-                            Text(
-                                text = strings.title,
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    fontFamily = DotoFontFamily,
-                                    color = NothingWhite,
-                                ),
-                            )
-                            Text(
-                                text = strings.subtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
-                            )
-                        }
+                        LabScreenHeader(
+                            title = strings.title,
+                            subtitle = strings.subtitle,
+                            activeTimers = activeTimers,
+                            accent = accent,
+                            timerCdProvider = strings.activeTimerHeaderCd,
+                            onTimerPillClick = {
+                                scope.launch { listState.animateScrollToItem(2) }
+                            },
+                        )
                         permissionBanner()
                     }
                 }
                 item { jumpBar(2) }
                 labControlsContent(true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabScreenHeader(
+    title: String,
+    subtitle: String,
+    activeTimers: List<InternalTimerSnapshot>,
+    accent: androidx.compose.ui.graphics.Color,
+    timerCdProvider: (String) -> String,
+    onTimerPillClick: () -> Unit,
+) {
+    val reducedMotion = DotIslandMotion.rememberReducedMotion()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.displayMedium.copy(
+                    fontFamily = DotoFontFamily,
+                    color = NothingWhite,
+                ),
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(color = NothingGrayLight),
+            )
+        }
+        val primary = activeTimers.firstOrNull()
+        if (primary != null) {
+            val formatted = InternalTimerEngine.formatDuration(primary.currentMs)
+            val pillLabel = if (activeTimers.size > 1) {
+                "$formatted +${activeTimers.size - 1}"
+            } else {
+                formatted
+            }
+            val cd = timerCdProvider(pillLabel)
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onTimerPillClick)
+                    .semantics(mergeDescendants = true) { contentDescription = cd }
+                    .testTag("lab_header_active_timer_pill"),
+                shape = RoundedCornerShape(50),
+                color = accent.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.72f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DotMatrixLedPulse(
+                        color = accent,
+                        isPulsing = primary.isRunning && !reducedMotion,
+                        showHalo = false,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = NothingWhite,
+                        ),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

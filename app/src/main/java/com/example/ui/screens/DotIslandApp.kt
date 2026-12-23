@@ -75,6 +75,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -189,6 +193,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                 onImportConfigJson = viewModel::importConfigJson,
                 configTransferStatus = configTransferStatus,
                 onSetConfigTransferStatus = viewModel::setConfigTransferStatus,
+                onCompleteWithPreset = viewModel::completeOnboarding,
             )
             return@DotIslandTheme
         }
@@ -197,9 +202,10 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route ?: NavRoutes.HOME
 
-        val customRulesCount = remember(prefs.appNotificationRules, prefs.blockedNotificationPackages) {
+        val customRulesCount = remember(prefs.appNotificationRules, prefs.blockedNotificationPackages, prefs.appGlyphPatterns) {
             (prefs.appNotificationRules.filterValues { it != AppNotificationRule.FOLLOW_GLOBAL }.keys +
-                prefs.blockedNotificationPackages).distinct().size
+                prefs.blockedNotificationPackages +
+                prefs.appGlyphPatterns.keys).distinct().size
         }
 
         val navigateTopTab: (String) -> Unit = { route ->
@@ -319,7 +325,6 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                                 onNavigateAppearance = { navigateTopTab(NavRoutes.APPEARANCE) },
                                 onNavigateBehavior = { navigateTopTab(NavRoutes.BEHAVIOR) },
                                 onQuickPauseCapsule15m = { viewModel.pauseCapsule(15) },
-                                onTriggerQuickDemo = viewModel::triggerMusicPlusNotifDemo,
                             )
                         }
 
@@ -450,6 +455,23 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             onContextSmartGesturesChange = viewModel::setEnableContextSmartGestures,
                             onSmartFullscreenSuppressionChange = viewModel::setEnableSmartFullscreenSuppression,
                             onShareShelfChange = viewModel::setEnableShareShelf,
+                            onGlyphCallPatternChange = viewModel::setGlyphCallPattern,
+                            onGlyphCallIntensityChange = viewModel::setGlyphCallIntensity,
+                            onGlyphVipPatternChange = viewModel::setGlyphVipPattern,
+                            onGlyphVipIntensityChange = viewModel::setGlyphVipIntensity,
+                            onGlyphDeliveryPatternChange = viewModel::setGlyphDeliveryPattern,
+                            onGlyphDeliveryIntensityChange = viewModel::setGlyphDeliveryIntensity,
+                            onTestGlyphContextPreview = viewModel::testGlyphPatternPreview,
+                            onFullPanelShowHeaderCountChange = viewModel::setFullPanelShowHeaderCount,
+                            onFullPanelShowSubTabsChange = viewModel::setFullPanelShowSubTabs,
+                            onFullPanelShowEventSwitcherChange = viewModel::setFullPanelShowEventSwitcher,
+                            onFullPanelShowPauseBarChange = viewModel::setFullPanelShowPauseBar,
+                            onFullPanelShowTimerPresetsChange = viewModel::setFullPanelShowTimerPresets,
+                            onFullPanelShowQuickToolsChange = viewModel::setFullPanelShowQuickTools,
+                            onToggleFullPanelTimerPresetSec = viewModel::toggleFullPanelTimerPresetSec,
+                            onToggleFullPanelQuickTool = viewModel::toggleFullPanelQuickTool,
+                            onMoveFullPanelQuickTool = viewModel::moveFullPanelQuickTool,
+                            onResetFullPanelDefaults = viewModel::resetFullPanelDefaults,
                         )
                     }
 
@@ -467,6 +489,7 @@ fun DotIslandApp(viewModel: DotIslandViewModel) {
                             contentPadding = innerPadding,
                             onSetAppCapsuleProfile = viewModel::setAppCapsuleProfile,
                             isExpandedLayout = isExpandedLayout,
+                            onSetAppGlyphPattern = viewModel::setAppGlyphPattern,
                         )
                     }
 
@@ -868,6 +891,7 @@ internal fun OtaUpdatePromptDialog(
                                             onClick = { onSaveApkToDownloads(apkFile, otaDownloadState.versionName) },
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("ota_dialog_save_apk"),
                                             shape = RoundedCornerShape(50),
                                             border = BorderStroke(1.dp, NothingEmerald.copy(alpha = 0.7f)),
@@ -878,6 +902,7 @@ internal fun OtaUpdatePromptDialog(
                                             onClick = { onShareApk(apkFile, otaDownloadState.versionName) },
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("ota_dialog_share_apk"),
                                             shape = RoundedCornerShape(50),
                                             border = BorderStroke(1.dp, NothingBorder),
@@ -890,6 +915,7 @@ internal fun OtaUpdatePromptDialog(
                                             onClick = onUninstallCurrentApp,
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("ota_dialog_uninstall_app"),
                                             shape = RoundedCornerShape(50),
                                             border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.75f)),
@@ -900,6 +926,7 @@ internal fun OtaUpdatePromptDialog(
                                             onClick = { onForceInstallApk(apkFile) },
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("ota_dialog_force_install"),
                                             shape = RoundedCornerShape(50),
                                             border = BorderStroke(1.dp, NothingBorder),
@@ -935,13 +962,17 @@ internal fun OtaUpdatePromptDialog(
         confirmButton = {
             when (otaDownloadState) {
                 is OtaDownloadState.Downloading, OtaDownloadState.Verifying -> {
-                    TextButton(onClick = onDismissOnly) {
+                    TextButton(
+                        onClick = onDismissOnly,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(otaStrings.dialogHideBtn, color = NothingGrayLight)
                     }
                 }
                 is OtaDownloadState.PermissionRequired -> {
                     Button(
                         onClick = { GitHubUpdateChecker.openUnknownSourcesSettings(context) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                     ) {
                         Text(otaStrings.dialogAllowAndInstallBtn)
@@ -950,6 +981,7 @@ internal fun OtaUpdatePromptDialog(
                 is OtaDownloadState.ReadyToInstall -> {
                     Button(
                         onClick = { onRetryInstall(otaDownloadState.apkFile) },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                     ) {
                         Text(otaStrings.dialogInstallApkBtn)
@@ -958,6 +990,7 @@ internal fun OtaUpdatePromptDialog(
                 is OtaDownloadState.SignatureMismatch -> {
                     Button(
                         onClick = onOpenBackup,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (accent == NothingWhite) NothingObsidian else NothingWhite),
                     ) {
                         Text(otaStrings.dialogBackupJsonBtn)
@@ -966,7 +999,9 @@ internal fun OtaUpdatePromptDialog(
                 else -> {
                     Button(
                         onClick = onInstallNow,
-                        modifier = Modifier.testTag("ota_dialog_install_now"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("ota_dialog_install_now"),
                         colors = ButtonDefaults.buttonColors(containerColor = NothingEmerald, contentColor = NothingObsidian),
                     ) {
                         Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -987,13 +1022,16 @@ internal fun OtaUpdatePromptDialog(
                                     update.directApkUrl ?: update.releaseUrl,
                                 )
                             },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(otaStrings.dialogBrowserBtn, color = NothingGrayLight)
                         }
                     }
                     TextButton(
                         onClick = onLater,
-                        modifier = Modifier.testTag("ota_dialog_later"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("ota_dialog_later"),
                     ) {
                         Text(otaStrings.dialogLaterBtn, color = NothingGrayLight)
                     }
@@ -1086,9 +1124,14 @@ private fun NothingBottomNavigationBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag(tab.testTag)
                             .clip(RoundedCornerShape(24.dp))
                             .background(if (selected) accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .semantics {
+                                this.selected = selected
+                                role = Role.Tab
+                            }
                             .clickable { onSelectRoute(tab.route) }
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

@@ -134,7 +134,6 @@ import com.example.ui.theme.LocalIslandAccent
 import com.example.ui.theme.NothingBorder
 import com.example.ui.theme.NothingCharcoal
 import com.example.ui.theme.NothingEmerald
-import com.example.ui.theme.NothingGray
 import com.example.ui.theme.NothingGrayLight
 import com.example.ui.theme.NothingObsidian
 import com.example.ui.theme.NothingRed
@@ -304,14 +303,15 @@ fun PermissionsScreen(
     fun matchesQuery(vararg texts: String): Boolean =
         !isSearching || texts.any { it.contains(q, ignoreCase = true) }
 
+    val showMicPermission = prefs.enableAudioRecorderModule || prefs.enableRealAudioVisualizer
     val hasPendingOptional = !permissions.dndPolicyGranted ||
         !permissions.writeSettingsGranted ||
-        !permissions.recordAudioGranted ||
+        (showMicPermission && !permissions.recordAudioGranted) ||
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.postNotificationsGranted) ||
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !permissions.bluetoothConnectGranted)
     val hasGrantedOptional = permissions.dndPolicyGranted ||
         permissions.writeSettingsGranted ||
-        permissions.recordAudioGranted ||
+        (showMicPermission && permissions.recordAudioGranted) ||
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && permissions.postNotificationsGranted) ||
         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && permissions.bluetoothConnectGranted)
 
@@ -368,8 +368,8 @@ fun PermissionsScreen(
         strings.permPostNotifTitle,
         strings.permBtTitle,
         strings.permWriteTitle,
-        strings.permAudioTitle,
-        "dnd", "bluetooth", "mic", "audio", "brightness",
+        if (showMicPermission) strings.permAudioTitle else "",
+        if (showMicPermission) "dnd bluetooth mic audio brightness" else "dnd bluetooth brightness",
     )
     val showBackupOta = (quickFilter == SystemQuickFilter.ALL || quickFilter == SystemQuickFilter.TOOLS) &&
         matchesQuery(
@@ -1174,16 +1174,18 @@ private fun LazyListScope.rightPaneSystemItems(
             )
         }
 
-        item {
-            PermissionAuditCard(
-                title = strings.permAudioTitle,
-                description = strings.permAudioDesc,
-                granted = permissions.recordAudioGranted,
-                icon = Icons.Rounded.Mic,
-                actionLabel = strings.permAudioBtn,
-                strings = strings,
-                onAction = onRequestMic,
-            )
+        if (prefs.enableAudioRecorderModule || prefs.enableRealAudioVisualizer) {
+            item {
+                PermissionAuditCard(
+                    title = strings.permAudioTitle,
+                    description = strings.permAudioDesc,
+                    granted = permissions.recordAudioGranted,
+                    icon = Icons.Rounded.Mic,
+                    actionLabel = strings.permAudioBtn,
+                    strings = strings,
+                    onAction = onRequestMic,
+                )
+            }
         }
     }
 
@@ -1197,7 +1199,7 @@ private fun LazyListScope.rightPaneSystemItems(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = accent)
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(strings.backupTitle, style = MaterialTheme.typography.titleMedium, color = NothingWhite)
                         Text(
                             text = strings.otaBackupDesc(installedCertShort),
@@ -2181,7 +2183,7 @@ private fun PermissionAuditCard(
             Icon(
                 imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = if (granted) strings.grantedTag else strings.pendingTag,
-                tint = if (granted) NothingEmerald else NothingGray,
+                tint = if (granted) NothingEmerald else NothingGrayLight.copy(alpha = 0.72f),
             )
         }
         Row(

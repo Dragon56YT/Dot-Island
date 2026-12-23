@@ -7,18 +7,18 @@
 **A native Dynamic Island, Android 16 Live Updates & Glyph Sync capsule for Nothing OS & Android.**  
 Turn your camera punch-hole into an interactive, physics-driven hub for calls, music & synced lyrics, timers, 2FA codes, Live Updates, Share Shelf pins, voice notes, and rear Glyph LEDs — **100% on-device, zero telemetry, no accounts.**
 
-[![Version](https://img.shields.io/badge/version-v1.3.2%20(Build%209)-D71921?style=for-the-badge)](https://github.com/Dragon56YT/Dot-Island/releases)
+[![Version](https://img.shields.io/badge/version-v1.4%20(Build%2010)-D71921?style=for-the-badge)](https://github.com/Dragon56YT/Dot-Island/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20M3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Android](https://img.shields.io/badge/Android-SDK%2024%20→%2036%20(Android%2016)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://developer.android.com)
-[![Tests](https://img.shields.io/badge/Tests-21%20Suites%20%2F%20178%20Passing-0A84FF?style=for-the-badge)](#-local-build--test-commands)
+[![Tests](https://img.shields.io/badge/Tests-25%20Suites%20%2F%20208%20Tests-0A84FF?style=for-the-badge)](#-local-build--test-commands)
 [![Languages](https://img.shields.io/badge/Languages-6%20Built--in-111111?style=for-the-badge)](#-community-translations-i18n)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-white?style=for-the-badge)](LICENSE)
 
-[**Download v1.3.2 APK**](https://github.com/Dragon56YT/Dot-Island/releases/tag/v1.3.2) · [**All Releases**](https://github.com/Dragon56YT/Dot-Island/releases) · [**Build Manually**](https://github.com/Dragon56YT/Dot-Island/actions/workflows/build-apk.yml) · [**Report a Bug**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=bug_report.yml) · [**Request Feature**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=feature_request.yml)
+[**Download v1.4 APK**](https://github.com/Dragon56YT/Dot-Island/releases/tag/v1.4) · [**All Releases**](https://github.com/Dragon56YT/Dot-Island/releases) · [**Build Manually**](https://github.com/Dragon56YT/Dot-Island/actions/workflows/build-apk.yml) · [**Report a Bug**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=bug_report.yml) · [**Request Feature**](https://github.com/Dragon56YT/Dot-Island/issues/new?template=feature_request.yml)
 
 ---
 
-[What is Dot Island?](#-what-is-dot-island) · [What's New in v1.3.2](#-whats-new-in-v132) · [Feature Tour](#-feature-tour) · [Install & Permissions](#-installation--android-1416-setup) · [Languages](#-community-translations-i18n) · [Changelog](#-changelog) · [Developer Guide](#-developer--architecture-guide)
+[What is Dot Island?](#-what-is-dot-island) · [What's New in v1.4](#-whats-new-in-v14) · [Feature Tour](#-feature-tour) · [Install & Permissions](#-installation--android-1416-setup) · [Languages](#-community-translations-i18n) · [Changelog](#-changelog) · [Developer Guide](#-developer--architecture-guide)
 
 </div>
 
@@ -36,15 +36,18 @@ Turn your camera punch-hole into an interactive, physics-driven hub for calls, m
 
 ---
 
-## What's New in v1.3.2
+## What's New in v1.4
 
-> Battery, fluidity & OTA key-migration update building on **v1.3.1 (Build 8)** and **v1.3 (Build 7)**. See the full [**v1.2 → v1.3.2 changelog**](#-changelog) or [**CHANGELOG.md**](CHANGELOG.md).
+> Full-Panel Studio, differentiated Glyph patterns, 1-tap onboarding profiles, cleaner Nothing OS UX & modular architecture building on **v1.3.2 (Build 9)**. See [**CHANGELOG.md**](CHANGELOG.md) for the complete history.
 
-- **Ultra-Low-Power Backend & Smoother Animations (v1.3.2):** Eliminated unnecessary background work using `ConnectivityManager.NetworkCallback` with `1.5s → 4s` adaptive network polling, paused the media ticker while compact or screen-off, moved audio equalizer updates to a deadband-filtered flow, eliminated overlay layout churn on 1s ticks via distinct slices, and deferred app-icon Binder lookups until notifications pass all filters.
-- **OTA Signature Diagnostics & 1-Tap Migration (v1.3.2):** Shows the **full copyable SHA-256 certificate** + compatibility badge (*GitHub OTA Compatible ✓* vs. *External / AI Studio Key*), warns *before* download if keys differ, adds **1-tap Backup JSON + Save APK to Downloads** on mismatch, and places **Restore JSON Backup** right on Onboarding Step 0.
-- **Localized First-Entry Welcome Feedback Prompt (v1.3.2):** Greets every user once upon entering the main dashboard with a localized feedback & feature-ideas prompt across all 6 languages (`EN`, `ES`, `PT-BR`, `FR`, `DE`, `IT`).
-- **v1.3.2 Stability & Security Hardening (10 Fixes):** Fixed audio recorder `MediaPlayer` leak/stop cleanup, reversed horizontal swipe media track direction, non-responsive Full Panel lyrics/history/timer-rename chips, missing JSON backup status when falling back to APK Share, OTA HTTPS/host enforcement + cancellation handling, zero-flash overlay initial attach + `IDLE_HIDDEN` sync, fast-charging state preservation, early notification noise filtering, Quick Settings Tile DataStore race + coroutine `isActive` guards, and error-banner styling on Onboarding Step 0.
-- **Overlay Stability & Zero-Flicker Hotfix (v1.3.1):** Eliminated app-launch capsule flickering and spontaneous disappearances (`AccessibilityEvent.isFullScreen` removal, transient window filtering, and `WindowInsets.Type.statusBars()` stability fixes).
+- **Full Panel Studio ("Touch Everything"):** Toggle every strip inside the expanded Full Panel (**active count badge, sub-tabs, event switcher, pause bar, timer presets strip, quick tools row**), customize duration chips (`1m`, `3m`, `5m`, `10m`, `15m`, `25m`, `45m`), pick and reorder up to 4 quick tools (`Focus`, `Torch`, `SOS`, `Rec`, `Clip`, `DND`, `Setup`, `Hide`), or edit inline right from the floating capsule (`Tune` icon).
+- **Differentiated Rear Glyph Patterns & Per-App Overrides (`GlyphSyncController`):** Independently configure pulse pattern (`Single Pulse`, `Double Blink`, `Sequential Wave`, `Soft Breath`, `Urgent Strobe`) and LED intensity (`25%–100%`) for **Incoming Calls**, **VIP Messages & Alerts**, and **Deliveries & Timers**, plus override the Glyph pattern per app in **Apps**.
+- **1-Tap Onboarding Setup Presets:** Pick your starting profile on Onboarding Step 2 — **Minimal** (ultra-light pill), **Media & Calls** (balanced daily driver), or **Full Experience** (equalizer, live network speed, voice recorder, metaball).
+- **Cleaner Home, Lighter Screens & Modular Optional Packs:** Removed duplicate demo triggers from **Home** (keeping all demos in **Lab**), tucked niche experimental switches behind collapsible **"Advanced / Experimental"** accordions in **Design** and **Behavior**, defaulted **Network Speed Monitor** & **Voice Recorder** to off until toggled, and hid `RECORD_AUDIO` from **System** unless an audio module is enabled.
+- **Modularized Capsule & Android 14–17 API Modernization:** Split the ~4,600-line `DotIslandComposable.kt` into dedicated components (`CompactCapsule`, `ExpandedMediaCard`, `ExpandedCallCard`, `ExpandedTimerCard`, `ExpandedNotificationCard`, `FullPanelContent`, `SharedCapsuleComponents`), removed legacy `hideInLandscapeFullscreen` field (keeping read-only schema v7 migration), and replaced deprecated transition/window/test APIs.
+- **UX Polish & QoL Upgrade:** Added Messaging/Custom quick filter chips, 1-tap empty-search reset, and haptic Glyph pattern previews in **Apps**; live chip preview + ephemeral saved confirmation in the **Quick Reply** editor; subtle preview highlight when tuning geometry/glass sliders in **Design**; active timer summary pill in **Lab**; **Copy Latest** / per-row copy in recent notification history; `48dp` modal touch targets; IME `Search`/`Done` actions; overflow/truncation guards; and TalkBack tab semantics.
+- **Stability Hardening (13 Bug Hunt Fixes + 4 Overlay / Android 17 Guards):** Fixed clip self-recapture, same-second recording overwrites, null JSON rule wipes, notification dismissal on failed launch/action, Doze capsule-pause expiry, cold-start preferences sync, fractional `ProgressStyle` points, Quick Settings tile races, `setTorchStrengthLevel` return values, `FullPanelContent` transition snapshots, paused external timers, `-30dp..32dp` vertical calibration alignment, and API 36 activity-start guards; plus safe `OverlayWindowHost` detach-before-destroy ordering, guarded `startForeground()`, accurate `WAITING_ACCESSIBILITY_BIND`/`STOPPED` status reporting, and narrow-width/NaN-safe progress markers.
+- **v1.3.2 → v1.3.1 Highlights Included:** Event-driven `NetworkCallback`, deadband equalizer flow, `LayoutPrefsSlice`/`LayoutStateSlice` overlay optimization, OTA SHA-256 diagnostics + 1-tap JSON+APK migration, zero-flicker `AccessibilityService` + `WindowInsets` fix, Android 16 `ProgressStyle`, 3-line synced lyrics, and Share Sheet Shelf.
 
 - **Android 16 Live Updates (`Notification.ProgressStyle`) & Segmented Progress:** Parses native API 36 segmented bars, milestone dots, and indeterminate progress from deliveries, rides, downloads, and system updates — rendered inside the capsule and mirrored to the rear **Nothing Glyph Progress Bar**.
 - **1-Tap Timer Presets, Inline Rename & Repeat Last:** Launch **`1m` / `5m` / `10m` / `25m`** timers directly from the Full Panel, rename running or finished timers inline (with localized quick chips like *Pasta / Oven / Coffee*), **+5m Snooze / Silence** finished alerts, or **Repeat Last Timer** in one tap.
@@ -95,14 +98,14 @@ Turn your camera punch-hole into an interactive, physics-driven hub for calls, m
 - **Plugin Packs:** Independently toggle background engines (*Calls, Navigation, Media, Live Activities, Timers, Voice Recorder, Battery & Bluetooth, Network Speed*).
 - **Searchable Per-App Accordion & Auto-Layout Profiles:** Collapsible per-app rule cards (`AppsScreen`) with **Global / Solo Island / Blocked** rules, **VIP** toggles, and per-app capsule profiles (**Follow Global**, **Hide in App**, **Mini Capsule**, **Full Visualizer**).
 - **Tablet & Foldable Two-Pane UI:** Uses `WindowSizeClass` for side `NavigationRail` and dual-pane `Calibrator` / `LabTools` layouts on `Expanded` screens.
-- **System, Schema v6 JSON Backup, Diagnostics & Secure OTA:** Export/import full settings JSON (strictly bounded, excluding tokens), inspect the live **Quick Diagnostics Snapshot**, copy Markdown **Support Diagnostics**, and update safely via **GitHub OTA** with SHA-256 + signing-cert checks.
+- **System, Schema v7 JSON Backup, Diagnostics & Secure OTA:** Export/import full settings JSON (strictly bounded, excluding tokens), inspect the live **Quick Diagnostics Snapshot**, copy Markdown **Support Diagnostics**, and update safely via **GitHub OTA** with SHA-256 + signing-cert checks.
 
 ---
 
 ## Installation & Android 14–16 Setup
 
-1. Download `DotIsland-v1.3.2.apk` (and optional `.sha256`) from [**Releases (v1.3.2)**](https://github.com/Dragon56YT/Dot-Island/releases/tag/v1.3.2).
-2. *(Optional)* Verify file integrity: `sha256sum -c DotIsland-v1.3.2.apk.sha256`
+1. Download `DotIsland-v1.4.apk` (and optional `.sha256`) from [**Releases (v1.4)**](https://github.com/Dragon56YT/Dot-Island/releases/tag/v1.4).
+2. *(Optional)* Verify file integrity: `sha256sum -c DotIsland-v1.4.apk.sha256`
 3. Install the APK and open **Dot Island** — follow the **Onboarding Wizard** (or tap **Restore JSON Backup** directly on Step 0).
 
 ### Android 14–16 Notice: "Allow Restricted Settings"
@@ -111,13 +114,13 @@ Android restricts **Accessibility** and **Notification Listener** permissions on
 2. Tap the **⋮** menu (top-right) → **Allow restricted settings**.
 3. Return to **Dot Island → System** and grant **Above Status Bar (Accessibility)** and **Notification Access**.
 
-> **Switching signing keys?** If you previously installed an APK from AI Studio or a local build with a different keystore, tap **Backup JSON + Save APK** in the OTA dialog (or **System**) → **Uninstall App** → install `DotIsland-v1.3.2.apk` from your Downloads folder → tap **Restore JSON Backup** on Step 0. Sticking to GitHub Releases from then on keeps every future OTA update seamless.
+> **Switching signing keys?** If you previously installed an APK from AI Studio or a local build with a different keystore, tap **Backup JSON + Save APK** in the OTA dialog (or **System**) → **Uninstall App** → install `DotIsland-v1.4.apk` from your Downloads folder → tap **Restore JSON Backup** on Step 0. Sticking to GitHub Releases from then on keeps every future OTA update seamless.
 
 ---
 
 ## Community Translations (i18n)
 
-Dot Island v1.3.2 includes **6 built-in languages** across the entire UI, floating capsule, dates, quick replies, timer rename presets, and keyword presets:
+Dot Island v1.4 includes **6 built-in languages** across the entire UI, floating capsule, dates, quick replies, timer rename presets, and keyword presets:
 
 | Language | Code | Catalog File | Status |
 | :--- | :---: | :--- | :---: |
@@ -137,6 +140,19 @@ Dot Island v1.3.2 includes **6 built-in languages** across the entire UI, floati
 > Full release history is also tracked in [**CHANGELOG.md**](CHANGELOG.md).
 
 <details open>
+<summary><b>v1.4 (Build 10) — Full Panel Studio, Differentiated Glyph Patterns, Onboarding Presets & Modular UX</b></summary>
+
+- **Full Panel Studio & Inline Layout Editor:** Toggle individual Full Panel strips (`Header Count`, `Sub-Tabs`, `Event Switcher`, `Pause Bar`, `Timer Presets`, `Quick Tools`), pick timer duration chips, toggle & reorder quick tools, and edit right from the capsule or **Behavior → Full Panel Studio**.
+- **Differentiated Rear Glyph Patterns:** Custom pattern (`Single Pulse`, `Double Blink`, `Sequential Wave`, `Soft Breath`, `Urgent Strobe`) and intensity (`25%–100%`) per event context (**Calls**, **VIP Messages**, **Deliveries & Timers**) plus per-app pattern overrides in **Apps**.
+- **1-Tap Onboarding Setup Presets:** Choose **Minimal**, **Media & Calls**, or **Full Experience** during onboarding.
+- **Cleaner Home & Collapsible Accordions:** Removed duplicate quick demos from **Home** (kept in **Lab**), collapsed advanced options under **"Advanced / Experimental"** accordions in **Design** & **Behavior**, defaulted niche packs (`NetworkSpeedMonitor`, `AudioRecorderModule`) to disabled, and conditionally gated `RECORD_AUDIO` in **System**.
+- **Modular Capsule Refactor & API Cleanup:** Split `DotIslandComposable.kt` into dedicated components (`CompactCapsule`, `ExpandedMediaCard`, `ExpandedCallCard`, `ExpandedTimerCard`, `ExpandedNotificationCard`, `FullPanelContent`, `SharedCapsuleComponents`), removed legacy `hideInLandscapeFullscreen` field (keeping schema `v7` JSON read migration), and updated deprecated APIs.
+- **UX Polish & QoL Pass:** Quick category chips (`Messaging` / `Custom`), 1-tap search reset, and Glyph haptic previews in **Apps**; live chip preview + saved banner in the **Quick Reply** editor; brief preview border highlight when adjusting geometry/glass sliders; active timer pill in **Lab** header; **Copy Latest** / per-row copy for unredacted notification history; `48dp` dialog touch targets; IME `Search`/`Done` actions; truncation guards; and TalkBack tab semantics.
+- **13 Bug Hunt Fixes + 4 Overlay / Android 17 Stability Guards:** Fixed clip vault self-recapture (`BUG-001`), same-second recording overwrite (`BUG-002`), JSON null rule wipe & untrimmed keys (`BUG-003`), lost notification on failed launch/action (`BUG-004`), Doze capsule pause stuck (`BUG-005`), cold-start prefs race (`BUG-006`), fractional `ProgressStyle` weights (`BUG-007`), Quick Settings tile race (`BUG-008`), `setTorchStrengthLevel` return value (`BUG-009`), `FullPanelContent` exit-transition snapshot (`BUG-010`), paused external timer retention (`BUG-011`), `-30dp..32dp` vertical calibration range (`BUG-012`), and API 36 `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE` guard (`BUG-016`); plus safe detach-before-`DESTROYED` ordering in `OverlayWindowHost`, `runCatching` `startForeground()` handling in `DotIslandOverlayService`, accurate `WAITING_ACCESSIBILITY_BIND`/`STOPPED` diagnostics instead of false `ACTIVE_STANDARD`, and narrow/NaN-safe milestone marker math in `DotMatrixComponents`.
+
+</details>
+
+<details>
 <summary><b>v1.3.2 (Build 9) — Performance, Battery Discipline, OTA Signing UX, Welcome Prompt & 10 Bug-Hunt Fixes</b></summary>
 
 - **Backend Battery & Fluidity Optimizations:** Switched `NetworkSpeedMonitor` to `ConnectivityManager.NetworkCallback` with `1.5s → 4s` adaptive backoff and duplicate filtering; paused `MediaSessionMonitor` ticks while compact or screen-off; isolated `audioVisualizerBandsFlow` with a `0.015f` deadband; added distinct `LayoutPrefsSlice`/`LayoutStateSlice` in `OverlayWindowHost`; skipped sub-second timer `StateFlow` churn; and deferred notification `resolveAppIcon()` lookups until post-filter events.
@@ -222,14 +238,14 @@ app/src/main/java/com/example/
 │                                  # SystemBroadcastMonitor, NetworkSpeedMonitor, GlyphSyncController,
 │                                  # DeviceCutoutCalibrator, GitHubUpdateChecker, LiveActivityParser,
 │                                  # OtpCodeExtractor, DiagnosticsFormatter, InstalledAppsRepository
-├── data/prefs/                    # IslandPreferences + PreferencesRepository (DataStore + schema v6 JSON)
+├── data/prefs/                    # IslandPreferences + PreferencesRepository (DataStore + schema v7 JSON)
 ├── domain/model/                  # Immutable IslandState, IslandStage, IslandEvent sealed classes
 ├── overlay/                       # OverlayWindowHost, OverlayPositionCalculator, AccessibilityService,
 │                                  # OverlayService, IslandActionDispatcher, DotIslandTileService, VoiceReplyActivity
 └── ui/
     ├── i18n/                      # AppLanguage + AppStrings + EN/ES/PT-BR/FR/DE/IT catalogs
-    ├── island/                    # DotIslandCapsule, CompactSplitCapsule, DotIslandMotion, DotMatrixComponents,
-    │                              # LiveActivityCards, QuickReplySection, ClipVaultPanelCard, RecordingsHistoryCard, StandbyShortcutsCard
+    ├── island/                    # DotIslandCapsule, CompactCapsule, Expanded*Card, FullPanelContent,
+    │                              # SharedCapsuleComponents, CompactSplitCapsule, DotIslandMotion, DotMatrixComponents
     ├── screens/                   # Home, Appearance, Behavior, Apps, LabTools, Calibrator, Permissions, Onboarding
     ├── components/                # UnifiedIslandPreviewBezel, Nothing dot-matrix cards, sliders, chips, PermissionWizardCard
     ├── theme/                     # Theme, Color, Doto/SpaceGrotesk/JetBrainsMono typography
@@ -243,7 +259,7 @@ app/src/main/java/com/example/
   1. Checks release asset `digest` (`sha256:...`), `.sha256` binary asset, and **APK SHA-256** lines in release notes (ignoring signing-certificate fingerprints) and preserves `expectedFileSha256` across permission retries.
   2. Enforces **HTTPS** on all API calls, downloads, and HTTP redirects (`isTrustedHttpsUrl`).
   3. Validates ZIP/APK header magic, `packageName`, downgrade protection (`versionCode`), and certificate compatibility across key rotations (`PackageInfo` + `JarFile` fallback) with recovery actions (*Save to Downloads* / *Share APK* / *Uninstall App* / *Try Installer* / *Backup JSON*).
-- **State & Persistence (`PreferencesRepository`):** Thread-safe Jetpack DataStore preferences with schema **v6** JSON import/export that clamps numeric bounds (`safeJsonFloat`, `coerceIn`), caps collection lengths, filters `JSONObject.NULL`, and strips sensitive fields (`githubUpdateToken`).
+- **State & Persistence (`PreferencesRepository`):** Thread-safe Jetpack DataStore preferences with schema **v7** JSON import/export that clamps numeric bounds (`safeJsonFloat`, `coerceIn`), caps collection lengths, filters `JSONObject.NULL`, and strips sensitive fields (`githubUpdateToken`).
 
 ### Local Build & Test Commands
 
@@ -253,7 +269,7 @@ Requires **JDK 21** and **Android SDK 36** (`ANDROID_SDK_ROOT` configured, witho
 # Build Debug APK
 ./gradlew :app:assembleDebug --no-daemon
 
-# Run all 21 JVM & Robolectric test suites (Core, v1.3/v1.3.1/v1.3.2 Features, Privacy, OTA, i18n, UI, Stability & Performance regressions)
+# Run all 25 JVM & Robolectric test suites (Core, v1.3–v1.4 Features, QoL, Privacy, OTA, i18n, UI, Stability & Overlay Crash Guards)
 ./gradlew :app:testDebugUnitTest --max-workers=1 --no-daemon
 
 # Run Android Lint verification
@@ -264,14 +280,14 @@ Requires **JDK 21** and **Android SDK 36** (`ANDROID_SDK_ROOT` configured, witho
 
 Releases are triggered manually (no unintended CI runs on every push):
 1. Open [**Actions → Build Dot Island APK (Manual) → Run workflow**](https://github.com/Dragon56YT/Dot-Island/actions/workflows/build-apk.yml).
-2. Set **`version_name`** (e.g. `1.3.2`), optional **`version_code`**, **`build_mode`** (`auto` / `debug` / `release`), **`run_tests`**, **`publish_release`**, and custom **`release_notes`**.
+2. Set **`version_name`** (e.g. `1.4`), optional **`version_code`**, **`build_mode`** (`auto` / `debug` / `release`), **`run_tests`**, **`publish_release`**, and custom **`release_notes`**.
 3. Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` (alias `upload`) in **Repository Secrets** for release signing; otherwise the workflow signs with the consistent repository `debug.keystore.base64` so OTA updates preserve signature continuity.
 
 ---
 
 ## Feedback, Ideas & Support
 
-Dot Island is built independently with community input! If you spot a bug, have an alignment preset for your phone, or want to suggest features for **v1.4 / v2.0**, please open an issue using the templates in [**Issues**](https://github.com/Dragon56YT/Dot-Island/issues) (and attach **System → Copy Diagnostics** for bug reports).
+Dot Island is built independently with community input! If you spot a bug, have an alignment preset for your phone, or want to suggest features for **v1.5 / v2.0**, please open an issue using the templates in [**Issues**](https://github.com/Dragon56YT/Dot-Island/issues) (and attach **System → Copy Diagnostics** for bug reports).
 
 ---
 

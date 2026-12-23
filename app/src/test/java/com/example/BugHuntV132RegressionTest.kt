@@ -436,18 +436,13 @@ class BugHuntV132RegressionTest {
                     .setGroupSummary(true)
                     .setGroup("downloads")
                     .build()
-                val sumSbn = StatusBarNotification(
-                    "com.example.dl",
-                    "com.example.dl",
-                    1,
-                    "sum",
-                    Process.myUid(),
-                    Process.myPid(),
-                    0,
-                    groupSummaryProgress,
-                    UserHandle.getUserHandleForUid(Process.myUid()),
-                    System.currentTimeMillis(),
+                @Suppress("DEPRECATION")
+                fun testSbn(pkg: String, id: Int, tag: String, n: Notification) = StatusBarNotification(
+                    pkg, pkg, id, tag,
+                    Process.myUid(), Process.myPid(), 0, n,
+                    UserHandle.getUserHandleForUid(Process.myUid()), System.currentTimeMillis(),
                 )
+                val sumSbn = testSbn("com.example.dl", 1, "sum", groupSummaryProgress)
                 service.onNotificationPosted(sumSbn, null)
                 assertFalse(app.eventManager.state.value.activeEvents.any { it.id == "sys_${sumSbn.key}" })
 
@@ -457,18 +452,7 @@ class BugHuntV132RegressionTest {
                     .setContentTitle("System update")
                     .setProgress(100, 20, true)
                     .build()
-                val sysSbn = StatusBarNotification(
-                    "com.android.systemui",
-                    "com.android.systemui",
-                    2,
-                    "sys_prog",
-                    Process.myUid(),
-                    Process.myPid(),
-                    0,
-                    sysUiProgress,
-                    UserHandle.getUserHandleForUid(Process.myUid()),
-                    System.currentTimeMillis(),
-                )
+                val sysSbn = testSbn("com.android.systemui", 2, "sys_prog", sysUiProgress)
                 service.onNotificationPosted(sysSbn, null)
                 assertFalse(app.eventManager.state.value.activeEvents.any { it.id == "sys_${sysSbn.key}" })
 
@@ -479,18 +463,7 @@ class BugHuntV132RegressionTest {
                     .setContentTitle("Background sync")
                     .setProgress(100, 10, true)
                     .build()
-                val svcSbn = StatusBarNotification(
-                    "com.some.bg",
-                    "com.some.bg",
-                    3,
-                    "bg",
-                    Process.myUid(),
-                    Process.myPid(),
-                    0,
-                    svcProgress,
-                    UserHandle.getUserHandleForUid(Process.myUid()),
-                    System.currentTimeMillis(),
-                )
+                val svcSbn = testSbn("com.some.bg", 3, "bg", svcProgress)
                 service.onNotificationPosted(svcSbn, null)
                 assertFalse(app.eventManager.state.value.activeEvents.any { it.id == "sys_${svcSbn.key}" })
 
@@ -502,18 +475,7 @@ class BugHuntV132RegressionTest {
                     .setContentTitle("DotIsland.apk")
                     .setProgress(100, 65, false)
                     .build()
-                val dlSbn = StatusBarNotification(
-                    "com.android.providers.downloads",
-                    "com.android.providers.downloads",
-                    4,
-                    "dl1",
-                    Process.myUid(),
-                    Process.myPid(),
-                    0,
-                    realDl,
-                    UserHandle.getUserHandleForUid(Process.myUid()),
-                    System.currentTimeMillis(),
-                )
+                val dlSbn = testSbn("com.android.providers.downloads", 4, "dl1", realDl)
                 service.onNotificationPosted(dlSbn, null)
                 val dlEv = app.eventManager.state.value.activeEvents
                     .filterIsInstance<IslandEvent.SystemExtraEvent>()

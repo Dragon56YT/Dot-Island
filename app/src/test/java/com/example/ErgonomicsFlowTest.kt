@@ -248,11 +248,11 @@ class ErgonomicsFlowTest {
     }
 
     @Test
-    fun `home cockpit quick controls and empty try demo trigger expected callbacks`() {
+    fun `home cockpit quick controls and empty open lab trigger expected callbacks`() {
         var appearanceClicks = 0
         var behaviorClicks = 0
         var pauseClicks = 0
-        var demoClicks = 0
+        var labClicks = 0
 
         composeRule.setContent {
             DotIslandTheme {
@@ -273,12 +273,11 @@ class ErgonomicsFlowTest {
                     onSelectStage = {},
                     onNavigatePermissions = {},
                     onNavigateCalibrator = {},
-                    onNavigateLab = {},
+                    onNavigateLab = { labClicks++ },
                     contentPadding = PaddingValues(0.dp),
                     onNavigateAppearance = { appearanceClicks++ },
                     onNavigateBehavior = { behaviorClicks++ },
                     onQuickPauseCapsule15m = { pauseClicks++ },
-                    onTriggerQuickDemo = { demoClicks++ },
                 )
             }
         }
@@ -286,12 +285,12 @@ class ErgonomicsFlowTest {
         composeRule.onNodeWithTag("home_modules_badge").performClick()
         composeRule.onNodeWithTag("home_appearance_shortcut").performScrollTo().performClick()
         composeRule.onNodeWithTag("home_quick_pause_chip").performScrollTo().performClick()
-        composeRule.onNodeWithTag("home_empty_try_demo").performScrollTo().performClick()
+        composeRule.onNodeWithTag("home_empty_open_lab").performScrollTo().performClick()
 
         assertEquals(1, behaviorClicks)
         assertEquals(1, appearanceClicks)
         assertEquals(1, pauseClicks)
-        assertEquals(1, demoClicks)
+        assertEquals(1, labClicks)
     }
 
     @Test

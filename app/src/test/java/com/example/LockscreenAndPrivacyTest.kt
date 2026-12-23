@@ -68,8 +68,8 @@ class LockscreenAndPrivacyTest {
             }
             app.eventManager.clearDemoEvents()
             app.eventManager.clearRecentNotifications()
-            val powerManager = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-            shadowOf(powerManager).setIsInteractive(true)
+            @Suppress("DEPRECATION")
+            shadowOf(app.getSystemService(Context.POWER_SERVICE) as PowerManager).setIsInteractive(true)
             val keyguardManager = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             shadowOf(keyguardManager).setKeyguardLocked(false)
             app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
@@ -318,6 +318,7 @@ class LockscreenAndPrivacyTest {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setOnlyAlertOnce(true)
                 .build()
+            @Suppress("DEPRECATION")
             val sbn = StatusBarNotification(
                 "com.example.chat",
                 "com.example.chat",

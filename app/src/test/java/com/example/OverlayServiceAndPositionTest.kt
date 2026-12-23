@@ -320,7 +320,8 @@ class OverlayServiceAndPositionTest {
 
     @Test
     fun `accessibility overlay ignores unreliable statusBars WindowInsets bounces while standard overlay debounces real fullscreen transitions`() {
-        ShadowChoreographer.setPostFrameCallbackDelay(16)
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
         app.eventManager.setScreenAndLockState(screenInteractive = true, deviceLocked = false)
         val service = Robolectric.buildService(DotIslandOverlayService::class.java).get()
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager

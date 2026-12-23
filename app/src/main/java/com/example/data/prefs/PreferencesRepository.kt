@@ -125,6 +125,23 @@ class PreferencesRepository(private val context: Context) {
         val LAST_SEEN_APP_VERSION_CODE = intPreferencesKey("last_seen_app_version_code")
         val LAST_FEEDBACK_PROMPT_VERSION_CODE = intPreferencesKey("last_feedback_prompt_version_code")
         val HAS_SHOWN_WELCOME_FEEDBACK_PROMPT = booleanPreferencesKey("has_shown_welcome_feedback_prompt")
+
+        // v1.4 Full Panel Studio & Differentiated Glyph Patterns
+        val FULL_PANEL_SHOW_HEADER_COUNT = booleanPreferencesKey("full_panel_show_header_count")
+        val FULL_PANEL_SHOW_SUB_TABS = booleanPreferencesKey("full_panel_show_sub_tabs")
+        val FULL_PANEL_SHOW_EVENT_SWITCHER = booleanPreferencesKey("full_panel_show_event_switcher")
+        val FULL_PANEL_SHOW_PAUSE_BAR = booleanPreferencesKey("full_panel_show_pause_bar")
+        val FULL_PANEL_SHOW_TIMER_PRESETS = booleanPreferencesKey("full_panel_show_timer_presets")
+        val FULL_PANEL_SHOW_QUICK_TOOLS = booleanPreferencesKey("full_panel_show_quick_tools")
+        val FULL_PANEL_TIMER_PRESETS_SEC = stringPreferencesKey("full_panel_timer_presets_sec")
+        val FULL_PANEL_QUICK_TOOLS = stringPreferencesKey("full_panel_quick_tools")
+        val GLYPH_CALL_PATTERN = stringPreferencesKey("glyph_call_pattern")
+        val GLYPH_CALL_INTENSITY = floatPreferencesKey("glyph_call_intensity")
+        val GLYPH_VIP_PATTERN = stringPreferencesKey("glyph_vip_pattern")
+        val GLYPH_VIP_INTENSITY = floatPreferencesKey("glyph_vip_intensity")
+        val GLYPH_DELIVERY_PATTERN = stringPreferencesKey("glyph_delivery_pattern")
+        val GLYPH_DELIVERY_INTENSITY = floatPreferencesKey("glyph_delivery_intensity")
+        val APP_GLYPH_PATTERNS = stringPreferencesKey("app_glyph_patterns")
     }
 
     val preferencesFlow: Flow<IslandPreferences> = context.dataStore.data
@@ -140,23 +157,7 @@ class PreferencesRepository(private val context: Context) {
             val updated = transform(before)
             val normalizedPriority = (updated.priorityOrder + IslandEventCategory.DEFAULT_PRIORITY).distinct()
 
-            // Keep legacy hideInLandscapeFullscreen and LandscapeBehavior synchronized
-            val syncedLandscapeBehavior: LandscapeBehavior
-            val syncedHideLandscape: Boolean
-            if (updated.landscapeBehavior != before.landscapeBehavior) {
-                syncedLandscapeBehavior = updated.landscapeBehavior
-                syncedHideLandscape = updated.landscapeBehavior == LandscapeBehavior.HIDE
-            } else if (updated.hideInLandscapeFullscreen != before.hideInLandscapeFullscreen) {
-                syncedHideLandscape = updated.hideInLandscapeFullscreen
-                syncedLandscapeBehavior = if (updated.hideInLandscapeFullscreen) {
-                    LandscapeBehavior.HIDE
-                } else {
-                    LandscapeBehavior.STAY_TOP
-                }
-            } else {
-                syncedLandscapeBehavior = updated.landscapeBehavior
-                syncedHideLandscape = updated.hideInLandscapeFullscreen
-            }
+            val syncedLandscapeBehavior = updated.landscapeBehavior
 
             val syncedRules = updated.appNotificationRules.toMutableMap()
             if (updated.appNotificationRules != before.appNotificationRules) {
@@ -213,7 +214,6 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.DISMISS_SWIPE_BEHAVIOR] = updated.dismissSwipeBehavior.name
             prefs[Keys.MULTI_EVENT_MODE] = updated.multiEventMode.name
             prefs[Keys.NOTIFICATION_SUPPRESSION_MODE] = updated.notificationSuppressionMode.name
-            prefs[Keys.HIDE_LANDSCAPE] = syncedHideLandscape
             prefs[Keys.LANDSCAPE_BEHAVIOR] = syncedLandscapeBehavior.name
             prefs[Keys.HIDE_WHEN_STATUS_BAR_HIDDEN] = updated.hideWhenStatusBarHidden
             prefs[Keys.HIDE_WHEN_IDLE] = updated.hideWhenIdle
@@ -273,6 +273,22 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.LAST_SEEN_APP_VERSION_CODE] = updated.lastSeenAppVersionCode
             prefs[Keys.LAST_FEEDBACK_PROMPT_VERSION_CODE] = updated.lastFeedbackPromptVersionCode
             prefs[Keys.HAS_SHOWN_WELCOME_FEEDBACK_PROMPT] = updated.hasShownWelcomeFeedbackPrompt
+
+            prefs[Keys.FULL_PANEL_SHOW_HEADER_COUNT] = updated.fullPanelShowHeaderCount
+            prefs[Keys.FULL_PANEL_SHOW_SUB_TABS] = updated.fullPanelShowSubTabs
+            prefs[Keys.FULL_PANEL_SHOW_EVENT_SWITCHER] = updated.fullPanelShowEventSwitcher
+            prefs[Keys.FULL_PANEL_SHOW_PAUSE_BAR] = updated.fullPanelShowPauseBar
+            prefs[Keys.FULL_PANEL_SHOW_TIMER_PRESETS] = updated.fullPanelShowTimerPresets
+            prefs[Keys.FULL_PANEL_SHOW_QUICK_TOOLS] = updated.fullPanelShowQuickTools
+            prefs[Keys.FULL_PANEL_TIMER_PRESETS_SEC] = encodeIntList(normalizeTimerPresetsSec(updated.fullPanelTimerPresetsSec))
+            prefs[Keys.FULL_PANEL_QUICK_TOOLS] = encodeStringList(normalizeFullPanelTools(updated.fullPanelQuickTools))
+            prefs[Keys.GLYPH_CALL_PATTERN] = updated.glyphCallPattern.name
+            prefs[Keys.GLYPH_CALL_INTENSITY] = safeFloat(updated.glyphCallIntensity, 1.0f, 0.25f, 1.0f)
+            prefs[Keys.GLYPH_VIP_PATTERN] = updated.glyphVipPattern.name
+            prefs[Keys.GLYPH_VIP_INTENSITY] = safeFloat(updated.glyphVipIntensity, 0.85f, 0.25f, 1.0f)
+            prefs[Keys.GLYPH_DELIVERY_PATTERN] = updated.glyphDeliveryPattern.name
+            prefs[Keys.GLYPH_DELIVERY_INTENSITY] = safeFloat(updated.glyphDeliveryIntensity, 0.70f, 0.25f, 1.0f)
+            prefs[Keys.APP_GLYPH_PATTERNS] = encodeAppGlyphPatterns(updated.appGlyphPatterns)
 
             prefs[Keys.BLOCKED_PACKAGES] = syncedBlocked
             prefs[Keys.APP_NOTIFICATION_RULES] = encodeAppRules(syncedRules)
@@ -409,7 +425,6 @@ class PreferencesRepository(private val context: Context) {
             notificationSuppressionMode = prefs[Keys.NOTIFICATION_SUPPRESSION_MODE]?.let { name ->
                 NotificationSuppressionMode.entries.firstOrNull { it.name == name }
             } ?: NotificationSuppressionMode.HEADS_UP_ONLY,
-            hideInLandscapeFullscreen = decodedLandscape == LandscapeBehavior.HIDE,
             landscapeBehavior = decodedLandscape,
             hideWhenStatusBarHidden = prefs[Keys.HIDE_WHEN_STATUS_BAR_HIDDEN] ?: true,
             hideWhenIdle = prefs[Keys.HIDE_WHEN_IDLE] ?: false,
@@ -447,7 +462,7 @@ class PreferencesRepository(private val context: Context) {
             enableClipVault = prefs[Keys.ENABLE_CLIP_VAULT] ?: true,
             enableBurstAntiSpam = prefs[Keys.ENABLE_BURST_ANTI_SPAM] ?: true,
             enableLiveActivities = prefs[Keys.ENABLE_LIVE_ACTIVITIES] ?: true,
-            enableNetworkSpeedMonitor = prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] ?: true,
+            enableNetworkSpeedMonitor = prefs[Keys.ENABLE_NETWORK_SPEED_MONITOR] ?: false,
             updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() } ?: "Dragon56YT/Dot-Island",
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION] ?: "",
@@ -458,12 +473,12 @@ class PreferencesRepository(private val context: Context) {
             enableNavigationModule = prefs[Keys.ENABLE_NAVIGATION_MODULE] ?: true,
             enableMediaModule = prefs[Keys.ENABLE_MEDIA_MODULE] ?: true,
             enableTimersModule = prefs[Keys.ENABLE_TIMERS_MODULE] ?: true,
-            enableAudioRecorderModule = prefs[Keys.ENABLE_AUDIO_RECORDER_MODULE] ?: true,
+            enableAudioRecorderModule = prefs[Keys.ENABLE_AUDIO_RECORDER_MODULE] ?: false,
             enableBatteryBluetoothModule = prefs[Keys.ENABLE_BATTERY_BLUETOOTH_MODULE] ?: true,
             deviceProfileId = prefs[Keys.DEVICE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: "auto",
             compactDoubleTapAction = prefs[Keys.COMPACT_DOUBLE_TAP_ACTION]?.let { name ->
                 CompactDoubleTapAction.entries.firstOrNull { it.name == name }
-            } ?: CompactDoubleTapAction.MEDIA_PLAY_PAUSE,
+            } ?: CompactDoubleTapAction.OFF,
             compactHorizontalSwipeAction = prefs[Keys.COMPACT_HORIZONTAL_SWIPE_ACTION]?.let { name ->
                 CompactSwipeAction.entries.firstOrNull { it.name == name }
             } ?: CompactSwipeAction.AUTO_CYCLE_OR_MEDIA,
@@ -478,6 +493,33 @@ class PreferencesRepository(private val context: Context) {
             lastSeenAppVersionCode = prefs[Keys.LAST_SEEN_APP_VERSION_CODE] ?: 0,
             lastFeedbackPromptVersionCode = prefs[Keys.LAST_FEEDBACK_PROMPT_VERSION_CODE] ?: 0,
             hasShownWelcomeFeedbackPrompt = prefs[Keys.HAS_SHOWN_WELCOME_FEEDBACK_PROMPT] ?: false,
+            fullPanelShowHeaderCount = prefs[Keys.FULL_PANEL_SHOW_HEADER_COUNT] ?: true,
+            fullPanelShowSubTabs = prefs[Keys.FULL_PANEL_SHOW_SUB_TABS] ?: true,
+            fullPanelShowEventSwitcher = prefs[Keys.FULL_PANEL_SHOW_EVENT_SWITCHER] ?: true,
+            fullPanelShowPauseBar = prefs[Keys.FULL_PANEL_SHOW_PAUSE_BAR] ?: true,
+            fullPanelShowTimerPresets = prefs[Keys.FULL_PANEL_SHOW_TIMER_PRESETS] ?: true,
+            fullPanelShowQuickTools = prefs[Keys.FULL_PANEL_SHOW_QUICK_TOOLS] ?: true,
+            fullPanelTimerPresetsSec = decodeIntList(
+                prefs[Keys.FULL_PANEL_TIMER_PRESETS_SEC],
+                fallback = FullPanelToolCatalog.DEFAULT_TIMER_PRESETS_SEC,
+            ).let(::normalizeTimerPresetsSec),
+            fullPanelQuickTools = decodeStringList(
+                prefs[Keys.FULL_PANEL_QUICK_TOOLS],
+                fallback = FullPanelToolCatalog.DEFAULT_TOOLS,
+            ).let(::normalizeFullPanelTools),
+            glyphCallPattern = prefs[Keys.GLYPH_CALL_PATTERN]?.let { name ->
+                GlyphPatternStyle.entries.firstOrNull { it.name == name }
+            } ?: GlyphPatternStyle.STROBE,
+            glyphCallIntensity = safeFloat(prefs[Keys.GLYPH_CALL_INTENSITY] ?: 1.0f, 1.0f, 0.25f, 1.0f),
+            glyphVipPattern = prefs[Keys.GLYPH_VIP_PATTERN]?.let { name ->
+                GlyphPatternStyle.entries.firstOrNull { it.name == name }
+            } ?: GlyphPatternStyle.DOUBLE_BLINK,
+            glyphVipIntensity = safeFloat(prefs[Keys.GLYPH_VIP_INTENSITY] ?: 0.85f, 0.85f, 0.25f, 1.0f),
+            glyphDeliveryPattern = prefs[Keys.GLYPH_DELIVERY_PATTERN]?.let { name ->
+                GlyphPatternStyle.entries.firstOrNull { it.name == name }
+            } ?: GlyphPatternStyle.WAVE,
+            glyphDeliveryIntensity = safeFloat(prefs[Keys.GLYPH_DELIVERY_INTENSITY] ?: 0.70f, 0.70f, 0.25f, 1.0f),
+            appGlyphPatterns = decodeAppGlyphPatterns(prefs[Keys.APP_GLYPH_PATTERNS]),
             blockedNotificationPackages = blocked,
             appNotificationRules = decodedRules,
             appCapsuleProfiles = decodeAppCapsuleProfiles(prefs[Keys.APP_CAPSULE_PROFILES]),
@@ -552,7 +594,49 @@ class PreferencesRepository(private val context: Context) {
         return map
     }
 
+    private fun encodeIntList(list: List<Int>): String =
+        list.joinToString(",")
+
+    private fun decodeIntList(raw: String?, fallback: List<Int>): List<Int> {
+        if (raw.isNullOrBlank()) return fallback
+        val parsed = raw.split(",").mapNotNull { it.trim().toIntOrNull() }
+        return if (parsed.isEmpty()) fallback else parsed
+    }
+
+    private fun encodeAppGlyphPatterns(patterns: Map<String, GlyphPatternStyle>): String =
+        patterns.entries
+            .filter { it.key.isNotBlank() }
+            .joinToString(";") { "${it.key}=${it.value.name}" }
+
+    private fun decodeAppGlyphPatterns(raw: String?): Map<String, GlyphPatternStyle> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val map = mutableMapOf<String, GlyphPatternStyle>()
+        raw.split(";").forEach { entry ->
+            val idx = entry.indexOf('=')
+            if (idx > 0 && idx < entry.lastIndex) {
+                val pkg = entry.substring(0, idx).trim()
+                val styleName = entry.substring(idx + 1).trim()
+                val style = GlyphPatternStyle.entries.firstOrNull { it.name == styleName }
+                if (pkg.isNotBlank() && style != null) {
+                    map[pkg] = style
+                }
+            }
+        }
+        return map
+    }
+
     companion object {
+        internal fun normalizeTimerPresetsSec(raw: List<Int>): List<Int> {
+            val cleaned = raw.map { it.coerceIn(60, 10800) }.distinct().take(4)
+            return if (cleaned.isEmpty()) FullPanelToolCatalog.DEFAULT_TIMER_PRESETS_SEC else cleaned
+        }
+
+        internal fun normalizeFullPanelTools(raw: List<String>): List<String> {
+            val validSet = FullPanelToolCatalog.ALL_TOOLS.toSet()
+            val cleaned = raw.map { it.trim() }.filter { it in validSet }.distinct().take(4)
+            return if (cleaned.isEmpty()) FullPanelToolCatalog.DEFAULT_TOOLS else cleaned
+        }
+
         private fun safeFloat(value: Float, fallback: Float, min: Float, max: Float): Float =
             if (value.isFinite()) value.coerceIn(min, max) else fallback.coerceIn(min, max)
 
@@ -569,7 +653,7 @@ class PreferencesRepository(private val context: Context) {
 
         fun exportConfigJson(prefs: IslandPreferences): String {
             val root = JSONObject().apply {
-                put("schemaVersion", 6)
+                put("schemaVersion", 7)
                 put("appLanguage", prefs.appLanguage.code)
                 put("overlayRenderMode", prefs.overlayRenderMode.name)
                 put("capsuleDensity", prefs.capsuleDensity.name)
@@ -656,6 +740,23 @@ class PreferencesRepository(private val context: Context) {
                 put("appCapsuleProfiles", JSONObject().apply {
                     prefs.appCapsuleProfiles.forEach { (pkg, profile) -> put(pkg, profile.name) }
                 })
+                put("fullPanelShowHeaderCount", prefs.fullPanelShowHeaderCount)
+                put("fullPanelShowSubTabs", prefs.fullPanelShowSubTabs)
+                put("fullPanelShowEventSwitcher", prefs.fullPanelShowEventSwitcher)
+                put("fullPanelShowPauseBar", prefs.fullPanelShowPauseBar)
+                put("fullPanelShowTimerPresets", prefs.fullPanelShowTimerPresets)
+                put("fullPanelShowQuickTools", prefs.fullPanelShowQuickTools)
+                put("fullPanelTimerPresetsSec", JSONArray(normalizeTimerPresetsSec(prefs.fullPanelTimerPresetsSec)))
+                put("fullPanelQuickTools", JSONArray(normalizeFullPanelTools(prefs.fullPanelQuickTools)))
+                put("glyphCallPattern", prefs.glyphCallPattern.name)
+                put("glyphCallIntensity", prefs.glyphCallIntensity.toDouble())
+                put("glyphVipPattern", prefs.glyphVipPattern.name)
+                put("glyphVipIntensity", prefs.glyphVipIntensity.toDouble())
+                put("glyphDeliveryPattern", prefs.glyphDeliveryPattern.name)
+                put("glyphDeliveryIntensity", prefs.glyphDeliveryIntensity.toDouble())
+                put("appGlyphPatterns", JSONObject().apply {
+                    prefs.appGlyphPatterns.forEach { (pkg, pattern) -> put(pkg, pattern.name) }
+                })
             }
             return root.toString(2)
         }
@@ -700,14 +801,15 @@ class PreferencesRepository(private val context: Context) {
             ).mapNotNull { name -> IslandEventCategory.entries.firstOrNull { it.name == name } }
             val normalizedPriority = (parsedPriority + IslandEventCategory.DEFAULT_PRIORITY).distinct()
 
-            val hasRulesKey = obj.has("appNotificationRules")
-            val parsedRules = if (hasRulesKey) mutableMapOf<String, AppNotificationRule>() else current.appNotificationRules.toMutableMap()
-            obj.optJSONObject("appNotificationRules")?.let { rulesObj ->
-                val keys = rulesObj.keys()
+            val rulesObj = obj.optJSONObject("appNotificationRules")
+            val parsedRules = if (rulesObj != null) mutableMapOf<String, AppNotificationRule>() else current.appNotificationRules.toMutableMap()
+            rulesObj?.let { mapObj ->
+                val keys = mapObj.keys()
                 var count = 0
                 while (keys.hasNext() && count < 500) {
-                    val pkg = keys.next().trim().take(160)
-                    val ruleName = rulesObj.optString(pkg)
+                    val rawKey = keys.next()
+                    val pkg = rawKey.trim().take(160)
+                    val ruleName = mapObj.optString(rawKey)
                     val rule = AppNotificationRule.entries.firstOrNull { it.name == ruleName }
                     if (pkg.isNotBlank() && rule != null) {
                         parsedRules[pkg] = rule
@@ -715,7 +817,7 @@ class PreferencesRepository(private val context: Context) {
                     }
                 }
             }
-            val parsedBlocked = if (hasRulesKey) {
+            val parsedBlocked = if (rulesObj != null) {
                 parsedRules.filterValues { it == AppNotificationRule.BLOCKED }.keys.toSet()
             } else {
                 current.blockedNotificationPackages
@@ -723,23 +825,53 @@ class PreferencesRepository(private val context: Context) {
 
             val importedLandscape = obj.optString("landscapeBehavior").let { name ->
                 LandscapeBehavior.entries.firstOrNull { it.name == name }
-            } ?: current.effectiveLandscapeBehavior()
+            } ?: if (obj.has("hideInLandscapeFullscreen")) {
+                if (obj.optBoolean("hideInLandscapeFullscreen", true)) {
+                    LandscapeBehavior.HIDE
+                } else {
+                    LandscapeBehavior.STAY_TOP
+                }
+            } else {
+                current.effectiveLandscapeBehavior()
+            }
 
-                val hasCapsuleProfilesKey = obj.has("appCapsuleProfiles")
-                val parsedCapsuleProfiles = if (hasCapsuleProfilesKey) {
+                val capsuleProfilesObj = obj.optJSONObject("appCapsuleProfiles")
+                val parsedCapsuleProfiles = if (capsuleProfilesObj != null) {
                     mutableMapOf<String, AppCapsuleProfile>()
                 } else {
                     current.appCapsuleProfiles.toMutableMap()
                 }
-                obj.optJSONObject("appCapsuleProfiles")?.let { profObj ->
+                capsuleProfilesObj?.let { profObj ->
                     val keys = profObj.keys()
                     var count = 0
                     while (keys.hasNext() && count < 500) {
-                        val pkg = keys.next().trim().take(160)
-                        val profName = profObj.optString(pkg)
+                        val rawKey = keys.next()
+                        val pkg = rawKey.trim().take(160)
+                        val profName = profObj.optString(rawKey)
                         val profile = AppCapsuleProfile.entries.firstOrNull { it.name == profName }
                         if (pkg.isNotBlank() && profile != null) {
                             parsedCapsuleProfiles[pkg] = profile
+                            count++
+                        }
+                    }
+                }
+
+                val glyphPatternsObj = obj.optJSONObject("appGlyphPatterns")
+                val parsedGlyphPatterns = if (glyphPatternsObj != null) {
+                    mutableMapOf<String, GlyphPatternStyle>()
+                } else {
+                    current.appGlyphPatterns.toMutableMap()
+                }
+                glyphPatternsObj?.let { glyphObj ->
+                    val keys = glyphObj.keys()
+                    var count = 0
+                    while (keys.hasNext() && count < 500) {
+                        val rawKey = keys.next()
+                        val pkg = rawKey.trim().take(160)
+                        val styleName = glyphObj.optString(rawKey)
+                        val style = GlyphPatternStyle.entries.firstOrNull { it.name == styleName }
+                        if (pkg.isNotBlank() && style != null) {
+                            parsedGlyphPatterns[pkg] = style
                             count++
                         }
                     }
@@ -803,7 +935,6 @@ class PreferencesRepository(private val context: Context) {
                         it.name == obj.optString("notificationSuppressionMode")
                     } ?: current.notificationSuppressionMode,
                     landscapeBehavior = importedLandscape,
-                    hideInLandscapeFullscreen = importedLandscape == LandscapeBehavior.HIDE,
                     hideWhenStatusBarHidden = obj.optBoolean("hideWhenStatusBarHidden", current.hideWhenStatusBarHidden),
                     hideWhenIdle = obj.optBoolean("hideWhenIdle", current.hideWhenIdle),
                     privacyMaskNotifications = obj.optBoolean("privacyMaskNotifications", current.privacyMaskNotifications),
@@ -867,6 +998,37 @@ class PreferencesRepository(private val context: Context) {
                     enableSmartFullscreenSuppression = obj.optBoolean("enableSmartFullscreenSuppression", current.enableSmartFullscreenSuppression),
                     enableShareShelf = obj.optBoolean("enableShareShelf", current.enableShareShelf),
                     enableOutdoorHighContrast = obj.optBoolean("enableOutdoorHighContrast", current.enableOutdoorHighContrast),
+                    fullPanelShowHeaderCount = obj.optBoolean("fullPanelShowHeaderCount", current.fullPanelShowHeaderCount),
+                    fullPanelShowSubTabs = obj.optBoolean("fullPanelShowSubTabs", current.fullPanelShowSubTabs),
+                    fullPanelShowEventSwitcher = obj.optBoolean("fullPanelShowEventSwitcher", current.fullPanelShowEventSwitcher),
+                    fullPanelShowPauseBar = obj.optBoolean("fullPanelShowPauseBar", current.fullPanelShowPauseBar),
+                    fullPanelShowTimerPresets = obj.optBoolean("fullPanelShowTimerPresets", current.fullPanelShowTimerPresets),
+                    fullPanelShowQuickTools = obj.optBoolean("fullPanelShowQuickTools", current.fullPanelShowQuickTools),
+                    fullPanelTimerPresetsSec = obj.optJSONArray("fullPanelTimerPresetsSec")?.let { arr ->
+                        (0 until arr.length().coerceAtMost(8)).mapNotNull { idx ->
+                            val v = arr.optInt(idx, -1)
+                            if (v > 0) v else null
+                        }.let(::normalizeTimerPresetsSec)
+                    } ?: current.fullPanelTimerPresetsSec,
+                    fullPanelQuickTools = if (obj.has("fullPanelQuickTools")) {
+                        readStringList("fullPanelQuickTools", current.fullPanelQuickTools, maxItems = 8, maxItemLength = 32)
+                            .let(::normalizeFullPanelTools)
+                    } else {
+                        current.fullPanelQuickTools
+                    },
+                    glyphCallPattern = GlyphPatternStyle.entries.firstOrNull {
+                        it.name == obj.optString("glyphCallPattern")
+                    } ?: current.glyphCallPattern,
+                    glyphCallIntensity = safeJsonFloat(obj, "glyphCallIntensity", current.glyphCallIntensity, 0.25f, 1.0f),
+                    glyphVipPattern = GlyphPatternStyle.entries.firstOrNull {
+                        it.name == obj.optString("glyphVipPattern")
+                    } ?: current.glyphVipPattern,
+                    glyphVipIntensity = safeJsonFloat(obj, "glyphVipIntensity", current.glyphVipIntensity, 0.25f, 1.0f),
+                    glyphDeliveryPattern = GlyphPatternStyle.entries.firstOrNull {
+                        it.name == obj.optString("glyphDeliveryPattern")
+                    } ?: current.glyphDeliveryPattern,
+                    glyphDeliveryIntensity = safeJsonFloat(obj, "glyphDeliveryIntensity", current.glyphDeliveryIntensity, 0.25f, 1.0f),
+                    appGlyphPatterns = parsedGlyphPatterns,
                     notificationKeywordFilters = if (obj.has("notificationKeywordFilters")) {
                         readStringList("notificationKeywordFilters", emptyList(), maxItems = 64, maxItemLength = 48)
                             .map { it.lowercase() }

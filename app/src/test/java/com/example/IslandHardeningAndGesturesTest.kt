@@ -261,15 +261,20 @@ class IslandHardeningAndGesturesTest {
     }
 
     @Test
-    fun `error recovery handles denied audio recording, idle stop calls, and null contentIntent safely`() {
+    fun `error recovery handles denied audio recording, idle stop calls, and null contentIntent safely`() = runBlocking {
         val shadowApp = shadowOf(app)
         shadowApp.denyPermissions(Manifest.permission.RECORD_AUDIO)
+        PreferencesRepository(app).update { it.copy(enableAudioRecorderModule = true) }
+        withTimeout(10_000L) {
+            app.eventManager.preferences.first { it.enableAudioRecorderModule }
+        }
 
         val recorder = InternalAudioRecorder(app, app.eventManager)
         val started = recorder.startRecording()
         assertFalse(started)
         assertFalse(recorder.snapshot.value.isRecording)
         assertNotNull(recorder.snapshot.value.errorMessage)
+        PreferencesRepository(app).update { IslandPreferences() }
 
         // Calling stop/pause when idle must be safe no-ops
         recorder.togglePauseResume()
@@ -330,7 +335,7 @@ class IslandHardeningAndGesturesTest {
                 longPressAction = IslandLongPressAction.DISMISS_EVENT,
                 multiEventMode = MultiEventMode.CYCLE_CAROUSEL,
                 overlayRenderMode = OverlayRenderMode.BELOW_STATUS_BAR,
-                hideInLandscapeFullscreen = false,
+                landscapeBehavior = com.example.data.prefs.LandscapeBehavior.STAY_TOP,
                 showSystemModeAlerts = false,
                 expandBelowCamera = false,
                 priorityOrder = customOrder,
@@ -344,7 +349,7 @@ class IslandHardeningAndGesturesTest {
         assertEquals(IslandLongPressAction.DISMISS_EVENT, saved.longPressAction)
         assertEquals(MultiEventMode.CYCLE_CAROUSEL, saved.multiEventMode)
         assertEquals(OverlayRenderMode.BELOW_STATUS_BAR, saved.overlayRenderMode)
-        assertFalse(saved.hideInLandscapeFullscreen)
+        assertEquals(com.example.data.prefs.LandscapeBehavior.STAY_TOP, saved.landscapeBehavior)
         assertFalse(saved.showSystemModeAlerts)
         assertFalse(saved.expandBelowCamera)
         assertEquals(IslandEventCategory.TIMER, saved.priorityOrder.first())

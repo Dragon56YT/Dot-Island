@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.system.NothingDevicePreset
@@ -170,6 +171,8 @@ fun CalibratorScreen(
                     text = strings.undoAdjustmentBtn,
                     color = if (canUndoGeometry) NothingWhite else NothingGrayLight.copy(alpha = 0.4f),
                     style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -184,7 +187,7 @@ fun CalibratorScreen(
             dragY = dragY,
             onDragOffset = { dxDp, dyDp ->
                 dragX = (dragX + dxDp).coerceIn(-60f, 60f)
-                dragY = (dragY + dyDp).coerceIn(-12f, 32f)
+                dragY = (dragY + dyDp).coerceIn(-30f, 32f)
             },
             onDragCommit = { x, y ->
                 onHorizontalOffsetChange(x)
@@ -220,7 +223,7 @@ fun CalibratorScreen(
             ) {
                 Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = NothingWhite)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.centerBtn, color = NothingWhite)
+                Text(strings.centerBtn, color = NothingWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Button(
                 onClick = onBack,
@@ -235,7 +238,7 @@ fun CalibratorScreen(
             ) {
                 Icon(Icons.Rounded.Check, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.doneBtn)
+                Text(strings.doneBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -371,7 +374,7 @@ fun CalibratorScreen(
                 label = strings.verticalSlider,
                 valueText = "${if (dragY >= 0) "+" else ""}${dragY.roundToInt()} ${appStr.unitDp}",
                 value = dragY,
-                valueRange = -12f..32f,
+                valueRange = -30f..32f,
                 onValueChange = {
                     dragY = it
                     onVerticalOffsetChange(it)

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PauseCircleOutline
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -105,7 +104,6 @@ fun HomeScreen(
     onNavigateAppearance: () -> Unit = {},
     onNavigateBehavior: () -> Unit = {},
     onQuickPauseCapsule15m: () -> Unit = {},
-    onTriggerQuickDemo: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val accent = LocalIslandAccent.current
@@ -161,7 +159,6 @@ fun HomeScreen(
                             onNavigateAppearance = onNavigateAppearance,
                             onQuickPause15m = onQuickPauseCapsule15m,
                             onResumeCapsule = onResumeCapsule,
-                            onTriggerDemo = onTriggerQuickDemo,
                         )
                     }
                     item {
@@ -228,7 +225,6 @@ fun HomeScreen(
                             accent = accent,
                             callbacks = callbacks,
                             onNavigateLab = onNavigateLab,
-                            onTriggerDemo = onTriggerQuickDemo,
                         )
                     }
                 }
@@ -316,7 +312,6 @@ fun HomeScreen(
                         onNavigateAppearance = onNavigateAppearance,
                         onQuickPause15m = onQuickPauseCapsule15m,
                         onResumeCapsule = onResumeCapsule,
-                        onTriggerDemo = onTriggerQuickDemo,
                     )
                 }
 
@@ -334,7 +329,6 @@ fun HomeScreen(
                         accent = accent,
                         callbacks = callbacks,
                         onNavigateLab = onNavigateLab,
-                        onTriggerDemo = onTriggerQuickDemo,
                     )
                 }
 
@@ -465,13 +459,24 @@ private fun PausedCapsuleBanner(
     LaunchedEffect(pausedUntilMs) {
         if (pausedUntilMs <= 0L) return@LaunchedEffect
         while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(15_000L)
+            val current = System.currentTimeMillis()
+            nowMs = current
+            val remaining = pausedUntilMs - current
+            if (remaining <= 0L) {
+                onResume()
+                break
+            }
+            delay(remaining.coerceAtMost(15_000L))
         }
     }
-    val remainingMin = (((pausedUntilMs - nowMs).coerceAtLeast(60_000L) + 59_999L) / 60_000L)
-        .toInt()
-        .coerceAtLeast(1)
+    val remainingRaw = pausedUntilMs - nowMs
+    val remainingMin = if (remainingRaw <= 0L) {
+        0
+    } else {
+        ((remainingRaw + 59_999L) / 60_000L)
+            .toInt()
+            .coerceAtLeast(1)
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -794,7 +799,6 @@ private fun HomeQuickControlsRow(
     onNavigateAppearance: () -> Unit,
     onQuickPause15m: () -> Unit,
     onResumeCapsule: () -> Unit,
-    onTriggerDemo: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -859,30 +863,6 @@ private fun HomeQuickControlsRow(
                 )
             }
         }
-
-        Surface(
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(50))
-                .clickable(onClick = onTriggerDemo)
-                .testTag("home_quick_demo_chip"),
-            shape = RoundedCornerShape(50),
-            color = NothingSurfaceElevated,
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                Text(
-                    text = strings.quickDemoChip,
-                    style = MaterialTheme.typography.labelMedium.copy(color = NothingWhite, fontWeight = FontWeight.Medium),
-                    maxLines = 1,
-                )
-            }
-        }
     }
 }
 
@@ -893,7 +873,6 @@ private fun ActiveQueueCard(
     accent: Color,
     callbacks: IslandActionCallbacks,
     onNavigateLab: () -> Unit,
-    onTriggerDemo: () -> Unit = {},
 ) {
     NothingCard {
         if (islandState.activeEvents.isEmpty()) {
@@ -902,48 +881,26 @@ private fun ActiveQueueCard(
                     text = strings.activeQueueEmpty,
                     style = MaterialTheme.typography.bodyMedium.copy(color = NothingGrayLight),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                OutlinedButton(
+                    onClick = onNavigateLab,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_empty_open_lab"),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = NothingWhite),
                 ) {
-                    OutlinedButton(
-                        onClick = onTriggerDemo,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("home_empty_try_demo"),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = NothingWhite),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = strings.tryDemoBtn,
-                            modifier = Modifier.padding(start = 6.dp),
-                            maxLines = 1,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onNavigateLab),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            text = strings.openLabLink,
-                            style = MaterialTheme.typography.labelMedium.copy(color = accent, fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesomeMotion,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = strings.openLabLink,
+                        modifier = Modifier.padding(start = 6.dp),
+                        maxLines = 1,
+                    )
                 }
             }
         } else {

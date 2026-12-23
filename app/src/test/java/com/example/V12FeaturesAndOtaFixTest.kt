@@ -310,7 +310,11 @@ class V12FeaturesAndOtaFixTest {
                 DotIslandTheme {
                     DotIslandCapsule(
                         state = state,
-                        prefs = IslandPreferences(enableAodMinimalMode = true, enableAodBurnInShift = true),
+                        prefs = IslandPreferences(
+                            enableAodMinimalMode = true,
+                            enableAodBurnInShift = true,
+                            enableAudioRecorderModule = true,
+                        ),
                         callbacks = createTestCallbacks(),
                         recorderSnapshot = RecorderSnapshot(
                             savedFiles = listOf(AudioRecordingEntry(recFile, "DOT_REC_PANEL", 18L)),

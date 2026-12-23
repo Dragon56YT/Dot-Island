@@ -1382,6 +1382,298 @@ enum class CompactSwipeAction(
     }
 }
 
+enum class GlyphPatternStyle(
+    val label: String,
+    val description: String,
+) {
+    PULSE(
+        "Single Pulse",
+        "Crisp single beat across main Glyph arc",
+    ),
+    DOUBLE_BLINK(
+        "Double Blink",
+        "Distinct two-tap rear flash for priority alerts",
+    ),
+    WAVE(
+        "Sequential Wave",
+        "Smooth ripple moving across channels A, B, and C",
+    ),
+    BREATHING(
+        "Soft Breath",
+        "Low-glare gentle fade for discreet updates",
+    ),
+    STROBE(
+        "Urgent Strobe",
+        "High-contrast rapid pulse for incoming calls",
+    );
+
+    fun label(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> label
+        AppLanguage.SPANISH -> when (this) {
+            PULSE -> "Pulso simple"
+            DOUBLE_BLINK -> "Doble destello"
+            WAVE -> "Ola secuencial"
+            BREATHING -> "Respiración"
+            STROBE -> "Estrobo urgente"
+        }
+        AppLanguage.PORTUGUESE_BR -> when (this) {
+            PULSE -> "Pulso simples"
+            DOUBLE_BLINK -> "Pisca dupla"
+            WAVE -> "Onda sequencial"
+            BREATHING -> "Respiração"
+            STROBE -> "Estrobo urgente"
+        }
+        AppLanguage.FRENCH -> when (this) {
+            PULSE -> "Impulsion"
+            DOUBLE_BLINK -> "Double flash"
+            WAVE -> "Onde séquentielle"
+            BREATHING -> "Respiration"
+            STROBE -> "Strobe urgent"
+        }
+        AppLanguage.GERMAN -> when (this) {
+            PULSE -> "Einzelpuls"
+            DOUBLE_BLINK -> "Doppelblinken"
+            WAVE -> "Welle"
+            BREATHING -> "Atmen"
+            STROBE -> "Dringend-Blitz"
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            PULSE -> "Impulso singolo"
+            DOUBLE_BLINK -> "Doppio lampo"
+            WAVE -> "Onda sequenziale"
+            BREATHING -> "Respiro"
+            STROBE -> "Strobo urgente"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> description
+        AppLanguage.SPANISH -> when (this) {
+            PULSE -> "Pulso limpio único en el arco principal"
+            DOUBLE_BLINK -> "Doble destello marcado para avisos prioritarios"
+            WAVE -> "Onda progresiva entre canales A, B y C"
+            BREATHING -> "Brillo suave discreto para seguimiento en curso"
+            STROBE -> "Secuencia rápida de alta visibilidad"
+        }
+        AppLanguage.PORTUGUESE_BR -> when (this) {
+            PULSE -> "Pulso único limpo no arco principal"
+            DOUBLE_BLINK -> "Dois brilhos rápidos para alertas prioritários"
+            WAVE -> "Onda sequencial entre os canais A, B e C"
+            BREATHING -> "Brilho suave discreto para acompanhamento contínuo"
+            STROBE -> "Sequência rápida de alta visibilidade"
+        }
+        AppLanguage.FRENCH -> when (this) {
+            PULSE -> "Battement net unique sur l'arc principal"
+            DOUBLE_BLINK -> "Double clignotement distinct pour alertes VIP"
+            WAVE -> "Onde fluide traversant les canaux A, B et C"
+            BREATHING -> "Lueur douce discrète pour suivis en direct"
+            STROBE -> "Séquence rapide haute visibilité"
+        }
+        AppLanguage.GERMAN -> when (this) {
+            PULSE -> "Klarer Einzelimpuls auf dem Hauptbogen"
+            DOUBLE_BLINK -> "Doppeltes Aufleuchten für VIP-Hinweise"
+            WAVE -> "Fließende Welle über die Kanäle A, B und C"
+            BREATHING -> "Sanftes Pulsieren für laufende Updates"
+            STROBE -> "Schnelles Blitzmuster für dringende Anrufe"
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            PULSE -> "Singolo impulso nitido sull'arco principale"
+            DOUBLE_BLINK -> "Doppio lampeggio per avvisi prioritari"
+            WAVE -> "Onda sequenziale tra i canali A, B e C"
+            BREATHING -> "Bagliore morbido per aggiornamenti in corso"
+            STROBE -> "Sequenza rapida ad alta visibilità"
+        }
+    }
+}
+
+enum class OnboardingSetupPreset(val id: String) {
+    MINIMAL("minimal"),
+    MEDIA_AND_CALLS("media_calls"),
+    FULL_EXPERIENCE("full_experience");
+
+    fun title(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> when (this) {
+            MINIMAL -> "Minimal"
+            MEDIA_AND_CALLS -> "Media & Calls"
+            FULL_EXPERIENCE -> "Full Experience"
+        }
+        AppLanguage.SPANISH -> when (this) {
+            MINIMAL -> "Minimalista"
+            MEDIA_AND_CALLS -> "Multimedia + Llamadas"
+            FULL_EXPERIENCE -> "Completo"
+        }
+        AppLanguage.PORTUGUESE_BR -> when (this) {
+            MINIMAL -> "Minimalista"
+            MEDIA_AND_CALLS -> "Mídia + Chamadas"
+            FULL_EXPERIENCE -> "Completo"
+        }
+        AppLanguage.FRENCH -> when (this) {
+            MINIMAL -> "Minimaliste"
+            MEDIA_AND_CALLS -> "Média + Appels"
+            FULL_EXPERIENCE -> "Expérience complète"
+        }
+        AppLanguage.GERMAN -> when (this) {
+            MINIMAL -> "Minimal"
+            MEDIA_AND_CALLS -> "Medien & Anrufe"
+            FULL_EXPERIENCE -> "Vollständig"
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            MINIMAL -> "Minimalista"
+            MEDIA_AND_CALLS -> "Media + Chiamate"
+            FULL_EXPERIENCE -> "Completo"
+        }
+    }
+
+    fun badge(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> when (this) {
+            MINIMAL -> "ULTRA LIGHT"
+            MEDIA_AND_CALLS -> "RECOMMENDED"
+            FULL_EXPERIENCE -> "ALL FEATURES"
+        }
+        AppLanguage.SPANISH -> when (this) {
+            MINIMAL -> "ULTRA LIGERO"
+            MEDIA_AND_CALLS -> "RECOMENDADO"
+            FULL_EXPERIENCE -> "TODO ACTIVO"
+        }
+        AppLanguage.PORTUGUESE_BR -> when (this) {
+            MINIMAL -> "ULTRA LEVE"
+            MEDIA_AND_CALLS -> "RECOMENDADO"
+            FULL_EXPERIENCE -> "COMPLETO"
+        }
+        AppLanguage.FRENCH -> when (this) {
+            MINIMAL -> "ULTRA LÉGER"
+            MEDIA_AND_CALLS -> "RECOMMANDÉ"
+            FULL_EXPERIENCE -> "TOUT ACTIF"
+        }
+        AppLanguage.GERMAN -> when (this) {
+            MINIMAL -> "ULTRA LEICHT"
+            MEDIA_AND_CALLS -> "EMPFOHLEN"
+            FULL_EXPERIENCE -> "ALLE FEATURES"
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            MINIMAL -> "ULTRA LEGGERO"
+            MEDIA_AND_CALLS -> "CONSIGLIATO"
+            FULL_EXPERIENCE -> "TUTTO ATTIVO"
+        }
+    }
+
+    fun description(language: AppLanguage): String = when (language) {
+        AppLanguage.ENGLISH -> when (this) {
+            MINIMAL -> "Clean OLED black pill for calls, notifications, and timers only."
+            MEDIA_AND_CALLS -> "Album art equalizer, calls, navigation, Bluetooth & clean Full Panel."
+            FULL_EXPERIENCE -> "All visual effects, Clip Vault, Share Shelf, Live Activities & full panel tools."
+        }
+        AppLanguage.SPANISH -> when (this) {
+            MINIMAL -> "Cápsula OLED limpia solo para llamadas, avisos y temporizadores."
+            MEDIA_AND_CALLS -> "Música con ecualizador, llamadas, mapas, Bluetooth y panel equilibrado."
+            FULL_EXPERIENCE -> "Efectos líquidos, Clip Vault, Share Shelf, Live Activities y panel completo."
+        }
+        AppLanguage.PORTUGUESE_BR -> when (this) {
+            MINIMAL -> "Pílula OLED limpa apenas para chamadas, alertas e timers."
+            MEDIA_AND_CALLS -> "Equalizador de mídia, chamadas, mapas, Bluetooth e painel equilibrado."
+            FULL_EXPERIENCE -> "Todos os visuais, Clip Vault, Share Shelf, Live Activities e ferramentas."
+        }
+        AppLanguage.FRENCH -> when (this) {
+            MINIMAL -> "Capsule OLED épurée pour appels, alertes et minuteurs."
+            MEDIA_AND_CALLS -> "Musique avec égaliseur, appels, navigation, Bluetooth et panneau net."
+            FULL_EXPERIENCE -> "Effets complets, Clip Vault, Share Shelf, Live Activities et outils."
+        }
+        AppLanguage.GERMAN -> when (this) {
+            MINIMAL -> "Schlichte OLED-Pille nur für Anrufe, Hinweise und Timer."
+            MEDIA_AND_CALLS -> "Musik-Equalizer, Anrufe, Navigation, Bluetooth & klares Vollpanel."
+            FULL_EXPERIENCE -> "Alle Effekte, Clip Vault, Share Shelf, Live Activities & Werkzeuge."
+        }
+        AppLanguage.ITALIAN -> when (this) {
+            MINIMAL -> "Pillola OLED essenziale solo per chiamate, avvisi e timer."
+            MEDIA_AND_CALLS -> "Equalizzatore musica, chiamate, mappe, Bluetooth e pannello pulito."
+            FULL_EXPERIENCE -> "Tutti gli effetti, Clip Vault, Share Shelf, Live Activities e strumenti."
+        }
+    }
+}
+
+object FullPanelToolCatalog {
+    const val TOOL_FOCUS = "tool:focus"
+    const val TOOL_TORCH = "tool:torch"
+    const val TOOL_SOS = "tool:sos"
+    const val TOOL_REC = "tool:rec"
+    const val TOOL_CLIP_NOTE = "tool:clip"
+    const val TOOL_DND = "tool:dnd"
+    const val TOOL_SETTINGS = "tool:settings"
+    const val TOOL_COLLAPSE = "tool:collapse"
+
+    val DEFAULT_TOOLS: List<String> = listOf(TOOL_FOCUS, TOOL_TORCH, TOOL_REC)
+
+    val ALL_TOOLS: List<String> = listOf(
+        TOOL_FOCUS,
+        TOOL_TORCH,
+        TOOL_SOS,
+        TOOL_REC,
+        TOOL_CLIP_NOTE,
+        TOOL_DND,
+        TOOL_SETTINGS,
+        TOOL_COLLAPSE,
+    )
+
+    val DEFAULT_TIMER_PRESETS_SEC: List<Int> = listOf(60, 300, 600, 1500)
+
+    val AVAILABLE_TIMER_DURATIONS_SEC: List<Int> = listOf(
+        60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600,
+    )
+
+    fun formatDurationChip(seconds: Int): String {
+        val safe = seconds.coerceAtLeast(60)
+        return if (safe >= 3600 && safe % 3600 == 0) {
+            "${safe / 3600}h"
+        } else {
+            "${(safe / 60).coerceAtLeast(1)}m"
+        }
+    }
+
+    fun labelFor(toolId: String, language: AppLanguage): String = when (toolId) {
+        TOOL_FOCUS -> when (language) {
+            AppLanguage.SPANISH, AppLanguage.PORTUGUESE_BR -> "Foco"
+            AppLanguage.FRENCH, AppLanguage.GERMAN, AppLanguage.ITALIAN, AppLanguage.ENGLISH -> "Focus"
+        }
+        TOOL_TORCH -> when (language) {
+            AppLanguage.SPANISH -> "Linterna"
+            AppLanguage.PORTUGUESE_BR -> "Lanterna"
+            AppLanguage.FRENCH, AppLanguage.GERMAN -> "Lampe"
+            AppLanguage.ITALIAN -> "Torcia"
+            AppLanguage.ENGLISH -> "Torch"
+        }
+        TOOL_SOS -> "SOS"
+        TOOL_REC -> "REC"
+        TOOL_CLIP_NOTE -> when (language) {
+            AppLanguage.SPANISH -> "Clips"
+            AppLanguage.PORTUGUESE_BR -> "Clipes"
+            AppLanguage.FRENCH -> "Presse"
+            AppLanguage.GERMAN -> "Notiz"
+            AppLanguage.ITALIAN -> "Appunti"
+            AppLanguage.ENGLISH -> "Clip"
+        }
+        TOOL_DND -> when (language) {
+            AppLanguage.SPANISH, AppLanguage.PORTUGUESE_BR, AppLanguage.FRENCH, AppLanguage.ITALIAN -> "DND"
+            AppLanguage.GERMAN, AppLanguage.ENGLISH -> "DND"
+        }
+        TOOL_SETTINGS -> when (language) {
+            AppLanguage.SPANISH, AppLanguage.PORTUGUESE_BR -> "Ajustes"
+            AppLanguage.FRENCH -> "Réglages"
+            AppLanguage.GERMAN -> "Setup"
+            AppLanguage.ITALIAN -> "Opzioni"
+            AppLanguage.ENGLISH -> "Setup"
+        }
+        TOOL_COLLAPSE -> when (language) {
+            AppLanguage.SPANISH -> "Cerrar"
+            AppLanguage.PORTUGUESE_BR -> "Fechar"
+            AppLanguage.FRENCH -> "Fermer"
+            AppLanguage.GERMAN -> "Zu"
+            AppLanguage.ITALIAN -> "Chiudi"
+            AppLanguage.ENGLISH -> "Close"
+        }
+        else -> toolId.removePrefix("tool:").uppercase()
+    }
+}
+
 object StandbyShortcutCatalog {
     const val TOOL_CAMERA = "tool:camera"
     const val TOOL_TIMER = "tool:timer"
@@ -1599,7 +1891,6 @@ data class IslandPreferences(
     val multiEventMode: MultiEventMode = MultiEventMode.SHOW_COUNT_BADGE,
     val queueBehaviorMode: QueueBehaviorMode = QueueBehaviorMode.LATEST_FIRST,
     val notificationSuppressionMode: NotificationSuppressionMode = NotificationSuppressionMode.HEADS_UP_ONLY,
-    val hideInLandscapeFullscreen: Boolean = true,
     val landscapeBehavior: LandscapeBehavior = LandscapeBehavior.HIDE,
     val hideWhenStatusBarHidden: Boolean = true,
     val hideWhenIdle: Boolean = false,
@@ -1628,7 +1919,7 @@ data class IslandPreferences(
     val enableClipVault: Boolean = true,
     val enableBurstAntiSpam: Boolean = true,
     val enableLiveActivities: Boolean = true,
-    val enableNetworkSpeedMonitor: Boolean = true,
+    val enableNetworkSpeedMonitor: Boolean = false,
     val updateRepoSlug: String = "Dragon56YT/Dot-Island",
     val autoCheckUpdates: Boolean = true,
     val dismissedUpdateVersion: String = "",
@@ -1641,7 +1932,7 @@ data class IslandPreferences(
     val enableNavigationModule: Boolean = true,
     val enableMediaModule: Boolean = true,
     val enableTimersModule: Boolean = true,
-    val enableAudioRecorderModule: Boolean = true,
+    val enableAudioRecorderModule: Boolean = false,
     val enableBatteryBluetoothModule: Boolean = true,
     val deviceProfileId: String = "auto",
     val compactDoubleTapAction: CompactDoubleTapAction = CompactDoubleTapAction.OFF,
@@ -1657,6 +1948,23 @@ data class IslandPreferences(
     val lastSeenAppVersionCode: Int = 0,
     val lastFeedbackPromptVersionCode: Int = 0,
     val hasShownWelcomeFeedbackPrompt: Boolean = false,
+
+    // v1.4 Full Panel Studio Customization & Differentiated Glyph Patterns
+    val fullPanelShowHeaderCount: Boolean = true,
+    val fullPanelShowSubTabs: Boolean = true,
+    val fullPanelShowEventSwitcher: Boolean = true,
+    val fullPanelShowPauseBar: Boolean = true,
+    val fullPanelShowTimerPresets: Boolean = true,
+    val fullPanelShowQuickTools: Boolean = true,
+    val fullPanelTimerPresetsSec: List<Int> = FullPanelToolCatalog.DEFAULT_TIMER_PRESETS_SEC,
+    val fullPanelQuickTools: List<String> = FullPanelToolCatalog.DEFAULT_TOOLS,
+    val glyphCallPattern: GlyphPatternStyle = GlyphPatternStyle.STROBE,
+    val glyphCallIntensity: Float = 1.0f,
+    val glyphVipPattern: GlyphPatternStyle = GlyphPatternStyle.DOUBLE_BLINK,
+    val glyphVipIntensity: Float = 0.85f,
+    val glyphDeliveryPattern: GlyphPatternStyle = GlyphPatternStyle.WAVE,
+    val glyphDeliveryIntensity: Float = 0.70f,
+    val appGlyphPatterns: Map<String, GlyphPatternStyle> = emptyMap(),
 
     // Per-app & Content Filters
     val blockedNotificationPackages: Set<String> = emptySet(),
@@ -1674,6 +1982,12 @@ data class IslandPreferences(
         val pkg = packageName?.trim().orEmpty()
         if (pkg.isBlank()) return AppCapsuleProfile.FOLLOW_GLOBAL
         return appCapsuleProfiles[pkg] ?: AppCapsuleProfile.FOLLOW_GLOBAL
+    }
+
+    fun glyphPatternForPackage(packageName: String?): GlyphPatternStyle? {
+        val pkg = packageName?.trim().orEmpty()
+        if (pkg.isBlank()) return null
+        return appGlyphPatterns[pkg]
     }
 
     fun isPluginModuleEnabled(category: IslandEventCategory): Boolean = when (category) {
@@ -1701,11 +2015,7 @@ data class IslandPreferences(
         }
     }
 
-    fun effectiveLandscapeBehavior(): LandscapeBehavior = when {
-        landscapeBehavior != LandscapeBehavior.HIDE -> landscapeBehavior
-        !hideInLandscapeFullscreen -> LandscapeBehavior.STAY_TOP
-        else -> LandscapeBehavior.HIDE
-    }
+    fun effectiveLandscapeBehavior(): LandscapeBehavior = landscapeBehavior
 
     fun shouldHideForLandscape(isLandscape: Boolean): Boolean =
         isLandscape && effectiveLandscapeBehavior() == LandscapeBehavior.HIDE
@@ -1715,6 +2025,96 @@ data class IslandPreferences(
 
     fun scaledCompactHeightDp(): Float =
         (compactHeightDp * capsuleDensity.scaleFactor).coerceIn(28f, 48f)
+
+    fun withOnboardingPreset(preset: OnboardingSetupPreset): IslandPreferences = when (preset) {
+        OnboardingSetupPreset.MINIMAL -> copy(
+            capsuleDensity = CapsuleDensity.MINI,
+            accentColorId = "pure_white",
+            enableLiquidMetaball = false,
+            enableDotMatrixEffects = false,
+            enableRealAudioVisualizer = false,
+            enableAlbumArtTinting = false,
+            enableCallsModule = true,
+            enableMediaModule = false,
+            enableNavigationModule = false,
+            enableTimersModule = true,
+            enableLiveActivities = false,
+            enableBatteryBluetoothModule = false,
+            enableAudioRecorderModule = false,
+            enableNetworkSpeedMonitor = false,
+            enableClipVault = false,
+            enableShareShelf = false,
+            enableEdgeVipGlow = false,
+            fullPanelShowHeaderCount = false,
+            fullPanelShowSubTabs = false,
+            fullPanelShowEventSwitcher = false,
+            fullPanelShowPauseBar = false,
+            fullPanelShowTimerPresets = false,
+            fullPanelShowQuickTools = true,
+            fullPanelQuickTools = listOf(FullPanelToolCatalog.TOOL_TORCH, FullPanelToolCatalog.TOOL_SETTINGS),
+        )
+        OnboardingSetupPreset.MEDIA_AND_CALLS -> copy(
+            capsuleDensity = CapsuleDensity.STANDARD,
+            accentColorId = "nothing_red",
+            enableLiquidMetaball = true,
+            enableDotMatrixEffects = true,
+            enableRealAudioVisualizer = true,
+            enableAlbumArtTinting = true,
+            visualizerStyle = VisualizerStyle.DOT_MATRIX_EQ,
+            enableCallsModule = true,
+            enableMediaModule = true,
+            enableNavigationModule = true,
+            enableTimersModule = true,
+            enableLiveActivities = true,
+            enableBatteryBluetoothModule = true,
+            enableAudioRecorderModule = false,
+            enableNetworkSpeedMonitor = false,
+            enableClipVault = true,
+            enableShareShelf = true,
+            enableEdgeVipGlow = true,
+            fullPanelShowHeaderCount = true,
+            fullPanelShowSubTabs = true,
+            fullPanelShowEventSwitcher = true,
+            fullPanelShowPauseBar = true,
+            fullPanelShowTimerPresets = true,
+            fullPanelShowQuickTools = true,
+            fullPanelTimerPresetsSec = FullPanelToolCatalog.DEFAULT_TIMER_PRESETS_SEC,
+            fullPanelQuickTools = listOf(
+                FullPanelToolCatalog.TOOL_FOCUS,
+                FullPanelToolCatalog.TOOL_TORCH,
+                FullPanelToolCatalog.TOOL_DND,
+            ),
+        )
+        OnboardingSetupPreset.FULL_EXPERIENCE -> copy(
+            capsuleDensity = CapsuleDensity.STANDARD,
+            accentColorId = "nothing_red",
+            enableLiquidMetaball = true,
+            enableDotMatrixEffects = true,
+            enableRealAudioVisualizer = true,
+            enableAlbumArtTinting = true,
+            visualizerStyle = VisualizerStyle.DOT_MATRIX_EQ,
+            enableCallsModule = true,
+            enableMediaModule = true,
+            enableNavigationModule = true,
+            enableTimersModule = true,
+            enableLiveActivities = true,
+            enableBatteryBluetoothModule = true,
+            enableAudioRecorderModule = true,
+            enableNetworkSpeedMonitor = true,
+            enableClipVault = true,
+            enableShareShelf = true,
+            enableEdgeVipGlow = true,
+            enableGlyphProgressBar = true,
+            fullPanelShowHeaderCount = true,
+            fullPanelShowSubTabs = true,
+            fullPanelShowEventSwitcher = true,
+            fullPanelShowPauseBar = true,
+            fullPanelShowTimerPresets = true,
+            fullPanelShowQuickTools = true,
+            fullPanelTimerPresetsSec = FullPanelToolCatalog.DEFAULT_TIMER_PRESETS_SEC,
+            fullPanelQuickTools = FullPanelToolCatalog.DEFAULT_TOOLS,
+        )
+    }
 
     fun withQuickBundle(bundle: AppearanceQuickBundle): IslandPreferences = when (bundle) {
         AppearanceQuickBundle.AMOLED_MINIMAL -> copy(

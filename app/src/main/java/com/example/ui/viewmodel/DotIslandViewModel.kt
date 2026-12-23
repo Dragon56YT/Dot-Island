@@ -31,6 +31,8 @@ import com.example.data.prefs.CompactDoubleTapAction
 import com.example.data.prefs.CompactSwipeAction
 import com.example.data.prefs.DismissSwipeBehavior
 import com.example.data.prefs.EdgeSwipeControlMode
+import com.example.data.prefs.FullPanelToolCatalog
+import com.example.data.prefs.GlyphPatternStyle
 import com.example.data.prefs.IslandLongPressAction
 import com.example.data.prefs.IslandPreferences
 import com.example.data.prefs.IslandTapAction
@@ -38,6 +40,7 @@ import com.example.data.prefs.LandscapeBehavior
 import com.example.data.prefs.MultiEventMode
 import com.example.data.prefs.NothingThemePreset
 import com.example.data.prefs.NotificationSuppressionMode
+import com.example.data.prefs.OnboardingSetupPreset
 import com.example.data.prefs.OverlayRenderMode
 import com.example.data.prefs.PreferencesRepository
 import com.example.data.prefs.QueueBehaviorMode
@@ -286,18 +289,26 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun completeOnboarding(enableIslandImmediately: Boolean) {
+    fun applyOnboardingSetupPreset(preset: OnboardingSetupPreset) {
+        updatePrefs { it.withOnboardingPreset(preset) }
+    }
+
+    fun completeOnboarding(
+        enableIslandImmediately: Boolean,
+        preset: OnboardingSetupPreset? = null,
+    ) {
         viewModelScope.launch {
             val canOverlay = PermissionsChecker.snapshot(app).anyOverlayReady
             val active = enableIslandImmediately && canOverlay
             activateOnPermissionReady = false
             var showWelcomeAfterOnboarding = false
-            prefsRepo.update {
-                showWelcomeAfterOnboarding = !it.hasShownWelcomeFeedbackPrompt
-                it.copy(
+            prefsRepo.update { current ->
+                showWelcomeAfterOnboarding = !current.hasShownWelcomeFeedbackPrompt
+                val withPreset = preset?.let { current.withOnboardingPreset(it) } ?: current
+                withPreset.copy(
                     onboardingCompleted = true,
                     islandEnabled = active,
-                    lastSeenAppVersionCode = maxOf(it.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
+                    lastSeenAppVersionCode = maxOf(withPreset.lastSeenAppVersionCode, BuildConfig.VERSION_CODE),
                 )
             }
             if (showWelcomeAfterOnboarding) {
@@ -545,17 +556,8 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun setNotificationSuppressionMode(mode: NotificationSuppressionMode) =
         updatePrefs { it.copy(notificationSuppressionMode = mode) }
-    fun setHideLandscape(hide: Boolean) = updatePrefs {
-        it.copy(
-            hideInLandscapeFullscreen = hide,
-            landscapeBehavior = if (hide) LandscapeBehavior.HIDE else LandscapeBehavior.STAY_TOP,
-        )
-    }
     fun setLandscapeBehavior(behavior: LandscapeBehavior) = updatePrefs {
-        it.copy(
-            landscapeBehavior = behavior,
-            hideInLandscapeFullscreen = behavior == LandscapeBehavior.HIDE,
-        )
+        it.copy(landscapeBehavior = behavior)
     }
     fun setHideWhenStatusBarHidden(hide: Boolean) = updatePrefs { it.copy(hideWhenStatusBarHidden = hide) }
     fun setHideWhenIdle(hide: Boolean) = updatePrefs { it.copy(hideWhenIdle = hide) }
@@ -647,6 +649,82 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setEnableGlyphSync(enabled: Boolean) = updatePrefs { it.copy(enableGlyphSync = enabled) }
     fun setEnableGlyphProgressBar(enabled: Boolean) = updatePrefs { it.copy(enableGlyphProgressBar = enabled) }
+    fun setGlyphCallPattern(pattern: GlyphPatternStyle) = updatePrefs { it.copy(glyphCallPattern = pattern) }
+    fun setGlyphCallIntensity(intensity: Float) = updateSliderPref {
+        it.copy(glyphCallIntensity = intensity.coerceIn(0.25f, 1.0f))
+    }
+    fun setGlyphVipPattern(pattern: GlyphPatternStyle) = updatePrefs { it.copy(glyphVipPattern = pattern) }
+    fun setGlyphVipIntensity(intensity: Float) = updateSliderPref {
+        it.copy(glyphVipIntensity = intensity.coerceIn(0.25f, 1.0f))
+    }
+    fun setGlyphDeliveryPattern(pattern: GlyphPatternStyle) = updatePrefs { it.copy(glyphDeliveryPattern = pattern) }
+    fun setGlyphDeliveryIntensity(intensity: Float) = updateSliderPref {
+        it.copy(glyphDeliveryIntensity = intensity.coerceIn(0.25f, 1.0f))
+    }
+    fun setAppGlyphPattern(packageName: String, pattern: GlyphPatternStyle?) = updatePrefs { prefs ->
+        val next = prefs.appGlyphPatterns.toMutableMap()
+        if (pattern == null) {
+            next.remove(packageName)
+        } else {
+            next[packageName] = pattern
+        }
+        prefs.copy(appGlyphPatterns = next)
+    }
+
+    // --- Full Panel Studio Customization ---
+    fun setFullPanelShowHeaderCount(show: Boolean) = updatePrefs { it.copy(fullPanelShowHeaderCount = show) }
+    fun setFullPanelShowSubTabs(show: Boolean) = updatePrefs { it.copy(fullPanelShowSubTabs = show) }
+    fun setFullPanelShowEventSwitcher(show: Boolean) = updatePrefs { it.copy(fullPanelShowEventSwitcher = show) }
+    fun setFullPanelShowPauseBar(show: Boolean) = updatePrefs { it.copy(fullPanelShowPauseBar = show) }
+    fun setFullPanelShowTimerPresets(show: Boolean) = updatePrefs { it.copy(fullPanelShowTimerPresets = show) }
+    fun setFullPanelShowQuickTools(show: Boolean) = updatePrefs { it.copy(fullPanelShowQuickTools = show) }
+
+    fun toggleFullPanelTimerPresetSec(seconds: Int) = updatePrefs { prefs ->
+        val current = prefs.fullPanelTimerPresetsSec.toMutableList()
+        if (seconds in current) {
+            if (current.size > 1) current.remove(seconds)
+        } else {
+            if (current.size >= 4) current.removeAt(0)
+            current.add(seconds.coerceIn(60, 10800))
+        }
+        prefs.copy(fullPanelTimerPresetsSec = current.sorted())
+    }
+
+    fun toggleFullPanelQuickTool(toolId: String) = updatePrefs { prefs ->
+        if (toolId !in FullPanelToolCatalog.ALL_TOOLS) return@updatePrefs prefs
+        val current = prefs.fullPanelQuickTools.toMutableList()
+        if (toolId in current) {
+            if (current.size > 1) current.remove(toolId)
+        } else {
+            if (current.size >= 4) current.removeAt(0)
+            current.add(toolId)
+        }
+        prefs.copy(fullPanelQuickTools = current)
+    }
+
+    fun moveFullPanelQuickTool(fromIndex: Int, toIndex: Int) = updatePrefs { prefs ->
+        val list = prefs.fullPanelQuickTools.toMutableList()
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
+            return@updatePrefs prefs
+        }
+        val item = list.removeAt(fromIndex)
+        list.add(toIndex, item)
+        prefs.copy(fullPanelQuickTools = list)
+    }
+
+    fun resetFullPanelDefaults() = updatePrefs { prefs ->
+        prefs.copy(
+            fullPanelShowHeaderCount = true,
+            fullPanelShowSubTabs = true,
+            fullPanelShowEventSwitcher = true,
+            fullPanelShowPauseBar = true,
+            fullPanelShowTimerPresets = true,
+            fullPanelShowQuickTools = true,
+            fullPanelTimerPresetsSec = FullPanelToolCatalog.DEFAULT_TIMER_PRESETS_SEC,
+            fullPanelQuickTools = FullPanelToolCatalog.DEFAULT_TOOLS,
+        )
+    }
+
     fun toggleEssentialPackage(packageName: String) = updatePrefs { prefs ->
         val next = if (packageName in prefs.essentialPackages) {
             prefs.essentialPackages - packageName
@@ -672,13 +750,23 @@ class DotIslandViewModel(application: Application) : AndroidViewModel(applicatio
     fun setEnableClipVault(enabled: Boolean) = updatePrefs { it.copy(enableClipVault = enabled) }
     fun setEnableBurstAntiSpam(enabled: Boolean) = updatePrefs { it.copy(enableBurstAntiSpam = enabled) }
     fun setEnableLiveActivities(enabled: Boolean) = updatePrefs { it.copy(enableLiveActivities = enabled) }
+    fun testGlyphPatternPreview(
+        style: GlyphPatternStyle = preferences.value.glyphVipPattern,
+        intensity: Float = preferences.value.glyphVipIntensity,
+    ) {
+        val currentPrefs = preferences.value
+        app.glyphSyncController.triggerGlyphPattern(
+            style = style,
+            intensity = intensity,
+            hapticsEnabled = currentPrefs.enableHaptics,
+            onVisualPulse = { eventManager.triggerGlyphVisualPulse() },
+        )
+    }
     fun testGlyphSyncPulse() {
         val currentPrefs = preferences.value
-        app.glyphSyncController.syncOnEvent(
-            category = IslandEventCategory.NOTIFICATION,
-            hapticsEnabled = currentPrefs.enableHaptics,
-            visualState = islandState.value,
-            onVisualPulse = { eventManager.triggerGlyphVisualPulse() },
+        testGlyphPatternPreview(
+            style = currentPrefs.glyphVipPattern,
+            intensity = currentPrefs.glyphVipIntensity,
         )
     }
     fun setEnableNetworkSpeedMonitor(enabled: Boolean) = updatePrefs { it.copy(enableNetworkSpeedMonitor = enabled) }

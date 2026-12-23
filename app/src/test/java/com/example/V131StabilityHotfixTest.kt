@@ -42,7 +42,7 @@ class V131StabilityHotfixTest {
         val controller = Robolectric.buildService(DotIslandAccessibilityService::class.java).create()
         val service = controller.get()
         try {
-            val chromeEvent = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+            val chromeEvent = AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
                 packageName = "com.android.chrome"
                 className = "org.chromium.chrome.browser.ChromeTabbedActivity"
                 isFullScreen = true
@@ -51,7 +51,7 @@ class V131StabilityHotfixTest {
             assertEquals("com.android.chrome", app.eventManager.state.value.foregroundPackage)
             assertFalse(app.eventManager.state.value.isFullscreenMediaOrGame)
 
-            val whatsappEvent = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+            val whatsappEvent = AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
                 packageName = "com.whatsapp"
                 className = "com.whatsapp.HomeActivity"
                 isFullScreen = true

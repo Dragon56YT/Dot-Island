@@ -6,18 +6,30 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.View
+import com.example.data.prefs.GlyphPatternStyle
+import com.example.data.prefs.IslandPreferences
+import com.example.domain.model.IslandEvent
 import com.example.domain.model.IslandEventCategory
 import com.example.domain.model.IslandStage
 import com.example.domain.model.IslandState
+import com.example.domain.model.LiveActivityKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.lang.reflect.Proxy
+import kotlin.math.roundToInt
 
 /**
  * Integración con la Glyph Interface oficial de Nothing Phone (3a) ("24111") mediante
  * reflexión segura sobre com.nothing.ketchum (GlyphManager, Common.is24111, Glyph.Code_24111,
- * buildChannelA/B/C y displayProgress), con degradación segura en dispositivos sin ROM Nothing.
+ * buildChannelA/B/C y displayProgress), con soporte de patrones diferenciados por contexto
+ * (llamadas, apps/contactos VIP y entregas) y degradación segura sin ROM Nothing.
  */
 class GlyphSyncController(private val context: Context) {
 
@@ -54,6 +66,25 @@ class GlyphSyncController(private val context: Context) {
     @Volatile
     private var initPending: Boolean = false
 
+    @Volatile
+    private var lastSyncedProgressPct: Int = -1
+
+    @Volatile
+    private var lastProgressSyncAtMs: Long = 0L
+
+    @Volatile
+    private var essentialPulseActive: Boolean = false
+
+    @Volatile
+    private var essentialPulseStyle: GlyphPatternStyle = GlyphPatternStyle.DOUBLE_BLINK
+
+    @Volatile
+    private var essentialPulseIntensity: Float = 0.85f
+
+    private val glyphScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var essentialPulseJob: Job? = null
+    private var patternSequenceJob: Job? = null
+
     fun isNothingGlyphRuntimeSupported(): Boolean {
         val isPhone3aBySdk = runCatching {
             val commonClass = Class.forName("com.nothing.ketchum.Common")
@@ -70,6 +101,62 @@ class GlyphSyncController(private val context: Context) {
             model.contains("24111", ignoreCase = true)
     }
 
+    fun resolvePatternForEvent(
+        event: IslandEvent,
+        prefs: IslandPreferences,
+    ): Pair<GlyphPatternStyle, Float> = when (event) {
+        is IslandEvent.CallEvent -> {
+            val perApp = prefs.glyphPatternForPackage(event.packageName)
+            (perApp ?: prefs.glyphCallPattern) to prefs.glyphCallIntensity.coerceIn(0.25f, 1.0f)
+        }
+        is IslandEvent.NotificationEvent -> {
+            val perApp = prefs.glyphPatternForPackage(event.packageName)
+            when {
+                perApp != null -> perApp to prefs.glyphVipIntensity.coerceIn(0.25f, 1.0f)
+                event.isEssential -> prefs.glyphVipPattern to prefs.glyphVipIntensity.coerceIn(0.25f, 1.0f)
+                else -> GlyphPatternStyle.PULSE to 0.55f
+            }
+        }
+        is IslandEvent.LiveActivityEvent -> {
+            val perApp = prefs.glyphPatternForPackage(event.packageName)
+            when {
+                perApp != null -> perApp to prefs.glyphDeliveryIntensity.coerceIn(0.25f, 1.0f)
+                event.kind == LiveActivityKind.DELIVERY ->
+                    prefs.glyphDeliveryPattern to prefs.glyphDeliveryIntensity.coerceIn(0.25f, 1.0f)
+                else -> GlyphPatternStyle.BREATHING to 0.6f
+            }
+        }
+        is IslandEvent.TimerEvent ->
+            prefs.glyphDeliveryPattern to prefs.glyphDeliveryIntensity.coerceIn(0.25f, 1.0f)
+        is IslandEvent.SystemExtraEvent ->
+            if (event.kind == com.example.domain.model.SystemExtraKind.DOWNLOAD) {
+                prefs.glyphDeliveryPattern to prefs.glyphDeliveryIntensity.coerceIn(0.25f, 1.0f)
+            } else {
+                GlyphPatternStyle.PULSE to 0.5f
+            }
+        is IslandEvent.RecordingEvent -> GlyphPatternStyle.BREATHING to 0.5f
+        else -> GlyphPatternStyle.PULSE to 0.5f
+    }
+
+    fun syncOnEvent(
+        event: IslandEvent,
+        prefs: IslandPreferences,
+        visualState: IslandState,
+        onVisualPulse: () -> Unit,
+    ) {
+        if (!visualState.isScreenInteractive && event.category != IslandEventCategory.CALL) return
+        if (visualState.stage != IslandStage.FULL_PANEL || event.category == IslandEventCategory.CALL) {
+            onVisualPulse()
+        }
+        val (style, intensity) = resolvePatternForEvent(event, prefs)
+        triggerGlyphPattern(
+            style = style,
+            intensity = intensity,
+            hapticsEnabled = prefs.enableHaptics,
+            onVisualPulse = null,
+        )
+    }
+
     fun syncOnEvent(
         category: IslandEventCategory,
         hapticsEnabled: Boolean,
@@ -78,40 +165,47 @@ class GlyphSyncController(private val context: Context) {
     ) {
         if (!visualState.isScreenInteractive && category != IslandEventCategory.CALL) return
 
-        val pattern = when (category) {
-            IslandEventCategory.CALL -> GlyphPattern.CALL_RING
-            IslandEventCategory.NOTIFICATION -> GlyphPattern.MESSAGE_PULSE
-            IslandEventCategory.TIMER -> GlyphPattern.TIMER_TICK
-            IslandEventCategory.RECORDING -> GlyphPattern.RECORDING_PING
-            else -> GlyphPattern.SYSTEM_CHIME
+        val (style, intensity) = when (category) {
+            IslandEventCategory.CALL -> GlyphPatternStyle.STROBE to 1.0f
+            IslandEventCategory.NOTIFICATION -> GlyphPatternStyle.PULSE to 0.7f
+            IslandEventCategory.TIMER -> GlyphPatternStyle.DOUBLE_BLINK to 0.75f
+            IslandEventCategory.RECORDING -> GlyphPatternStyle.BREATHING to 0.5f
+            IslandEventCategory.LIVE_ACTIVITY -> GlyphPatternStyle.WAVE to 0.7f
+            else -> GlyphPatternStyle.PULSE to 0.55f
         }
 
         if (visualState.stage != IslandStage.FULL_PANEL || category == IslandEventCategory.CALL) {
             onVisualPulse()
         }
 
+        triggerGlyphPattern(
+            style = style,
+            intensity = intensity,
+            hapticsEnabled = hapticsEnabled,
+            onVisualPulse = null,
+        )
+    }
+
+    fun triggerGlyphPattern(
+        style: GlyphPatternStyle,
+        intensity: Float,
+        hapticsEnabled: Boolean,
+        onVisualPulse: (() -> Unit)? = null,
+    ) {
+        val clampedIntensity = intensity.coerceIn(0.25f, 1.0f)
+        onVisualPulse?.invoke()
+
         if (ketchumAvailable) {
-            runCatching { triggerKetchumReflectionPulse(pattern) }
+            patternSequenceJob?.cancel()
+            patternSequenceJob = glyphScope.launch {
+                runKetchumPatternSequence(style)
+            }
         }
 
         if (hapticsEnabled) {
-            vibratePattern(pattern)
+            vibrateStyle(style, clampedIntensity)
         }
     }
-
-    @Volatile
-    private var lastSyncedProgressPct: Int = -1
-
-    @Volatile
-    private var lastProgressSyncAtMs: Long = 0L
-
-    @Volatile
-    private var essentialPulseActive: Boolean = false
-
-    private val glyphScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
-    )
-    private var essentialPulseJob: kotlinx.coroutines.Job? = null
 
     fun syncProgress(progressFraction: Float, force: Boolean = false) {
         val pct = (progressFraction.coerceIn(0f, 1f) * 100f).toInt()
@@ -156,9 +250,21 @@ class GlyphSyncController(private val context: Context) {
         }
     }
 
-    fun setEssentialPulseActive(active: Boolean) {
-        if (essentialPulseActive == active) return
+    fun setEssentialPulseActive(
+        active: Boolean,
+        style: GlyphPatternStyle = GlyphPatternStyle.DOUBLE_BLINK,
+        intensity: Float = 0.85f,
+    ) {
+        val clampedIntensity = intensity.coerceIn(0.25f, 1.0f)
+        if (essentialPulseActive == active &&
+            essentialPulseStyle == style &&
+            kotlin.math.abs(essentialPulseIntensity - clampedIntensity) < 0.01f
+        ) {
+            return
+        }
         essentialPulseActive = active
+        essentialPulseStyle = style
+        essentialPulseIntensity = clampedIntensity
         essentialPulseJob?.cancel()
         essentialPulseJob = null
         if (!active) {
@@ -174,26 +280,27 @@ class GlyphSyncController(private val context: Context) {
         essentialPulseJob = glyphScope.launch {
             while (isActive && essentialPulseActive) {
                 if (ketchumAvailable) {
-                    runCatching { triggerKetchumReflectionPulse(GlyphPattern.MESSAGE_PULSE) }
+                    runKetchumPatternSequence(essentialPulseStyle)
                 }
-                kotlinx.coroutines.delay(4_500L)
+                delay(4_500L)
             }
         }
     }
 
     fun syncChargeAlarmPulse(hapticsEnabled: Boolean) {
-        if (ketchumAvailable) {
-            runCatching { triggerKetchumReflectionPulse(GlyphPattern.TIMER_TICK) }
-        }
-        if (hapticsEnabled) {
-            vibratePattern(GlyphPattern.TIMER_TICK)
-        }
+        triggerGlyphPattern(
+            style = GlyphPatternStyle.DOUBLE_BLINK,
+            intensity = 0.85f,
+            hapticsEnabled = hapticsEnabled,
+        )
     }
 
     fun release() {
         essentialPulseActive = false
         essentialPulseJob?.cancel()
         essentialPulseJob = null
+        patternSequenceJob?.cancel()
+        patternSequenceJob = null
         if (!ketchumAvailable || !sessionOpened) return
         runCatching {
             val manager = glyphManagerInstance ?: return
@@ -205,31 +312,67 @@ class GlyphSyncController(private val context: Context) {
         glyphManagerInstance = null
     }
 
-    private fun vibratePattern(pattern: GlyphPattern) {
+    private fun vibrateStyle(style: GlyphPatternStyle, intensity: Float) {
         val vib = vibrator ?: return
         if (!runCatching { vib.hasVibrator() }.getOrDefault(false)) return
-        val timings = when (pattern) {
-            GlyphPattern.CALL_RING -> longArrayOf(0L, 45L, 70L, 65L, 90L, 45L)
-            GlyphPattern.MESSAGE_PULSE -> longArrayOf(0L, 26L, 50L, 38L)
-            GlyphPattern.TIMER_TICK -> longArrayOf(0L, 30L, 45L, 30L)
-            GlyphPattern.RECORDING_PING -> longArrayOf(0L, 22L)
-            GlyphPattern.SYSTEM_CHIME -> longArrayOf(0L, 20L, 40L, 24L)
-        }
-        val amplitudes = when (pattern) {
-            GlyphPattern.CALL_RING -> intArrayOf(0, 180, 0, 240, 0, 180)
-            GlyphPattern.MESSAGE_PULSE -> intArrayOf(0, 140, 0, 200)
-            GlyphPattern.TIMER_TICK -> intArrayOf(0, 160, 0, 180)
-            GlyphPattern.RECORDING_PING -> intArrayOf(0, 120)
-            GlyphPattern.SYSTEM_CHIME -> intArrayOf(0, 110, 0, 150)
-        }
+        val (timings, baseAmps) = waveformForStyle(style)
+        val scaledAmps = scaledAmplitudes(baseAmps, intensity)
+
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+                vib.vibrate(VibrationEffect.createWaveform(timings, scaledAmps, -1))
             } else {
                 @Suppress("DEPRECATION")
                 vib.vibrate(timings, -1)
             }
         }
+    }
+
+    private suspend fun runKetchumPatternSequence(style: GlyphPatternStyle) {
+        when (style) {
+            GlyphPatternStyle.PULSE -> {
+                runCatching { triggerChannels(listOf("buildChannelA", "buildChannelC"), animate = false) }
+            }
+            GlyphPatternStyle.DOUBLE_BLINK -> {
+                runCatching { triggerChannels(listOf("buildChannelC"), animate = false) }
+                delay(150L)
+                runCatching { triggerChannels(listOf("buildChannelB", "buildChannelC"), animate = true) }
+            }
+            GlyphPatternStyle.WAVE -> {
+                runCatching { triggerChannels(listOf("buildChannelA"), animate = false) }
+                delay(90L)
+                runCatching { triggerChannels(listOf("buildChannelB"), animate = false) }
+                delay(90L)
+                runCatching { triggerChannels(listOf("buildChannelC"), animate = false) }
+            }
+            GlyphPatternStyle.BREATHING -> {
+                runCatching { triggerChannels(listOf("buildChannelC"), animate = true) }
+            }
+            GlyphPatternStyle.STROBE -> {
+                runCatching {
+                    triggerChannels(
+                        listOf("buildChannelA", "buildChannelB", "buildChannelC"),
+                        animate = true,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun triggerChannels(channels: List<String>, animate: Boolean) {
+        val manager = ensureInitializedAndOpened() ?: return
+        val managerClass = manager.javaClass
+        val buildMethod = managerClass.methods.firstOrNull { it.name == "getGlyphFrameBuilder" } ?: return
+        val builder = buildMethod.invoke(manager) ?: return
+        val builderClass = builder.javaClass
+        channels.forEach { methodName ->
+            builderClass.methods.firstOrNull { it.name == methodName }?.invoke(builder)
+        }
+        val frame = builderClass.getMethod("build").invoke(builder) ?: return
+        val animateMethod = managerClass.methods.firstOrNull {
+            it.name == if (animate) "animate" else "toggle"
+        } ?: managerClass.methods.firstOrNull { it.name == "toggle" }
+        animateMethod?.invoke(manager, frame)
     }
 
     private fun ensureInitializedAndOpened(): Any? {
@@ -285,40 +428,68 @@ class GlyphSyncController(private val context: Context) {
         return manager
     }
 
-    private fun triggerKetchumReflectionPulse(pattern: GlyphPattern) {
-        val manager = ensureInitializedAndOpened() ?: return
-        val managerClass = manager.javaClass
-        val buildMethod = managerClass.methods.firstOrNull { it.name == "getGlyphFrameBuilder" } ?: return
-        val builder = buildMethod.invoke(manager) ?: return
-
-        val builderClass = builder.javaClass
-        when (pattern) {
-            GlyphPattern.CALL_RING -> {
-                builderClass.methods.firstOrNull { it.name == "buildChannelA" }?.invoke(builder)
-                builderClass.methods.firstOrNull { it.name == "buildChannelB" }?.invoke(builder)
-                builderClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
-            }
-            GlyphPattern.MESSAGE_PULSE -> {
-                builderClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
-                    ?: builderClass.methods.firstOrNull { it.name == "buildChannelA" }?.invoke(builder)
-            }
-            GlyphPattern.TIMER_TICK -> {
-                builderClass.methods.firstOrNull { it.name == "buildChannelB" }?.invoke(builder)
-                builderClass.methods.firstOrNull { it.name == "buildChannelC" }?.invoke(builder)
-            }
-            else -> {
-                builderClass.methods.firstOrNull { it.name == "buildChannelA" }?.invoke(builder)
-            }
-        }
-
-        val frame = builderClass.getMethod("build").invoke(builder) ?: return
-        val animateMethod = managerClass.methods.firstOrNull {
-            it.name == if (pattern == GlyphPattern.CALL_RING) "animate" else "toggle"
-        } ?: managerClass.methods.firstOrNull { it.name == "toggle" }
-        animateMethod?.invoke(manager, frame)
-    }
-
     companion object {
         private const val PHONE_3A_DEVICE_CODE = "24111"
+
+        private fun waveformForStyle(style: GlyphPatternStyle): Pair<LongArray, IntArray> {
+            val timings = when (style) {
+                GlyphPatternStyle.PULSE -> longArrayOf(0L, 28L)
+                GlyphPatternStyle.DOUBLE_BLINK -> longArrayOf(0L, 26L, 55L, 38L)
+                GlyphPatternStyle.WAVE -> longArrayOf(0L, 20L, 35L, 26L, 35L, 34L)
+                GlyphPatternStyle.BREATHING -> longArrayOf(0L, 48L, 65L, 30L)
+                GlyphPatternStyle.STROBE -> longArrayOf(0L, 45L, 65L, 65L, 75L, 45L)
+            }
+            val baseAmps = when (style) {
+                GlyphPatternStyle.PULSE -> intArrayOf(0, 170)
+                GlyphPatternStyle.DOUBLE_BLINK -> intArrayOf(0, 150, 0, 220)
+                GlyphPatternStyle.WAVE -> intArrayOf(0, 120, 0, 175, 0, 230)
+                GlyphPatternStyle.BREATHING -> intArrayOf(0, 110, 0, 145)
+                GlyphPatternStyle.STROBE -> intArrayOf(0, 200, 0, 255, 0, 210)
+            }
+            return timings to baseAmps
+        }
+
+        private fun scaledAmplitudes(baseAmps: IntArray, intensity: Float): IntArray {
+            val clamped = intensity.coerceIn(0.25f, 1.0f)
+            return baseAmps.map { raw ->
+                if (raw == 0) 0 else (raw * clamped).roundToInt().coerceIn(28, 255)
+            }.toIntArray()
+        }
+
+        fun triggerPatternHapticPreview(
+            context: Context,
+            view: View?,
+            style: GlyphPatternStyle?,
+            intensity: Float = 0.85f,
+        ) {
+            if (style == null) {
+                view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                return
+            }
+            val (timings, baseAmps) = waveformForStyle(style)
+            val scaledAmps = scaledAmplitudes(baseAmps, intensity)
+            val vibrated = runCatching {
+                val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+                if (vib?.hasVibrator() == true) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vib.vibrate(VibrationEffect.createWaveform(timings, scaledAmps, -1))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vib.vibrate(timings, -1)
+                    }
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+            if (!vibrated) {
+                view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+        }
     }
 }

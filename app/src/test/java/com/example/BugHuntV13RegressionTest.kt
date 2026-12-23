@@ -283,6 +283,7 @@ class BugHuntV13RegressionTest {
                 .setContentText("Incoming")
                 .addAction(Notification.Action.Builder(null, "Answer", answerIntent).build())
                 .build()
+            @Suppress("DEPRECATION")
             val callSbn = StatusBarNotification(
                 "com.dialer",
                 "com.dialer",
@@ -306,6 +307,7 @@ class BugHuntV13RegressionTest {
                     .setContentTitle("Alice")
                     .setContentText("Message $idx")
                     .build()
+                @Suppress("DEPRECATION")
                 val sbn = StatusBarNotification(
                     "com.chat",
                     "com.chat",

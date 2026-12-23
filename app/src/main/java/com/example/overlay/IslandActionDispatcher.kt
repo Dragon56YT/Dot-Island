@@ -13,6 +13,7 @@ import com.example.core.system.LyricsParser
 import com.example.data.prefs.CompactDoubleTapAction
 import com.example.data.prefs.CompactSwipeAction
 import com.example.data.prefs.DismissSwipeBehavior
+import com.example.data.prefs.FullPanelToolCatalog
 import com.example.data.prefs.StandbyShortcutCatalog
 import com.example.domain.model.AdjustmentHudKind
 import com.example.domain.model.CallState
@@ -247,7 +248,11 @@ class IslandActionDispatcher(
             app.eventManager.triggerFeedbackShake()
             return
         }
-        sendPendingIntentSafely(action.actionIntent)
+        val sentOk = sendPendingIntentSafely(action.actionIntent)
+        if (!sentOk) {
+            app.eventManager.triggerFeedbackShake()
+            return
+        }
         val target = app.eventManager.state.value.activeEvents.firstOrNull { it.id == eventId }
         if (target is IslandEvent.NotificationEvent && target.sbnKey != null) {
             DotNotificationListenerService.dismissSystemNotification(target.sbnKey)
@@ -686,13 +691,76 @@ class IslandActionDispatcher(
         }
     }
 
+    override fun onExecuteFullPanelTool(toolId: String) {
+        app.eventManager.notifyUserInteraction()
+        when (toolId) {
+            FullPanelToolCatalog.TOOL_FOCUS -> onStartPomodoro()
+            FullPanelToolCatalog.TOOL_TORCH -> onToggleFlashlight()
+            FullPanelToolCatalog.TOOL_SOS -> onToggleTorchSos()
+            FullPanelToolCatalog.TOOL_REC -> onToggleRecording()
+            FullPanelToolCatalog.TOOL_CLIP_NOTE -> {
+                val strings = islandStrings()
+                val text = strings.hudQuickNoteLabel
+                app.eventManager.recordClipVaultItem(
+                    text = text,
+                    sourceLabel = strings.hudQuickNoteLabel,
+                    isOtp = false,
+                    isQuickNote = true,
+                )
+                app.eventManager.showAdjustmentHud(
+                    kind = AdjustmentHudKind.VOLUME,
+                    levelPercent = 100,
+                    label = strings.hudClipCopied,
+                )
+            }
+            FullPanelToolCatalog.TOOL_DND -> onToggleDnd()
+            FullPanelToolCatalog.TOOL_SETTINGS -> onOpenAppSettings()
+            FullPanelToolCatalog.TOOL_COLLAPSE -> onCollapse()
+        }
+    }
+
+    override fun onToggleFullPanelElement(elementKey: String, visible: Boolean) {
+        app.eventManager.notifyUserInteraction()
+        app.updatePreferences { prefs ->
+            when (elementKey) {
+                "header_count" -> prefs.copy(fullPanelShowHeaderCount = visible)
+                "sub_tabs" -> prefs.copy(fullPanelShowSubTabs = visible)
+                "event_switcher" -> prefs.copy(fullPanelShowEventSwitcher = visible)
+                "pause_bar" -> prefs.copy(fullPanelShowPauseBar = visible)
+                "timer_presets" -> prefs.copy(fullPanelShowTimerPresets = visible)
+                "quick_tools" -> prefs.copy(fullPanelShowQuickTools = visible)
+                else -> prefs
+            }
+        }
+    }
+
+    override fun onResetFullPanelDefaults() {
+        app.eventManager.notifyUserInteraction()
+        app.updatePreferences { prefs ->
+            prefs.copy(
+                fullPanelShowHeaderCount = true,
+                fullPanelShowSubTabs = true,
+                fullPanelShowEventSwitcher = true,
+                fullPanelShowPauseBar = true,
+                fullPanelShowTimerPresets = true,
+                fullPanelShowQuickTools = true,
+                fullPanelTimerPresetsSec = FullPanelToolCatalog.DEFAULT_TIMER_PRESETS_SEC,
+                fullPanelQuickTools = FullPanelToolCatalog.DEFAULT_TOOLS,
+            )
+        }
+    }
+
     private fun sendPendingIntentSafely(intent: PendingIntent): Boolean {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val bgStartMode = if (Build.VERSION.SDK_INT >= 36) {
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                } else {
+                    @Suppress("DEPRECATION")
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                }
                 val options = ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                    )
+                    .setPendingIntentBackgroundActivityStartMode(bgStartMode)
                 intent.send(app, 0, null, null, null, null, options.toBundle())
             } else {
                 intent.send()
